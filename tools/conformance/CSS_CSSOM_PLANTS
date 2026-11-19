@@ -453,7 +453,7 @@ attr-with-a-type-that-does-not-parse-is-an-empty-string	css_substitute.c	    if 
 mixin-member-out-of-memory-reported-as-a-write-failure	cssom_mixin.c	  return st == GTEXT_CSS_E_WRITE ? GTEXT_CSS_E_OOM : st;	  return st;	mixin
 transition-version-ignored	cssom_computed.c	    v += 0x9E3779B97F4A7C15ull * (core->layout.transition_version(core->layout.user) + 1);	    v += 0;	transition
 transitions-without-version-are-cached	cssom_computed.c	  else if (core->layout.transitions) {\n    *cacheable = false;	  else if (0) {\n    *cacheable = false;	transition
-after-change-style-has-transitions	cssom_computed.c	    core->no_transitions = true;\n    sync_pair(core, cs, cacheable, tree, time);	    core->no_transitions = false;\n    sync_pair(core, cs, cacheable, tree, time);	transition
+after-change-style-has-transitions	cssom_computed.c	    core->no_transitions = !transitions;\n    sync_pair(core, cs, cacheable, tree, time);	    core->no_transitions = false;\n    sync_pair(core, cs, cacheable, tree, time);	transition
 layout-transitions-not-asked	cssom_computed.c	  if (!core->no_transitions && core->has_layout && core->layout.transitions) {	  if (0 && core->has_layout && core->layout.transitions) {	transition
 tracker-first-event-has-a-before-style	cssom_computed.c	= e->before && e->before->cc == after->cc ? e->before : NULL;	= after;	transition
 tracker-keeps-the-previous-style	cssom_computed.c	  gtext_css_computed_free(e->before);\n  e->before = gtext_css_computed_retain(after);\n  return GTEXT_CSS_OK;	  return GTEXT_CSS_OK;	transition

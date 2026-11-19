@@ -699,7 +699,7 @@ GTEXT_Anim_Status gtext_anim_world_commit_styles(GTEXT_Anim_World * w, const GTE
     w->commit.element = element;
     w->commit.limit = c->id;
     w->commit.self = animation;
-    const GTEXT_CSS_Status cs = gtext_cssom_document_after_change_style(w->doc, element, NULL, 0, &style);
+    const GTEXT_CSS_Status cs = css_document_effect_style(w->doc, element, NULL, 0, &style);
     w->commit.active = false;
     if (cs != GTEXT_CSS_OK) {
       st = cs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;

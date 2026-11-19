@@ -1206,3 +1206,49 @@ TEST(AnimEffectOom, AFailedAnimateLeavesNoAnimation) {
     EXPECT_TRUE(fa.live.empty()) << n;
   }
 }
+
+/* "Animation classes" gives a CSS Transition the lowest composite order, so the effects above it are composited over its current value: an `add` animation over a transition at 50 pixels adds to 50, not to the
+   end value the style change made (the transition sampler used to be applied only to a property no animation applied, and the animation composited over the after-change value). */
+TEST(AnimEffectStack, ARunningTransitionIsTheUnderlyingValueOfTheEffectsAboveIt) {
+  Ew w("<style>#t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=t></div>");
+  w.at(0);
+  w.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  w.at(50000);
+  EXPECT_EQ(w.v("#t", "left"), "50px");
+  GTEXT_Anim_Effect_Options o = duration(1000000);
+  o.has_composite = true;
+  o.composite = GTEXT_ANIM_COMPOSITE_ADD;
+  Arg a;
+  a.list("left", {"10px", "10px"});
+  GTEXT_Anim_Animation * an = w.animate("#t", a, 1000000, nullptr, &o);
+  w.frame();
+  EXPECT_EQ(w.v("#t", "left"), "60px") << "the animation adds to the transition's value";
+  EXPECT_EQ(committed(w.world, an), "left: 60px") << "and so does commitStyles(), which is made with the transitions";
+  GTEXT_Anim_Effect_Options r = duration(1000000);
+  Arg b;
+  b.list("top", {"5px", "5px"});
+  (void)w.animate("#t", b, 1000000, nullptr, &r);
+  w.frame();
+  EXPECT_EQ(w.v("#t", "left"), "60px") << "an animation of another property leaves the transition alone";
+  EXPECT_EQ(w.v("#t", "top"), "5px");
+}
+
+/* The implicit keyframes of an effect are made from the underlying value (Web Animations 1, "The effect value of a keyframe effect": "a new keyframe ... with the underlying value"), which is the transition's value. */
+TEST(AnimEffectStack, TheImplicitKeyframeOfAnEffectIsTheValueOfTheTransitionBelow) {
+  Ew w("<style>#t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=t></div>");
+  w.at(0);
+  w.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  w.at(50000);
+  Arg a;
+  a.frame({{"left", "200px"}}, 0.0);
+  GTEXT_Anim_Animation * an = w.animate("#t", a, 100000);
+  w.frame();
+  w.at(75000);
+  /* from 200px at 0 to the underlying value at 1: the transition has moved on to 75px, and the effect is a quarter of the way from 200 to 75 */
+  EXPECT_EQ(w.v("#t", "left"), "168.75px");
+  (void)an;
+}

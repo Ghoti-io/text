@@ -57,6 +57,19 @@ bool css_interp_compatible(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b)
 GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color, char ** text,
     size_t * length, bool * discrete);
 
+/// The combination of two values of a property whose animation type is "repeatable list" (css_anim_list.c; CSS Values 4 and CSS Gaps 1, "Interpolation of list values"): the comma-separated lists repeated to the
+/// length of their least common multiple and combined item by item, the integer repeaters expanded, the values of an auto repeater combined as a list of their own. `*discrete` says that the pair
+/// is not of a shape that is combined (an auto repeater in one list only, other leading or trailing values) and the result is the end that a discrete value gives. The text is released like css_interp_text()'s.
+GTEXT_CSS_Status css_interp_repeatable(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color,
+    char ** text, size_t * length, bool * discrete);
+
+/// The combination of two `<transform-list>` values (css_anim_transform.c; CSS Transforms 1 and 2, "Interpolation of Transforms", "Interpolation of Matrices" and "Addition and accumulation of transform lists").
+/// `*handled` is false (and nothing else is written) when either value is not a list of transform functions or `none`, or both are `none`: the generic combination applies. When it is true,
+/// `*text` is the result (released like css_interp_text()'s) and `*discrete` says that the pair could not be combined (a matrix that is not invertible, or one that needs the used size of the box)
+/// and the result is the end that a discrete value gives.
+GTEXT_CSS_Status css_interp_transform(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, char ** text, size_t * length, bool * discrete,
+    bool * handled);
+
 /// The properties that effects with keyframes would have animated, had their time been given: the style reports them (a resolved value says "no timeline" for them).
 typedef struct {
   GTEXT_CSS_Property_Id * ids;   ///< Longhands.

@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include <ghoti.io/math/basic.h>
+#include <ghoti.io/math/elementary.h>
 
 #include "css_anim_internal.h"
 #include "css_compute_internal.h"
@@ -103,7 +104,17 @@ static bool is_plain_number(const GTEXT_CSS_Value * v) {
   return !v->math && (v->kind == GTEXT_CSS_VAL_NUMBER || v->kind == GTEXT_CSS_VAL_INTEGER || v->kind == GTEXT_CSS_VAL_PERCENTAGE || v->kind == GTEXT_CSS_VAL_ZERO || v->kind == GTEXT_CSS_VAL_DIMENSION);
 }
 
-static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int depth) {
+/// The number a ratio is (its first term over its second), or 0 for a degenerate ratio (a term that is zero, negative or not finite: "a ratio is degenerate if either of its numbers is zero or infinite").
+static double ratio_value(const GTEXT_CSS_Value * v) {
+  const double x = v->number, y = v->number2;
+  if (!(x > 0.0) || !(y > 0.0) || x > 1e300 || y > 1e300) {
+    return 0.0;
+  }
+  const double r = x / y;
+  return r > 0.0 && r < 1e300 ? r : 0.0;
+}
+
+static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int depth, css_blend_op op) {
   if (depth > MAX_DEPTH) {
     return false;
   }
@@ -151,7 +162,7 @@ static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int dep
         return false;
       }
       for (size_t i = 0; i < a->child_count; i++) {
-        if (!compat(&a->children[i], &b->children[i], depth + 1)) {
+        if (!compat(&a->children[i], &b->children[i], depth + 1, op)) {
           return false;
         }
       }
@@ -162,18 +173,22 @@ static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int dep
         return false;
       }
       for (size_t i = 0; i < a->child_count; i++) {
-        if (!compat(&a->children[i], &b->children[i], depth + 1)) {
+        if (!compat(&a->children[i], &b->children[i], depth + 1, op)) {
           return false;
         }
       }
       return true;
+    case GTEXT_CSS_VAL_RATIO:
+      /* Values 4, "Combination of <ratio>": interpolated over the logarithm of the number a ratio is; "if either ratio is degenerate, the values cannot be interpolated", and "addition of
+         ratios is not possible" */
+      return op == CSS_BLEND_LERP && !a->child_count && !b->child_count && ratio_value(a) > 0.0 && ratio_value(b) > 0.0;
     default:
-      return false;   /* a ratio, a unicode range ...: discrete */
+      return false;   /* a unicode range ...: discrete */
   }
 }
 
 bool css_interp_compatible(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b) {
-  return a && b && compat(a, b, 0);
+  return a && b && compat(a, b, 0, CSS_BLEND_LERP);
 }
 
 /* ---- arithmetic -------------------------------------------------------------------------------------------------------------------------------- */
@@ -452,6 +467,13 @@ static const GTEXT_CSS_Value * blend(bctx * c, const GTEXT_CSS_Value * a, const 
       v->text.length = 0;
       return v;
     }
+    case GTEXT_CSS_VAL_RATIO: {
+      /* over the logarithm, and back: "interpreting the result as a <ratio> with the result as the first value and 1 as the second value" */
+      const double la = gmath_log(ratio_value(a)), lb = gmath_log(ratio_value(b));
+      v->number = gmath_exp(la + (lb - la) * c->p);
+      v->number2 = 1.0;
+      return v;
+    }
     case GTEXT_CSS_VAL_LIST:
     case GTEXT_CSS_VAL_FUNCTION:
     case GTEXT_CSS_VAL_BLOCK: {
@@ -504,7 +526,15 @@ GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op,
   if (op == CSS_BLEND_LERP && p == 1.0) {
     return finish(alloc, b, text, length);
   }
-  if (!compat(a, b, 0)) {
+  {
+    /* a list of transform functions (or `none`): Transforms 1 and 2, which combine functions of different names that share a primitive, and the rest through matrices */
+    bool handled = false;
+    const GTEXT_CSS_Status ts = css_interp_transform(alloc, op, a, b, p, text, length, discrete, &handled);
+    if (handled || ts != GTEXT_CSS_OK) {
+      return ts;
+    }
+  }
+  if (!compat(a, b, 0, op)) {
     if (discrete) {
       *discrete = true;
     }

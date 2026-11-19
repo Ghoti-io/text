@@ -140,6 +140,11 @@ void css_sheet_diag_push(css_sheet * sheet, GTEXT_CSSOM_Parse_Diag_Kind kind, GT
 /// Attach the sheet to the rule without events or checks (the caller checked with css_import_check() and nothing below can fail).
 void css_import_attach(css_rule * rule, css_sheet * sheet);
 
+/// The style of an element or pseudo-element as its effects make it: the after-change style (gtext_cssom_document_after_change_style(): no running transition is given to it) with the running
+/// transitions of the document's layout, at their time. Web Animations 1, "commit computed styles": the stack of effects of a target has the transitions below the animations. `*out` is released
+/// with gtext_css_computed_free(); NULL for an element that is not rendered. The statuses are gtext_cssom_document_after_change_style()'s.
+GTEXT_CSS_Status css_document_effect_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Computed_Style ** out);
+
 #ifdef __cplusplus
 }
 #endif

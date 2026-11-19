@@ -760,6 +760,12 @@ static bool is_none(const GTEXT_CSS_Value * v) {
   return v->kind == GTEXT_CSS_VAL_KEYWORD && v->text.length == 4 && memcmp(v->text.data, "none", 4) == 0;
 }
 
+/// Whether the key's animation type is "repeatable list": its lists of different lengths are repeated to a common length (css_anim_list.c).
+static bool repeatable_list(const GTEXT_CSS_Registry * reg, const key * k) {
+  GTEXT_CSS_Property_Info pi;
+  return k->id && gtext_css_registry_property_info(reg, k->id, &pi) && pi.animation == GTEXT_CSS_ANIM_REPEATABLE_LIST;
+}
+
 /// The combination of two values of a key as a value: typed values by type, texts (unregistered custom properties) discrete.
 static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, const val * a, const val * b, double p, val * out) {
   const GTEXT_CSS_Value * ra = val_root(a);
@@ -809,7 +815,8 @@ static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, con
     return st;
   }
   if (ra && rb) {
-    st = css_interp_text(&s->al, op, ra, rb, p, current_color(s), &text, &n, NULL);
+    bool unused = false;
+    st = repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, p, current_color(s), &text, &n, NULL);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -1204,6 +1211,47 @@ static bool important_in(const GTEXT_CSS_Declaration_Block * base, const key * k
   return it.important;
 }
 
+/// "The effect stack of a property": a running transition's effect is below the animations (Web Animations 1, "Animation classes": a CSS Transition has the lowest composite order), so its current value is
+/// the underlying value of the effects above it: what the implicit keyframes, and the `add` and `accumulate` composite operations, compose with. The transition itself is declared by css_transition_sample()
+/// for a property no animation applies; for one an animation applies, the animation's effect value (over this underlying value) is the result. `under` is left as it was when no transition runs on the key.
+static GTEXT_CSS_Status transition_underlying(sampler * s, const key * ky, val * under) {
+  const GTEXT_CSS_Style_Transitions * tr = s->options->transitions;
+  const size_t n = tr && tr->set ? gtext_css_transition_set_running_count(tr->set) : 0;
+  for (size_t i = 0; i < n; i++) {
+    GTEXT_CSS_Transition_Info t;
+    if (!gtext_css_transition_set_running_at(tr->set, i, &t) || !gtext_css_transition_set_in_effect_at(tr->set, i, tr->time_ms)) {
+      continue;
+    }
+    const bool same = ky->id ? t.property == ky->id : (t.property == 0 && t.custom_name.length == ky->name_length && memcmp(t.custom_name.data, ky->name, ky->name_length) == 0);
+    if (!same) {
+      continue;
+    }
+    char * text = NULL;
+    size_t len = 0;
+    GTEXT_CSS_Status st = gtext_css_transition_current_value(s->cc, s->base_style, tr->set, i, tr->time_ms, &s->al, &text, &len);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    val made;
+    st = val_of_text(s, ky, text, len, &made);
+    GTEXT_CSS_Serialize_Options so;
+    memset(&so, 0, sizeof so);
+    so.allocator = &s->al;
+    gtext_css_serialize_buffer_free(&so, text);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    if (!val_root(&made) && ky->id) {
+      val_free(&s->al, &made);   /* a current value that is no value of the property (an easing that overshoots out of its range): the base value stands */
+      return GTEXT_CSS_OK;
+    }
+    val_free(&s->al, under);
+    *under = made;
+    return GTEXT_CSS_OK;
+  }
+  return GTEXT_CSS_OK;
+}
+
 GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTEXT_CSS_Style_Options * options, GTEXT_CSS_Element_Handle element,
     const GTEXT_CSS_Computed_Style * parent, const GTEXT_CSS_Declaration_Block * base, const css_anim_rollback * rollback, GTEXT_CSS_Declaration_Block ** animated,
     css_anim_untimed * untimed, css_anim_untimed * applied, GTEXT_CSS_Compute_Result * failure) {
@@ -1363,6 +1411,11 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
       val_free(&s.al, &under);
       continue;
     }
+    st = transition_underlying(&s, ky, &under);
+    if (st != GTEXT_CSS_OK) {
+      val_free(&s.al, &under);
+      break;
+    }
     bool any = false;
     memset(&cur, 0, sizeof cur);
     for (size_t i = 0; i < s.nentries && st == GTEXT_CSS_OK; i++) {
@@ -1471,7 +1524,8 @@ GTEXT_CSS_Status css_blend_key_text(const GTEXT_CSS_Compute_Context * cc, const 
     const GTEXT_CSS_Value * ra = val_root(&va);
     const GTEXT_CSS_Value * rb = val_root(&vb);
     if (ra && rb) {
-      st = css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete);
+      st = repeatable_list(s.reg, &k) ? css_interp_repeatable(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
+                                      : css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete);
     }
     else {
       /* a text that is no typed value of the property (the guaranteed-invalid value, a value that does not parse): discrete */

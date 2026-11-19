@@ -1260,7 +1260,8 @@ GTEXT_CSS_Status gtext_cssom_computed_style(GTEXT_CSSOM_Document * document, con
 
 /// The after-change style of an element or pseudo-element, or its starting style (`starting`: the rules under `@starting-style` take part in the cascade of that one style, and only of it: it
 /// "inherits from the parent's after-change style just like [the] after-change style does").
-static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, GTEXT_CSS_Computed_Style ** out) {
+static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, bool transitions,
+    GTEXT_CSS_Computed_Style ** out) {
   if (!document || !element || !out || (!pseudo && pseudo_length)) {
     return GTEXT_CSS_E_INVALID;
   }
@@ -1309,7 +1310,7 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
   GTEXT_CSS_Computed_Style * current = NULL;
   if (st == GTEXT_CSS_OK) {
     core->in_callback++;
-    core->no_transitions = true;
+    core->no_transitions = !transitions;
     sync_pair(core, cs, cacheable, tree, time);
     st = ensure_match(core, cs);
     for (const void * e = element; st == GTEXT_CSS_OK && e;) {
@@ -1370,12 +1371,16 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
 
 GTEXT_CSS_Status gtext_cssom_document_after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style ** out) {
-  return after_change_style(document, element, pseudo, pseudo_length, false, out);
+  return after_change_style(document, element, pseudo, pseudo_length, false, false, out);
+}
+
+GTEXT_CSS_Status css_document_effect_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Computed_Style ** out) {
+  return after_change_style(document, element, pseudo, pseudo_length, false, true, out);
 }
 
 GTEXT_CSS_Status gtext_cssom_document_starting_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style ** out) {
-  return after_change_style(document, element, pseudo, pseudo_length, true, out);
+  return after_change_style(document, element, pseudo, pseudo_length, true, false, out);
 }
 
 /* ---- the transition tracker ----------------------------------------------------------------------------------------------------------------------- */

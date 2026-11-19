@@ -149,3 +149,22 @@ effect-css-view-refuses-nothing	effect.c	  if (e->css_kind) {\n    return GTEXT_
 effect-failed-property-parse-leaves-stale-slots	effect.c	      memmove(&f->props[kept], &f->props[i], (f->nprops - i) * sizeof *p);\n      f->nprops = kept + (f->nprops - i);\n		animeffect
 effect-css-effects-move-between-animations	effect.c	  if ((old && old->css_kind) || (effect && effect->css_kind)) {	  if (0) {	animeffect
 sample-final-endpoint-accumulates-its-raw-value	css_anim_sample.c	st = at == n - 1 ? val_copy(s, v, &last) :	st = 0 ? val_copy(s, v, &last) :	animeffect
+transform-padding-copies-the-longer-function	css_anim_transform.c	    const tfn id = identity_of(&longer->v[i]);	    const tfn id = longer->v[i];	interp
+transform-zero-y-of-translate-kept	css_anim_transform.c	        if (!text_is_zero(ty, ny)) {	        if (1) {	interp
+transform-equal-scale-factors-kept	css_anim_transform.c	      if (y != x) {\n        put(c, ", ");\n        put_number(c, y);	      if (1) {\n        put(c, ", ");\n        put_number(c, y);	interp
+transform-plane-primitive-never-used	css_anim_transform.c	    *prim = is_plane(x) && is_plane(y) ? GTEXT_CSS_TRANSFORM_TRANSLATE : GTEXT_CSS_TRANSFORM_TRANSLATE_3D;	    *prim = GTEXT_CSS_TRANSFORM_TRANSLATE_3D;	interp
+transform-rotation-axis-not-normalized	css_anim_transform.c	  if (len_b != 0.0) {\n    normalize3(xb);\n  }	  if (0) {\n    normalize3(xb);\n  }	interp
+transform-slerp-fixed-at-the-middle	css_anim_transform.c	  const double w = gmath_sin(t * theta) / gmath_sqrt(1.0 - product * product);	  const double w = gmath_sin(0.5 * theta) / gmath_sqrt(1.0 - product * product);	interp
+transform-addition-interpolates	css_anim_transform.c	  if (op == CSS_BLEND_ADD) {\n    /* "Addition of two transform lists is list concatenation" */	  if (0) {\n    /* "Addition of two transform lists is list concatenation" */	interp
+transform-accumulated-scale-adds-without-one	css_anim_transform.c	  return one_based ? a + b - 1.0 : a + b;	  return a + b;	interp
+transform-singular-matrix-decomposed	css_anim_transform.c	  if (!mat_invert(&pm, &inv, &det) || det == 0.0) {	  if (0) {	interp
+transform-percentage-has-a-matrix	css_anim_transform.c	    return false;   /* a percentage or a calculation: it needs the used size of the box */	    *out = 0.0;\n    return true;	interp
+list-length-is-the-longer	css_anim_list.c	  const size_t l = nx / gcd(nx, ny) * ny;	  const size_t l = nx > ny ? nx : ny;	interp
+list-one-auto-repeater-combined	css_anim_list.c	  if (!g.bad && sa.has_auto != sb.has_auto) {	  if (0) {	interp
+list-trailing-values-differ-combined	css_anim_list.c	(lead_a != lead_b || trail_a != trail_b)	(lead_a != lead_b)	interp
+list-integer-repeater-not-repeated	css_anim_list.c	    for (size_t r = 1; r < (size_t)count->number && !s->bad && len; r++) {	    for (size_t r = 1; r < 1 && !s->bad && len; r++) {	interp
+ratio-interpolated-linearly	css_anim_interp.c	      v->number = gmath_exp(la + (lb - la) * c->p);	      (void)la;\n      v->number = ratio_value(a) + (ratio_value(b) - ratio_value(a)) * c->p;	interp
+ratio-degenerate-interpolated	css_anim_interp.c	ratio_value(a) > 0.0 && ratio_value(b) > 0.0;	1;	interp
+ratio-added	css_anim_interp.c	      return op == CSS_BLEND_LERP && !a->child_count	      return !a->child_count	interp
+sample-running-transition-is-not-underlying	css_anim_sample.c	    st = transition_underlying(&s, ky, &under);	    st = GTEXT_CSS_OK;	animeffect
+commit-styles-made-without-the-transitions	cssom_computed.c	  return after_change_style(document, element, pseudo, pseudo_length, false, true, out);	  return after_change_style(document, element, pseudo, pseudo_length, false, false, out);	animeffect
