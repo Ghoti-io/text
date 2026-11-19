@@ -1228,7 +1228,16 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
     /* the "current time" of an old transition an Animation holds is the Animation's (a seek, a pause); for one whose Animation is idle there is no effect and the current value is the end value */
     double old_time;
     const bool old_live = tr_time(&old, time_ms, &old_time);
-    st = tr_current_at(context, after, &old, time_ms, al, &cur, &cl);
+    if (old.replaced && bt) {
+      /* the effect of the transition is script's: the current value is the value of the property in the before-change style, which has that effect (a replaced effect that animates nothing on the
+         property leaves the value the style gives it), and not what the record of the transition would have it be */
+      cur = dupn(al, bt, bl);
+      cl = bl;
+      st = cur ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+    }
+    else {
+      st = tr_current_at(context, after, &old, time_ms, al, &cur, &cl);
+    }
     bool cur_ok = false;
     if (st == GTEXT_CSS_OK && !same(cur, cl, at, atl)) {
       st = transitionable(context, after, k, cur, cl, at, atl, allow_discrete, &cur_ok);
