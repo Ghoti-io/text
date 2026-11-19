@@ -914,8 +914,13 @@ static void shadow_adopt_declarative(world * w, GTEXT_Markup_Node * root) {
   free(found);
 }
 
+/* The program being read uses an animation op somewhere (main() looks ahead to the next program when it reads the line that starts one): a read of a computed style is a style update of the whole
+   document from its first test on, as it is in a browser at every read, so that a transition that a later change starts has the before-change style of the elements the first read was not about. */
+static int g_program_animates = 0;
+
 static int world_open(world * w, const char * html, size_t html_len) {
   memset(w, 0, sizeof *w);
+  w->animates = g_program_animates;
   if (gtext_css_registry_new(NULL, &w->registry) != GTEXT_CSS_OK) {
     return 0;
   }
@@ -6841,11 +6846,52 @@ int main(void) {
   char * line = NULL;
   size_t cap = 0;
   ssize_t len;
-  while ((len = getline(&line, &cap, stdin)) >= 0) {
+  /* the whole input is read first, so that the line that starts a program can look ahead at its ops */
+  char * input = NULL;
+  size_t input_len = 0, input_cap = 0;
+  for (;;) {
+    if (input_len + 65536 > input_cap) {
+      input_cap = input_cap ? input_cap * 2 : 1 << 20;
+      input = realloc(input, input_cap);
+      if (!input) {
+        abort();
+      }
+    }
+    const size_t got = fread(input + input_len, 1, input_cap - input_len, stdin);
+    if (got == 0) {
+      break;
+    }
+    input_len += got;
+  }
+  FILE * in = fmemopen(input ? input : (char *)"", input_len, "r");
+  if (!in) {
+    abort();
+  }
+  while ((len = getline(&line, &cap, in)) >= 0) {
     if (len && line[len - 1] == '\n') {
       line[--len] = '\0';
     }
     if (line[0] == 'P' && line[1] == '\t') {
+      const long at = ftell(in);
+      g_program_animates = 0;
+      for (const char * q = input + (at < 0 ? 0 : at); q < input + input_len && !g_program_animates;) {
+        const char * eol = memchr(q, '\n', (size_t)(input + input_len - q));
+        const size_t n = eol ? (size_t)(eol - q) : (size_t)(input + input_len - q);
+        if (n >= 2 && q[0] == 'P' && q[1] == '\t') {
+          break;   /* the next program */
+        }
+        if (n >= 3 && q[0] == 'O' && q[1] == '\t') {
+          char name[32];
+          size_t k = 0;
+          while (k < sizeof name - 1 && 2 + k < n && q[2 + k] != '\t') {
+            name[k] = q[2 + k];
+            k++;
+          }
+          name[k] = '\0';
+          g_program_animates = is_anim_op(name);
+        }
+        q = eol ? eol + 1 : input + input_len;
+      }
       end_program(&p);
       op o;
       if (!parse_op(line + 2, &o) || o.n != 3) {
@@ -7030,5 +7076,7 @@ int main(void) {
   }
   end_program(&p);
   free(line);
+  fclose(in);
+  free(input);
   return 0;
 }
