@@ -69,6 +69,7 @@ struct GTEXT_Anim_World {
     bool active;
     const void * element;
     uint64_t limit;                        ///< The id of the committing animation: effects of a higher composite order are not in the partial effect stack.
+    GTEXT_Anim_Kind limit_kind;            ///< Its class.
     const GTEXT_Anim_Animation * self;     ///< It is in the stack even if its replace state is removed.
   } commit;
   /* the script effects the sampler is given for one element: rebuilt for each call, valid until the next */

@@ -70,6 +70,42 @@ static bool style_owns(const control_t * c, const GTEXT_Anim_Effect * e) {
   return c->kind != GTEXT_ANIM_KIND_SCRIPT && !c->replaced && e && anim_effect_has_script_keyframes(e) == false;
 }
 
+/// The pseudo-element key of a control's owning element ("" for the element), as the effect keys have it: the name without the colons.
+static const char * control_key(const control_t * c, size_t * length) {
+  const size_t skip = c->pseudo_length > 2 && c->pseudo[0] == ':' && c->pseudo[1] == ':' ? 2 : 0;
+  *length = c->pseudo_length - skip;
+  return c->pseudo + skip;
+}
+
+static bool same_key(const char * a, size_t an, const char * b, size_t bn) {
+  return an == bn && (an == 0 || memcmp(a, b, an) == 0);
+}
+
+/// Add an effect to the sampler's list for the element: grown when it must be, returned as the slot to fill.
+static GTEXT_CSS_Script_Effect * sample_slot(GTEXT_Anim_World * w, size_t n) {
+  if (n == w->capsample) {
+    const size_t cap = w->capsample ? w->capsample * 2 : 8;
+    GTEXT_CSS_Script_Effect * bigger = gtext_allocator_realloc(&w->alloc, w->sample, cap * sizeof *bigger);
+    if (!bigger) {
+      return NULL;
+    }
+    w->sample = bigger;
+    w->capsample = cap;
+  }
+  return &w->sample[n];
+}
+
+/// Whether a control has a higher composite order than the animation a commit is for (Web Animations 1, "Animation classes": a CSS Transition, then a CSS Animation, then an animation of no class; within a class
+/// the order of the ids, which count up in the order the animations were made).
+static int class_rank(GTEXT_Anim_Kind kind) {
+  return kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? 0 : (kind == GTEXT_ANIM_KIND_CSS_ANIMATION ? 1 : 2);
+}
+
+static bool composite_higher(const control_t * c, const GTEXT_Anim_World * w) {
+  const int a = class_rank(c->kind), b = class_rank(w->commit.limit_kind);
+  return a != b ? a > b : c->id > w->commit.limit;
+}
+
 static GTEXT_CSS_Status script_hook(void * user, const void * element, const char * key, size_t key_length, const GTEXT_CSS_Script_Effect ** out, size_t * count) {
   GTEXT_Anim_World * w = user;
   *out = NULL;
@@ -83,50 +119,51 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     if (css && (style_owns(c, e) || (!e && !c->replaced))) {
       continue;   /* what the style made, and still makes: the sampler's own */
     }
-    /* where the effect is: the target of its effect, or for an animation whose effect is none, the owning element */
-    const void * target = e ? anim_effect_target(e) : c->element;
-    size_t kl = 0;
-    const char * k = e ? anim_effect_key(e, &kl) : "";
-    if (!e) {
-      kl = c->pseudo_length > 2 && c->pseudo[0] == ':' && c->pseudo[1] == ':' ? c->pseudo_length - 2 : c->pseudo_length;
-      k = c->pseudo + (c->pseudo_length - kl);
-    }
-    if (target != element || kl != key_length || (kl && memcmp(k, key, kl) != 0)) {
-      continue;
+    if (c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION && anim_world_core(w)->no_transitions) {
+      continue;   /* "The after-change style ... excluding any styles from CSS Transitions": the effect of a transition is the transition's, whoever made it, and has no part in the style a change is measured against */
     }
     const bool committing = w->commit.active && w->commit.element == element;
-    if (committing && c->id > w->commit.limit) {
+    if (committing && composite_higher(c, w)) {
       continue;   /* "Remove from partialEffectStack any animation effects whose associated animation has a higher composite order than animation" */
     }
     if (!stacked(c->animation) && !(committing && c->animation == w->commit.self)) {
       continue;
     }
-    if (n == w->capsample) {
-      const size_t cap = w->capsample ? w->capsample * 2 : 8;
-      GTEXT_CSS_Script_Effect * bigger = gtext_allocator_realloc(&w->alloc, w->sample, cap * sizeof *bigger);
-      if (!bigger) {
-        return GTEXT_CSS_E_OOM;
-      }
-      w->sample = bigger;
-      w->capsample = cap;
-    }
-    GTEXT_CSS_Script_Effect * out_effect = &w->sample[n];
-    bool in_effect = false;
+    size_t ok = 0;
+    const char * owner_key = css ? control_key(c, &ok) : "";
+    const bool at_owner = css && c->element == element && same_key(owner_key, ok, key, key_length);
+    /* where the effect is: the target of its effect, or for an animation whose effect is none, the owning element */
+    const void * target = e ? anim_effect_target(e) : c->element;
+    size_t kl = ok;
+    const char * k = owner_key;
     if (e) {
+      k = anim_effect_key(e, &kl);
+    }
+    const bool at_target = target == element && same_key(k, kl, key, key_length);
+    if (!at_target && !(at_owner && c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION)) {
+      continue;
+    }
+    GTEXT_CSS_Script_Effect * out_effect = sample_slot(w, n);
+    if (!out_effect) {
+      return GTEXT_CSS_E_OOM;
+    }
+    bool in_effect = false;
+    if (e && at_target) {
       const GTEXT_Anim_Status st = anim_effect_sample(e, now, committing, out_effect, &in_effect);
       if (st != GTEXT_ANIM_OK) {
         return st == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
       }
     }
     else {
-      /* a CSS animation or transition whose effect script set to null: nothing is sampled, and the effect of the style at its place is not either (an effect with no keyframes stands in it) */
+      /* a CSS animation whose effect script set to null, or to an effect that targets another element: nothing is sampled here, and the effect of the style at its place is not either (an effect with
+         no keyframes stands in it) */
       memset(out_effect, 0, sizeof *out_effect);
       in_effect = true;
     }
     if (in_effect && css) {
       out_effect->css_class = c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? 1 : 2;
       out_effect->css_index = (size_t)-1;
-      if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && target == c->element) {
+      if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && at_owner) {
         bool found = false;
         GTEXT_Anim_Info info;
         if (gtext_anim_world_find(w, c->kind, c->id, &found, &info) == GTEXT_ANIM_OK && found) {
@@ -726,6 +763,7 @@ GTEXT_Anim_Status gtext_anim_world_commit_styles(GTEXT_Anim_World * w, const GTE
     w->commit.active = true;
     w->commit.element = element;
     w->commit.limit = c->id;
+    w->commit.limit_kind = c->kind;
     w->commit.self = animation;
     const GTEXT_CSS_Status cs = css_document_effect_style(w->doc, element, NULL, 0, &style);
     w->commit.active = false;

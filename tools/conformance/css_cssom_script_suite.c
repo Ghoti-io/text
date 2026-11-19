@@ -5332,9 +5332,6 @@ static char * script_op(world * w, const op * o, int * program_error) {
       *program_error = 1;
       return dups("aseteff names an effect the program did not make");
     }
-    if (h->kind != GTEXT_ANIM_KIND_SCRIPT) {
-      return dups("NotSupportedError: replacing the effect of a CSS animation or transition is not built");
-    }
     st = gtext_anim_animation_set_effect_object(c->a, e, (GTEXT_Anim_Time){true, w->now_ms});
     (void)gtext_anim_world_touch(w->anim);
     if (st != GTEXT_ANIM_OK) {

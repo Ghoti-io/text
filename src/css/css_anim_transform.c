@@ -44,7 +44,8 @@
  * **Notes on the pinned pseudo-code.** The recomposition of a 3D matrix builds the rotation matrix from the quaternion with the indexes written as [row][column] where the rest of the pseudo-code
  * writes [column][row]; the rotation matrix is the standard one (the one that rotates by the angle the quaternion says), which is the one the decomposition inverts. The recomposition of a 2D matrix
  * applies the translation through the matrix of what is left, which does not give back the matrix that was decomposed; the translation is recomposed as it was decomposed, so that a decomposition
- * followed by a recomposition is the identity, which is what both browsers' pages (css-transforms/animation/transform-interpolation-*.html) show.
+ * followed by a recomposition is the identity, which is what both browsers' pages (css-transforms/animation/transform-interpolation-*.html) show. The 2D path is the one of "Interpolation of 2D
+ * matrices" for a pair of `matrix()`; any other pair is 3D, as both browsers have it (see remainder_combine()).
  */
 
 #include <string.h>
@@ -291,6 +292,7 @@ typedef struct {
   double p;
   tbuf out;
   bool oom;
+  GTEXT_CSS_Status status;   ///< What failed, when something did (`oom` says that one did).
 } ctx;
 
 static void put(ctx * c, const char * s) {
@@ -329,8 +331,10 @@ static char * lp_text(ctx * c, const GTEXT_CSS_Transform_Arg * xa, const GTEXT_C
   const GTEXT_CSS_Value * lb = lp_leaf(xb, &tb, xa && xa->source ? xa->source : NULL);
   char * text = NULL;
   size_t len = 0;
-  if (css_interp_text(c->al, c->op, la, lb, c->p, NULL, &text, &len, NULL) != GTEXT_CSS_OK) {
+  const GTEXT_CSS_Status st = css_interp_text(c->al, c->op, la, lb, c->p, NULL, &text, &len, NULL);
+  if (st != GTEXT_CSS_OK) {
     c->oom = true;
+    c->status = st;
     return NULL;
   }
   *n = len;
@@ -873,9 +877,10 @@ static mat recompose2(const dec2 * d) {
   mat m = mat_identity();
   const double a = deg2rad(d->angle);
   const double cs = gmath_cos(a), sn = gmath_sin(a);
-  /* R(angle) * [m11 m21; m12 m22] * diag(scale), with the translation as it was decomposed */
-  const double c0x = cs * d->m[0] - sn * d->m[1], c0y = sn * d->m[0] + cs * d->m[1];
-  const double c1x = cs * d->m[2] - sn * d->m[3], c1y = sn * d->m[2] + cs * d->m[3];
+  /* decompose2() removed the rotation by post-multiplying with its inverse, so the matrix of what is left, [m11 m21; m12 m22] (its columns are (m11, m12) and (m21, m22)), is post-multiplied with the
+     rotation again: column 0 is cos * (m11, m12) + sin * (m21, m22), column 1 is -sin * (m11, m12) + cos * (m21, m22). The translation is recomposed as it was decomposed. */
+  const double c0x = cs * d->m[0] + sn * d->m[2], c0y = cs * d->m[1] + sn * d->m[3];
+  const double c1x = -sn * d->m[0] + cs * d->m[2], c1y = -sn * d->m[1] + cs * d->m[3];
   m.m[0] = c0x * d->s[0];
   m.m[1] = c0y * d->s[0];
   m.m[4] = c1x * d->s[1];
@@ -931,10 +936,22 @@ static void put_matrix3d(ctx * c, const mat * m) {
   put(c, ")");
 }
 
-/// What is left of each list from `from`, combined through matrices, written as one function. False (`discrete` set) when a matrix cannot be made or decomposed.
+static bool mat_finite(const mat * m) {
+  for (int i = 0; i < 16; i++) {
+    if (!(m->m[i] == m->m[i]) || m->m[i] > 1e300 || m->m[i] < -1e300) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// What is left of each list from `from`, combined through matrices, written as one function. The 3D decomposition is used for every pair of remainders, including two that are 2D matrices, where "Interpolation
+/// of Matrices" has a 2D algorithm: both browsers write what the 3D algorithm gives for the pages they were asked (skewY(30deg) against skewX(60deg), a rotation against a translation), and the pseudo-code of
+/// the 2D recomposition does not give back what its decomposition took apart as it is published. (A `matrix()` against a `matrix()` is the one 2D pair: pair_matrix().) False (the whole value is discrete)
+/// when a matrix cannot be made or decomposed, or the result is not a finite matrix.
 static bool remainder_combine(ctx * c, const tlist * la, const tlist * lb, size_t from) {
   mat ma, mb;
-  if (!list_matrix(la, from, &ma) || !list_matrix(lb, from, &mb)) {
+  if (!list_matrix(la, from, &ma) || !list_matrix(lb, from, &mb) || !mat_finite(&ma) || !mat_finite(&mb)) {
     return false;
   }
   dec3 da, db;
@@ -943,6 +960,9 @@ static bool remainder_combine(ctx * c, const tlist * la, const tlist * lb, size_
   }
   const dec3 r = dec3_combine(c, &da, &db);
   const mat m = recompose3(&r);
+  if (!mat_finite(&m)) {
+    return false;
+  }
   put_matrix3d(c, &m);
   return true;
 }
@@ -1192,12 +1212,7 @@ static void pair_rotate(ctx * c, const tfn * a, const tfn * b, top prim) {
     else if (!zero_b) {
       memcpy(axis, xb, sizeof axis);
     }
-    else if (len_a != 0.0) {
-      memcpy(axis, xa, sizeof axis);
-    }
-    else if (len_b != 0.0) {
-      memcpy(axis, xb, sizeof axis);
-    }
+    /* "(0, 0, 1) if both angles are zero" */
     put(c, "rotate3d(");
     put_number(c, axis[0]);
     put(c, ", ");
@@ -1218,6 +1233,17 @@ static void pair_rotate(ctx * c, const tfn * a, const tfn * b, top prim) {
   }
   qa[3] = gmath_cos(ha);
   qb[3] = gmath_cos(hb);
+  /* the quaternion of a decomposition has a non-negative w (the pseudo-code takes the square root): a rotation of more than half a turn is the same rotation as its negative */
+  if (qa[3] < 0.0) {
+    for (int i = 0; i < 4; i++) {
+      qa[i] = -qa[i];
+    }
+  }
+  if (qb[3] < 0.0) {
+    for (int i = 0; i < 4; i++) {
+      qb[i] = -qb[i];
+    }
+  }
   if (c->op == CSS_BLEND_LERP) {
     slerp(q, qa, qb, c->p);
   }
@@ -1284,6 +1310,9 @@ static bool pair_matrix(ctx * c, const tfn * a, const tfn * b) {
     }
     const dec2 r = dec2_combine(c, da, db);
     const mat m = recompose2(&r);
+    if (!mat_finite(&m)) {
+      return false;
+    }
     put(c, "matrix(");
     const int idx[6] = {0, 1, 4, 5, 12, 13};
     for (int i = 0; i < 6; i++) {
@@ -1319,6 +1348,9 @@ static bool pair_matrix(ctx * c, const tfn * a, const tfn * b) {
   }
   const dec3 r = dec3_combine(c, &da, &db);
   const mat m = recompose3(&r);
+  if (!mat_finite(&m)) {
+    return false;
+  }
   put_matrix3d(c, &m);
   return true;
 }
@@ -1430,6 +1462,7 @@ GTEXT_CSS_Status css_interp_transform(const GTEXT_Allocator * alloc, css_blend_o
   c.op = op;
   c.p = p;
   c.oom = false;
+  c.status = GTEXT_CSS_E_OOM;
   tb_init(&c.out, alloc);
   bool failed = false;
   for (size_t i = 0; i < la.n && !failed && !c.oom; i++) {
@@ -1447,7 +1480,7 @@ GTEXT_CSS_Status css_interp_transform(const GTEXT_Allocator * alloc, css_blend_o
   }
   if (c.oom) {
     tb_free(&c.out);
-    st = GTEXT_CSS_E_OOM;
+    st = c.status;
     goto done;
   }
   if (failed) {

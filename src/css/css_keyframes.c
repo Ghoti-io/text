@@ -124,17 +124,14 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
       p.text.data = ds->text;
       p.text.length = ds->text_len;
       p.set = ds->pv.set;
-      size_t at = np;
       for (size_t q = 0; q < np; q++) {
         if (arr[q].name.length == p.name.length && memcmp(arr[q].name.data, p.name.data, p.name.length) == 0) {
-          at = q;
+          memmove(&arr[q], &arr[q + 1], (np - q - 1) * sizeof *arr);
+          np--;
           break;
         }
       }
-      arr[at] = p;
-      if (at == np) {
-        np++;
-      }
+      arr[np++] = p;
     }
     entries[i].offset = slots[i].offset;
     entries[i].properties = arr;
@@ -170,17 +167,15 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
         p.text.data = ds->text;
         p.text.length = ds->text_len;
         p.set = ds->pv.set;
-        size_t at = np;
+        /* a later declaration of a property replaces the earlier one, and takes the place of the later: where a shorthand and a longhand overlap, the order of the declarations decides */
         for (size_t q = 0; q < np; q++) {
           if (arr[q].name.length == p.name.length && memcmp(arr[q].name.data, p.name.data, p.name.length) == 0) {
-            at = q;
+            memmove(&arr[q], &arr[q + 1], (np - q - 1) * sizeof *arr);
+            np--;
             break;
           }
         }
-        arr[at] = p;
-        if (at == np) {
-          np++;
-        }
+        arr[np++] = p;
       }
     }
     frames[nf].offset = slots[i].offset;

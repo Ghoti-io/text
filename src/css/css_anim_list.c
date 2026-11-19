@@ -177,7 +177,7 @@ static void walk(seq * s, const GTEXT_CSS_Value * v, int depth) {
       s->auto_n = s->n - s->auto_at;
       return;
     }
-    if ((count->kind != GTEXT_CSS_VAL_INTEGER && count->kind != GTEXT_CSS_VAL_NUMBER) || count->number < 1.0 || count->number > MAX_ITEMS) {
+    if ((count->kind != GTEXT_CSS_VAL_INTEGER && count->kind != GTEXT_CSS_VAL_NUMBER) || count->number < 1.0 || count->number > MAX_ITEMS || count->number != (double)(size_t)count->number) {
       s->bad = true;
       return;
     }

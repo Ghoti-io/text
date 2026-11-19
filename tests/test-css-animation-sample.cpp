@@ -308,6 +308,18 @@ TEST(CssAnimationSample, AddOfFilterListsIsConcatenationAtTheStart) {
   EXPECT_EQ(t.value("filter"), "blur(10px)");
 }
 
+/* The order of the declarations decides where a shorthand and a longhand overlap: a longhand declared after the shorthand wins whichever came first, and a later declaration of a property takes the later place. */
+TEST(CssAnimationSample, ALaterDeclarationOfAPropertyTakesTheLaterPlace) {
+  const char * kf = "@keyframes a { from { margin-left: 1px; margin: 5px; margin-left: 2px } to { margin-left: 2px } }";
+  Sampled s(kf, "animation: a 10s linear both", {{"a", 0.0}});
+  EXPECT_EQ(s.value("margin-left"), "2px");
+  EXPECT_EQ(s.value("margin-top"), "5px");
+  const char * kf2 = "@keyframes a { from { margin-left: 1px } from { margin: 5px } from { margin-left: 2px } to { margin-left: 2px } }";
+  Sampled t(kf2, "animation: a 10s linear both", {{"a", 0.0}});
+  EXPECT_EQ(t.value("margin-left"), "2px") << "and across the blocks of one group";
+  EXPECT_EQ(t.value("margin-top"), "5px");
+}
+
 /* Animations 1, animation-fill-mode and animation-delay: nothing is applied before the delay (without a backwards fill) or after the end (without a forwards fill). */
 TEST(CssAnimationSample, TheFillModeDecidesTheValuesOutsideTheActiveInterval) {
   const char * kf = "@keyframes a { from { width: 10px } to { width: 90px } }";

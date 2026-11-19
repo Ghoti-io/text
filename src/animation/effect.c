@@ -1009,6 +1009,7 @@ GTEXT_Anim_Status gtext_anim_world_effect_of(GTEXT_Anim_World * w, GTEXT_Anim_An
   }
   *out = gtext_anim_animation_effect(a);
   if (*out) {
+    (*out)->released = false;   /* the binding holds the effect again (a new wrapper) */
     return GTEXT_ANIM_OK;
   }
   const control_t * c = NULL;
@@ -1555,6 +1556,9 @@ GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * 
     }
     old->animation = NULL;
     effect_touch(old);
+    if (old->released && !old->css_kind) {
+      effect_discard(old->world, old);   /* the binding had let go of it, and nothing holds it now */
+    }
   }
   if (effect) {
     effect->animation = a;

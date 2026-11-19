@@ -298,6 +298,32 @@ TEST(CssAnimationInterpTransform, FunctionsThatShareNothingGoThroughMatrices) {
   near(r.substr(r.find("matrix3d")), "matrix3d", {1.5, 0, 0, 0, 0, 1.5, 0, 0, 0, 0, 1, 0, 15, 0, 0, 1});
 }
 
+/* The decomposition of a 2D matrix and its recomposition are inverses: a matrix with a rotation and a skew interpolated with itself is itself (the recomposition post-multiplies the rotation, as the decomposition
+   removed it). */
+TEST(CssAnimationInterpTransform, ADecomposedMatrixIsRecomposedIntoItself) {
+  near(tf("matrix(0, 1, -1, 1, 0, 0)", "matrix(0, 1, -1, 1, 0, 0)", 0.5), "matrix", {0, 1, -1, 1, 0, 0});
+  near(tf("matrix(1, 1, -1, 1, 5, 6)", "matrix(1, 1, -1, 1, 5, 6)", 0.3), "matrix", {1, 1, -1, 1, 5, 6});
+  near(tf("matrix(2, 1, 0.5, 3, -7, 4)", "matrix(2, 1, 0.5, 3, -7, 4)", 0.7), "matrix", {2, 1, 0.5, 3, -7, 4});
+}
+
+/* Transforms 2: the quaternion of a decomposed rotation has a non-negative w, so 270 degrees about x is a quarter turn the other way, and the pair takes the short path. If both rotation angles are zero the
+   axis is (0, 0, 1). */
+TEST(CssAnimationInterpTransform, RotationsOfMoreThanHalfATurnTakeTheShortPathAndZeroAnglesHaveTheZAxis) {
+  const std::string r = tf("rotate3d(1, 0, 0, 270deg)", "rotate3d(0, 1, 0, 10deg)", 0.5);
+  const std::vector<double> n = numbers(r);
+  ASSERT_EQ(n.size(), 4u) << r;
+  EXPECT_LT(n[0], 0.0) << "the axis is about the negative x axis: the rotation of -90 degrees, and not the long way round: " << r;
+  EXPECT_LT(n[3], 120.0) << r;
+  EXPECT_EQ(tf("rotate3d(1, 0, 0, 0deg)", "rotate3d(0, 1, 0, 0deg)", 0.5), "rotate3d(0, 0, 1, 0deg)");
+}
+
+/* A matrix whose entries are not finite is discrete, and not written as 0. */
+TEST(CssAnimationInterpTransform, ANonFiniteMatrixIsDiscrete) {
+  bool discrete = false;
+  EXPECT_EQ(tf("scale(1e200) scale(1e200) translateX(1px)", "rotate(10deg)", 0.75, CSS_BLEND_LERP, &discrete), "rotate(10deg)");
+  EXPECT_TRUE(discrete);
+}
+
 /* Transforms 1: a list that is shorter is extended with identity functions, and `none` is the empty list. */
 TEST(CssAnimationInterpTransform, ShorterListsAreExtendedWithIdentities) {
   EXPECT_EQ(tf("scale(1)", "scale(2) rotate(50deg)", 0.5), "scale(1.5) rotate(25deg)");

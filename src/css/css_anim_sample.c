@@ -340,6 +340,7 @@ typedef struct {
   char * easing;            ///< The easing function the keyframes of the group have, serialized (the effect's when they declare none).
   size_t easing_length;
   int comp;                 ///< The composite operation they declare, -1 for none.
+  int effective;            ///< The one they have: the declared, or the effect's.
   GTEXT_CSS_Keyframe_Property * props;
   size_t n;
 } group;
@@ -380,13 +381,17 @@ static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Key
     if (st != GTEXT_CSS_OK) {
       break;
     }
+    /* "last declared 'animation-composition' computed value (defaulting to |default composite| if there is no such declaration)": the key is the operation a block has, declared or the effect's; the group
+       keeps the one that was declared (none: `auto`) */
+    const int effective = comp >= 0 ? comp : (int)e->effect.composite;
     size_t g = 0;
-    while (g < ng && !(groups[g].offset == b->offset && groups[g].comp == comp && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {
+    while (g < ng && !(groups[g].offset == b->offset && groups[g].effective == effective && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {
       g++;
     }
     if (g == ng) {
       groups[g].offset = b->offset;
       groups[g].comp = comp;
+      groups[g].effective = effective;
       groups[g].easing = key;
       groups[g].easing_length = kl;
       key = NULL;
@@ -400,19 +405,20 @@ static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Key
       break;
     }
     grp->props = props;
+    if (comp >= 0) {
+      grp->comp = comp;
+    }
     for (size_t d = 0; d < b->property_count; d++) {
       const GTEXT_CSS_Keyframe_Property * p = &b->properties[d];
-      size_t at = grp->n;
+      /* a later declaration of a property replaces the earlier one and takes the later place: where a shorthand and a longhand overlap, the order of the declarations decides */
       for (size_t q = 0; q < grp->n; q++) {
         if (grp->props[q].name.length == p->name.length && memcmp(grp->props[q].name.data, p->name.data, p->name.length) == 0) {
-          at = q;
+          memmove(&grp->props[q], &grp->props[q + 1], (grp->n - q - 1) * sizeof *grp->props);
+          grp->n--;
           break;
         }
       }
-      grp->props[at] = *p;
-      if (at == grp->n) {
-        grp->n++;
-      }
+      grp->props[grp->n++] = *p;
     }
   }
   /* a stable sort by offset (insertion: the number of keyframes is small, and equal offsets keep the order of their earliest block) */
@@ -1520,6 +1526,7 @@ static int property_by_name(const void * a, const void * b) {
 /// composite operation is added where it has any).
 static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, const GTEXT_CSS_Anim_List * list, const GTEXT_CSS_Atrule_Set * rules) {
   const GTEXT_Allocator * al = pr->allocator ? pr->allocator : &s->al;
+  gtext_css_keyframes_probe_free(pr);   /* a style computed more than once for the request (a highlight pseudo-element's chain) answers it last */
   pr->found = false;
   pr->keyframes = NULL;
   pr->keyframe_count = 0;
@@ -1577,7 +1584,7 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
         st = GTEXT_CSS_E_OOM;
         break;
       }
-      const bool is_default = tl == def_len && memcmp(text, def, tl) == 0;
+      const bool is_default = tl == def_len && memcmp(text, def, tl) == 0 && (e.comp[f] < 0 || e.comp[f] == (int)ef.composite);
       if (off == 0.0 && has0 == (size_t)-1 && is_default) {
         has0 = f;
       }

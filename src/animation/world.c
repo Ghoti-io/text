@@ -617,6 +617,7 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   for (size_t i = 0; i < world->ncontrols; i++) {
     if (world->controls[i].id == id && world->controls[i].kind == kind) {
       *out = world->controls[i].animation;
+      world->controls[i].released = false;   /* the binding holds the Animation again (a new wrapper): it is not released any more */
       return GTEXT_ANIM_OK;
     }
   }
