@@ -1552,19 +1552,12 @@ TEST(AnimEffectRelease, AnAnimationTheBindingLetsGoOfIsDroppedWhenItCanNoLongerB
   w.frame();
   EXPECT_EQ(gtext_anim_world_control_count(w.world), 1u);
   w.at(1000);
-  w.frame();
   GTEXT_Anim_Animation_State s;
   ASSERT_EQ(gtext_anim_animation_state(an, {true, 1000}, &s), GTEXT_ANIM_OK);
   EXPECT_EQ(s.play_state, GTEXT_ANIM_PLAY_FINISHED);
-  /* finished, with no fill: its effect applies nothing, and its events are the host's to take before the world lets it go */
-  while (gtext_anim_animation_note_count(an)) {
-    gtext_anim_animation_notes_clear(an);
-  }
-  GTEXT_Anim_Events * ev = nullptr;
-  ASSERT_EQ(gtext_anim_world_update(w.world, &ev), GTEXT_ANIM_OK);
-  gtext_anim_events_free(ev);
+  /* finished, with no fill: its effect applies nothing, and nothing of it waits: the frame drops it */
   w.frame();
-  EXPECT_EQ(gtext_anim_world_control_count(w.world), 0u) << "it is dropped at the frame after it ended";
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 0u) << "it is dropped at the frame it ended in";
   EXPECT_EQ(gtext_anim_world_control(w.world, GTEXT_ANIM_KIND_SCRIPT, id, &again), GTEXT_ANIM_INVALID);
   EXPECT_EQ(w.list("#a"), "");
   EXPECT_LT(fa.live.size(), held) << "the animation and the effect the binding had let go of are freed together";
@@ -1624,4 +1617,31 @@ TEST(AnimEffectRelease, AnIdleAnimationAndAReleasedEffectAreDroppedAtOnce) {
     w.frame();
   }
   EXPECT_LT(gtext_anim_world_control_count(w.world), 4u) << "the animations that a later one replaced are dropped as they are removed";
+}
+
+/* `animation.effect = null` on a CSS animation or transition that nothing has read the effect of yet (the common case: `getAnimations()[0].effect = null`) replaces the effect the style would make. */
+TEST(AnimEffectReplaced, ANullEffectOnAFreshCssAnimationOrTransitionIsNotANoOp) {
+  Ew w("<style>@keyframes k { from { left: 0px } to { left: 100px } } #a { position: relative; animation: k 100s linear }"
+       " #t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=a></div><div id=t></div>");
+  w.at(0);
+  w.flush("#a");
+  w.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  GTEXT_Anim_Animation * css = css_animation(w, "#a");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  w.frame();
+  w.at(50000);
+  EXPECT_EQ(w.v("#a", "left"), "50px");
+  EXPECT_EQ(w.v("#t", "left"), "50px");
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css, nullptr, {true, 50000}), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 50000}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "auto") << "no effect: the underlying value";
+  EXPECT_EQ(w.v("#t", "left"), "100px") << "style is updated: the end value of the transition";
+  GTEXT_Anim_Animation_State st;
+  ASSERT_EQ(gtext_anim_animation_state(css, {true, 50000}, &st), GTEXT_ANIM_OK);
+  EXPECT_EQ(st.play_state, GTEXT_ANIM_PLAY_FINISHED);
+  ASSERT_EQ(gtext_anim_animation_state(tr, {true, 50000}, &st), GTEXT_ANIM_OK);
+  EXPECT_EQ(st.play_state, GTEXT_ANIM_PLAY_FINISHED);
+  EXPECT_EQ(w.list("#t"), "T:left") << "a transition with no effect still returns the original transitionProperty";
 }

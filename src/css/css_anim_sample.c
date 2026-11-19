@@ -1499,6 +1499,7 @@ static GTEXT_CSS_Status probe_property(sampler * s, const GTEXT_Allocator * al, 
       gtext_allocator_free(al, out->name);
       gtext_allocator_free(al, out->value);
       memset(out, 0, sizeof *out);
+      *present = false;
       st = GTEXT_CSS_E_OOM;
     }
   }
@@ -1674,7 +1675,7 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
       }
       k->properties = props;
       k->property_count = np;
-      if (np > 1) {
+      if (np > 1 && st == GTEXT_CSS_OK) {
         qsort(props, np, sizeof *props, property_by_name);
       }
       n++;

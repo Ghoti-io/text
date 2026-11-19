@@ -186,3 +186,4 @@ release-drops-an-animation-that-runs	script.c	  if (s.play_state != GTEXT_ANIM_P
 release-keeps-an-animation-that-was-replaced	script.c	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE || s.replace_state == GTEXT_ANIM_REPLACE_REMOVED) {	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE) {	animeffect
 release-drops-an-animation-that-owes-notes	script.c	  if (gtext_anim_animation_note_count(a) || gtext_anim_animation_event_count(a)) {\n    return false;\n  }	  if (0) {\n    return false;\n  }	animeffect
 release-effect-of-a-held-animation-dropped	effect.c	  if (!effect->animation) {\n    effect_discard(w, effect);   /* nothing holds it: it is dropped now */\n  }	  effect_discard(w, effect);	animeffect
+world-control-has-no-effect-to-replace	world.c	  (void)gtext_anim_world_effect_of(world, a, &view);	  (void)view;	animeffect

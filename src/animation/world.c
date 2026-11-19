@@ -663,12 +663,16 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
     return bs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;
   }
   control_t * c = &world->controls[world->ncontrols++];
+  memset(c, 0, sizeof *c);
   c->animation = a;
   c->kind = kind;
   c->id = id;
   c->element = element;
   c->pseudo = copy;
   c->pseudo_length = plen;
+  /* the effect of the style is made now, so that an Animation script holds has an effect to replace: `animation.effect = null` on a CSS animation that nothing has read the effect of must find one */
+  GTEXT_Anim_Effect * view = NULL;
+  (void)gtext_anim_world_effect_of(world, a, &view);
   *out = a;
   return GTEXT_ANIM_OK;
 }
