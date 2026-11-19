@@ -1113,7 +1113,9 @@ TEST(AnimEffectCssView, TheKeyframesOfATransitionAndTheMembersOfTheEffectOfAnAni
   ASSERT_EQ(gtext_anim_world_effect_of(w.world, ka, &ke), GTEXT_ANIM_OK);
   ASSERT_NE(ke, nullptr);
   EXPECT_EQ(gtext_anim_effect_get_composite(ke), GTEXT_ANIM_COMPOSITE_ADD) << "animation-composition of its place in the list";
-  EXPECT_EQ(gtext_anim_effect_get_keyframes(ke, &k), GTEXT_ANIM_NOT_SUPPORTED);
+  ASSERT_EQ(gtext_anim_effect_get_keyframes(ke, &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(frames_text(k), "0.000000/0 ease c2 opacity=1 | 1.000000/1 ease opacity=0") << "the generated initial keyframe has the animation's composite operation, add here";
+  gtext_anim_keyframes_free(k);
   GTEXT_Anim_Effect * again = nullptr;
   ASSERT_EQ(gtext_anim_world_effect_of(w.world, ka, &again), GTEXT_ANIM_OK);
   EXPECT_EQ(again, ke) << "one effect object for an animation";
@@ -1251,4 +1253,116 @@ TEST(AnimEffectStack, TheImplicitKeyframeOfAnEffectIsTheValueOfTheTransitionBelo
   /* from 200px at 0 to the underlying value at 1: the transition has moved on to 75px, and the effect is a quarter of the way from 200 to 75 */
   EXPECT_EQ(w.v("#t", "left"), "168.75px");
   (void)an;
+}
+
+/// The effect of the first animation of `selector`.
+GTEXT_Anim_Effect * css_effect(Ew & w, const char * selector) {
+  GTEXT_Anim_List * l = nullptr;
+  EXPECT_EQ(gtext_anim_world_get_animations(w.world, w.h(selector), nullptr, 0, false, &l), GTEXT_ANIM_OK);
+  GTEXT_Anim_Info info{};
+  EXPECT_TRUE(gtext_anim_list_at(l, 0, &info));
+  GTEXT_Anim_Animation * an = nullptr;
+  EXPECT_EQ(gtext_anim_world_control(w.world, info.kind, info.id, &an), GTEXT_ANIM_OK);
+  gtext_anim_list_free(l);
+  GTEXT_Anim_Effect * e = nullptr;
+  EXPECT_EQ(gtext_anim_world_effect_of(w.world, an, &e), GTEXT_ANIM_OK);
+  return e;
+}
+
+/// The keyframes of the effect of the first animation of `selector`, as text (the format of frames_text()).
+std::string css_keyframes(Ew & w, const char * selector, GTEXT_Anim_Status * status = nullptr, GTEXT_Anim_Effect * effect = nullptr) {
+  GTEXT_Anim_Effect * e = effect ? effect : css_effect(w, selector);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  const GTEXT_Anim_Status st = gtext_anim_effect_get_keyframes(e, &k);
+  if (status) {
+    *status = st;
+  }
+  else {
+    EXPECT_EQ(st, GTEXT_ANIM_OK);
+  }
+  const std::string out = k ? frames_text(k) : "";
+  gtext_anim_keyframes_free(k);
+  return out;
+}
+
+/* CSS Animations 2, "Processing Keyframes" (the pinned page css/css-animations/KeyframeEffect-getKeyframes.tentative.html): the keyframes of a CSS animation are computed ones, in the computed order, with the
+   initial and the final keyframe made from the element's computed values where a property lacks one, and blocks of one offset grouped by their timing function and composite operation. */
+TEST(AnimEffectCssKeyframes, TheKeyframesAreTheComputedOnesOfTheRule) {
+  Ew w(R"(<style>
+    :root { --var-100px: 100px }
+    @keyframes empty { }
+    @keyframes simple { from { color: rgb(0, 0, 0) } to { color: rgb(255, 255, 255) } }
+    @keyframes timing { from { color: rgb(0, 0, 0); animation-timing-function: linear } 50% { color: rgb(0, 0, 255); animation-timing-function: ease-in-out } to { color: rgb(255, 255, 255); animation-timing-function: step-end } }
+    @keyframes omit-to { from { color: rgb(0, 0, 255) } }
+    @keyframes omit-from-to { 50% { color: rgb(0, 0, 255) } }
+    @keyframes shorthand { from { margin: 8px } to { margin: 16px } }
+    @keyframes partial { from { margin-top: 50px; margin-bottom: 100px } to { margin-top: 150px !important; margin-bottom: 200px } }
+    @keyframes merge { from { color: rgb(0, 0, 0); animation-timing-function: step-end } to { color: rgb(255, 255, 255) } from { margin-top: 8px; animation-timing-function: linear } to { margin-top: 16px } }
+    @keyframes equiv { from { margin-top: 0px; animation-timing-function: steps(1, end) } from { margin-right: 0px; animation-timing-function: step-end } 50% { margin-top: 10px } to { margin-top: 20px } }
+    @keyframes composite { from { color: rgb(0, 0, 0); animation-composition: add } 50% { color: rgb(0, 0, 255) } to { color: rgb(255, 255, 255) } }
+    @keyframes vars { to { transform: translate(var(--var-100px), 0) } }
+    @keyframes nonanimatable { from { animation-duration: 3s } to { animation-duration: 5s } }
+    @keyframes overriding { from { padding-top: 50px } 50%, from { padding-top: 30px } 75%, 85%, 50% { padding-top: 20px } 100%, 85% { padding-top: 70px } 85.1% { padding-top: 60px } 85% { padding-top: 30px } }
+    #empty { animation: empty 100s } #simple { animation: simple 100s } #timing { animation: timing 100s } #omit-to { animation: omit-to 100s; color: rgb(1, 2, 3) }
+    #omit-from-to { animation: omit-from-to 100s; color: rgb(9, 9, 9) } #shorthand { animation: shorthand 100s } #partial { animation: partial 100s; margin-top: 250px }
+    #merge { animation: merge 100s } #equiv { animation: equiv 100s } #composite { animation: composite 100s; animation-composition: accumulate } #vars { animation: vars 100s }
+    #nonanimatable { animation: nonanimatable 100s } #overriding { animation: overriding 100s }
+  </style><div id=empty></div><div id=simple></div><div id=timing></div><div id=omit-to></div><div id=omit-from-to></div><div id=shorthand></div><div id=partial></div><div id=merge></div><div id=equiv></div>
+  <div id=composite></div><div id=vars></div><div id=nonanimatable></div><div id=overriding></div>)");
+  w.at(0);
+  for (const char * id : {"#empty", "#simple", "#timing", "#omit-to", "#omit-from-to", "#shorthand", "#partial", "#merge", "#equiv", "#composite", "#vars", "#overriding"}) {
+    w.flush(id);
+  }
+  EXPECT_EQ(css_keyframes(w, "#empty"), "");
+  EXPECT_EQ(css_keyframes(w, "#simple"), "0.000000/0 ease color=rgb(0, 0, 0) | 1.000000/1 ease color=rgb(255, 255, 255)");
+  EXPECT_EQ(css_keyframes(w, "#timing"),
+      "0.000000/0 linear color=rgb(0, 0, 0) | 0.500000/0.5 ease-in-out color=rgb(0, 0, 255) | 1.000000/1 steps(1) color=rgb(255, 255, 255)");
+  EXPECT_EQ(css_keyframes(w, "#omit-to"), "0.000000/0 ease color=rgb(0, 0, 255) | 1.000000/1 ease c1 color=rgb(1, 2, 3)") << "the final keyframe is made from the element's computed value, with the animation's composite operation (replace)";
+  EXPECT_EQ(css_keyframes(w, "#omit-from-to"),
+      "0.000000/0 ease c1 color=rgb(9, 9, 9) | 0.500000/0.5 ease color=rgb(0, 0, 255) | 1.000000/1 ease c1 color=rgb(9, 9, 9)");
+  EXPECT_EQ(css_keyframes(w, "#shorthand"),
+      "0.000000/0 ease marginBottom=8px marginLeft=8px marginRight=8px marginTop=8px | 1.000000/1 ease marginBottom=16px marginLeft=16px marginRight=16px marginTop=16px");
+  EXPECT_EQ(css_keyframes(w, "#partial"), "0.000000/0 ease marginBottom=100px marginTop=50px | 1.000000/1 ease marginBottom=200px marginTop=250px") << "the !important declaration is ignored, and the final keyframe takes the element's value";
+  EXPECT_EQ(css_keyframes(w, "#merge"),
+      "0.000000/0 steps(1) color=rgb(0, 0, 0) | 0.000000/0 linear marginTop=8px | 1.000000/1 ease color=rgb(255, 255, 255) marginTop=16px");
+  EXPECT_EQ(css_keyframes(w, "#equiv"),
+      "0.000000/0 steps(1) marginRight=0px marginTop=0px | 0.500000/0.5 ease marginTop=10px | 1.000000/1 ease marginRight=0px marginTop=20px") << "step-end and steps(1, end) are one timing function, and the final keyframe takes the element's value of margin-right";
+  EXPECT_EQ(css_keyframes(w, "#composite"),
+      "0.000000/0 ease c2 color=rgb(0, 0, 0) | 0.500000/0.5 ease color=rgb(0, 0, 255) | 1.000000/1 ease color=rgb(255, 255, 255)") << "a keyframe that declares no composite operation is auto";
+  EXPECT_EQ(css_keyframes(w, "#overriding"),
+      "0.000000/0 ease paddingTop=30px | 0.500000/0.5 ease paddingTop=20px | 0.750000/0.75 ease paddingTop=20px | 0.850000/0.85 ease paddingTop=30px | 0.851000/0.851 ease paddingTop=60px | 1.000000/1 ease paddingTop=70px");
+  const std::string v = css_keyframes(w, "#vars");
+  EXPECT_NE(v.find("transform=translate(100px, 0px)"), std::string::npos) << v;
+  EXPECT_NE(v.find("transform=none"), std::string::npos) << "the initial keyframe is the computed value, none";
+}
+
+/* The keyframes of a CSS animation, made with the world's allocator failing at each allocation in turn: the call reports out of memory, nothing is left, and the same call goes through. */
+TEST(AnimEffectOom, TheComputedKeyframesOfACssAnimation) {
+  const std::string page = "<style>@keyframes k { from { margin: 8px; animation-timing-function: linear } 50% { color: rgb(0, 0, 255) } to { margin-top: 20px } } #a { animation: k 100s; color: rgb(1, 2, 3) }</style><div id=a></div>";
+  size_t failures = 0;
+  for (size_t n = 1; n < 400; n++) {
+    FaultAllocator fa;
+    {
+      Ew w(page, &fa.alloc);
+      w.at(0);
+      w.flush("#a");
+      GTEXT_Anim_Effect * e = css_effect(w, "#a");
+      fa.arm(n);
+      GTEXT_Anim_Status st = GTEXT_ANIM_OK;
+      const std::string got = css_keyframes(w, "#a", &st, e);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_NE(got.find("marginLeft=8px"), std::string::npos);
+        break;
+      }
+      failures++;
+      EXPECT_TRUE(st == GTEXT_ANIM_OOM || st == GTEXT_ANIM_INVALID) << n << ": " << st;
+      EXPECT_EQ(got, "") << n;
+    }
+    EXPECT_TRUE(fa.live.empty()) << n << ": " << fa.live.size() << " left";
+    EXPECT_EQ(fa.bad_frees, 0u);
+  }
+  EXPECT_GT(failures, 20u);
 }

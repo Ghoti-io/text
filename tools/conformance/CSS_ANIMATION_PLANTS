@@ -139,7 +139,7 @@ sample-overshoot-above-one-is-interpolated	css_anim_sample.c	  else if (t >= 1.0
 sample-iteration-composite-skips-the-second-iteration	css_anim_sample.c	e->iteration_accumulate && e->current_iteration >= 1.0 &&	e->iteration_accumulate && e->current_iteration > 1.0 &&	animeffect
 sample-iteration-composite-not-applied	css_anim_sample.c	    e->iteration_accumulate = se->iteration_accumulate;	    e->iteration_accumulate = false;	animeffect
 sample-effect-composite-ignored	css_anim_sample.c	    e->effect.composite = se->composite;	    e->effect.composite = GTEXT_CSS_ANIM_COMPOSITE_REPLACE;	animeffect
-sample-keyframe-composite-ignored	css_anim_sample.c	        e->comp[f] = se->composites ? se->composites[f] : -1;	        e->comp[f] = -1;	animeffect
+sample-keyframe-composite-ignored	css_anim_sample.c	      e->comp[f] = se->composites ? se->composites[f] : -1;	      e->comp[f] = -1;	animeffect
 sample-single-endpoint-has-no-text	css_anim_sample.c	      st = val_ensure_text(s, &va);   /* an endpoint	      st = GTEXT_CSS_OK;   /* an endpoint	animeffect
 effect-relevance-after-phase-of-a-reversed-animation	timing.c	(c->phase == GTEXT_ANIM_PHASE_AFTER && playback_rate < 0.0)	(c->phase == GTEXT_ANIM_PHASE_AFTER && playback_rate > 0.0)	animeffect
 effect-relevance-before-phase-of-a-reversed-animation	timing.c	(c->phase == GTEXT_ANIM_PHASE_BEFORE && playback_rate > 0.0)	(c->phase == GTEXT_ANIM_PHASE_BEFORE && playback_rate < 100.0)	animeffect
@@ -167,4 +167,12 @@ ratio-interpolated-linearly	css_anim_interp.c	      v->number = gmath_exp(la + (
 ratio-degenerate-interpolated	css_anim_interp.c	ratio_value(a) > 0.0 && ratio_value(b) > 0.0;	1;	interp
 ratio-added	css_anim_interp.c	      return op == CSS_BLEND_LERP && !a->child_count	      return !a->child_count	interp
 sample-running-transition-is-not-underlying	css_anim_sample.c	    st = transition_underlying(&s, ky, &under);	    st = GTEXT_CSS_OK;	animeffect
-commit-styles-made-without-the-transitions	cssom_computed.c	  return after_change_style(document, element, pseudo, pseudo_length, false, true, out);	  return after_change_style(document, element, pseudo, pseudo_length, false, false, out);	animeffect
+commit-styles-made-without-the-transitions	cssom_computed.c	  return after_change_style(document, element, pseudo, pseudo_length, false, true, NULL, out);	  return after_change_style(document, element, pseudo, pseudo_length, false, false, NULL, out);	animeffect
+sample-blocks-grouped-by-offset-only	css_anim_sample.c	    while (g < ng && !(groups[g].offset == b->offset && groups[g].comp == comp && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {	    while (g < ng && !(groups[g].offset == b->offset)) {	sample
+sample-block-without-easing-has-none	css_anim_sample.c	    char * key = st == GTEXT_CSS_OK ? easing_key(s, made ? made : e->effect.easing, &kl) : NULL;	    char * key = st == GTEXT_CSS_OK ? easing_key(s, made ? made : s->linear, &kl) : NULL;	sample
+sample-earlier-block-of-a-group-wins	css_anim_sample.c	      grp->props[at] = *p;\n      if (at == grp->n) {	      if (at == grp->n) {\n        grp->props[at] = *p;\n      }\n      if (at == grp->n) {	sample
+probe-generated-keyframe-has-no-composite	css_anim_sample.c	        k->composite = (int)ef.composite;	        k->composite = -1;	animeffect
+probe-existing-final-keyframe-not-completed	css_anim_sample.c	        const bool takes = (idx == has0 && e.kf->frames[idx].offset == 0.0) || (idx == has1 && e.kf->frames[idx].offset == 1.0);	        const bool takes = false;	animeffect
+probe-properties-not-in-name-order	css_anim_sample.c	      if (np > 1) {\n        qsort(props, np, sizeof *props, property_by_name);\n      }	      (void)property_by_name;	animeffect
+probe-keyframe-easing-is-the-animations	css_anim_sample.c	        char * et = st == GTEXT_CSS_OK ? easing_key(s, e.ease[idx] ? e.ease[idx] : ef.easing, &k->easing_length) : NULL;	        char * et = st == GTEXT_CSS_OK ? easing_key(s, ef.easing, &k->easing_length) : NULL;	animeffect
+probe-initial-keyframe-added-when-nothing-is-missing	css_anim_sample.c	        if (np == 0 && st == GTEXT_CSS_OK) {\n          gtext_allocator_free(al, props);\n          continue;	        if (np == 0 && st == GTEXT_CSS_OK && 0) {\n          gtext_allocator_free(al, props);\n          continue;	animeffect

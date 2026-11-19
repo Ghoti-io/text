@@ -568,7 +568,7 @@ tracker-element-not-in-the-document-has-an-after-change-style	cssom_computed.c	 
 tracker-first-style-is-not-compared-with-the-starting-style	cssom_computed.c	      before = starting;	      before = NULL;	transition
 starting-style-rules-apply-to-the-after-change-style	cssom_computed.c	      core->starting_apply = starting && i == 0 && !list;	      core->starting_apply = i == 0 && !list;	transition
 starting-style-rules-apply-to-the-ancestors	cssom_computed.c	      core->starting_apply = starting && i == 0 && !list;	      core->starting_apply = starting && !list;	transition
-starting-style-pseudo-element-is-computed-without-the-rules	cssom_computed.c	      core->starting_apply = starting;\n      st = pseudo_style_of	      core->starting_apply = false;\n      st = pseudo_style_of	transition
+starting-style-pseudo-element-is-computed-without-the-rules	cssom_computed.c	      core->starting_apply = starting;\n      core->kf_probe = probe;\n      st = pseudo_style_of	      core->starting_apply = false;\n      core->kf_probe = probe;\n      st = pseudo_style_of	transition
 rule-index-does-not-see-a-starting-rule	css_rule_index.c	    if (c->kind == SCK_STARTING_STYLE) {\n      x->has_starting = true;	    if (c->kind == SCK_STARTING_STYLE) {\n      x->has_starting = false;	transition
 tracker-events-not-sorted-by-scheduled-time	cssom_computed.c	    css_transition_events_sort_by_time(ev->list, from, scratch);	    for (size_t k = 0; k < gtext_css_transition_events_count(ev->list); k++) {\n      from[k] = k;\n    }	transition
 tracker-events-sort-leaves-the-elements-behind	cssom_computed.c	      element2[k] = ev->element[from[k]];	      element2[k] = ev->element[k];	transition

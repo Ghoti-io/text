@@ -36,6 +36,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include <ghoti.io/text/css/css_animation.h>
@@ -74,6 +75,11 @@ typedef struct {
   GTEXT_CSS_Easing ** ease;          ///< By frame: the `animation-timing-function` the keyframe declares (owned), or NULL.
   int * comp;                        ///< By frame: the `animation-composition` the keyframe declares, -1 for none.
   GTEXT_CSS_Computed_Style ** frame; ///< By frame: the style computed with the frame's declarations added (owned), or NULL until needed.
+  int sort_class;                    ///< The place in the composite order: 1 a transition's replaced effect, 2 an effect of the list (or a CSS animation's replaced one), 3 a script animation's.
+  size_t sort_index;                 ///< Within a class: the place in the `animation-name` list.
+  GTEXT_CSS_Keyframe * gframes;      ///< The keyframes of the `@keyframes` rule grouped as the effect has them (build_groups()), when the rule gives its blocks: `own_kf.frames`.
+  GTEXT_CSS_Keyframe_Property ** gprops;   ///< The properties of each group (owned).
+  size_t ngroups;
   bool script;                       ///< The effect of a script animation: `kf` is `own_kf`, `ease` and `comp` are the effect's and are not owned, and `timing` is the effect's.
   GTEXT_CSS_Keyframes own_kf;
   bool iteration_accumulate;         ///< The iteration composite operation is `accumulate`.
@@ -98,6 +104,7 @@ typedef struct {
   size_t nkeys, capkeys;
   entry * entries;
   size_t nentries;
+  size_t * ord;                         ///< The entries in composite order (indexes), when they are made.
 } sampler;
 
 static void val_free(const GTEXT_Allocator * al, val * v) {
@@ -252,16 +259,22 @@ static void entry_free(sampler * s, entry * e) {
       gtext_css_computed_free(e->frame[f]);
     }
   }
+  for (size_t g = 0; g < e->ngroups; g++) {
+    gtext_allocator_free(&s->al, e->gprops[g]);
+  }
+  gtext_allocator_free(&s->al, e->gprops);
+  gtext_allocator_free(&s->al, e->gframes);
   gtext_allocator_free(&s->al, e->cover);
   gtext_allocator_free(&s->al, e->ease);
   gtext_allocator_free(&s->al, e->comp);
   gtext_allocator_free(&s->al, e->frame);
 }
 
-/// The `animation-timing-function` or `animation-composition` of a keyframe, read through the registry's grammar.
-static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
-  const GTEXT_CSS_Keyframe * fr = &e->kf->frames[f];
-  e->comp[f] = -1;
+/// The `animation-timing-function` and `animation-composition` a keyframe declares, read through the registry's grammar: `*easing` is a new easing function (the caller frees it) or NULL when the keyframe
+/// declares none that is valid (a `var()` is not: "KeyframeEffect.getKeyframes() returns animation-wide easing for var() keyframe easing"), `*comp` a GTEXT_CSS_Anim_Composite or -1.
+static GTEXT_CSS_Status block_attributes(sampler * s, const GTEXT_CSS_Keyframe * fr, GTEXT_CSS_Easing ** easing, int * comp) {
+  *easing = NULL;
+  *comp = -1;
   for (size_t i = 0; i < fr->property_count; i++) {
     const GTEXT_CSS_Keyframe_Property * p = &fr->properties[i];
     if (!is_frame_attribute(s, p->property)) {
@@ -282,8 +295,8 @@ static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
       GTEXT_CSS_Easing * made = NULL;
       st = gtext_css_easing_from_value(first, &s->al, &valid, &made);
       if (st == GTEXT_CSS_OK && valid) {
-        gtext_css_easing_free(e->ease[f]);
-        e->ease[f] = made;
+        gtext_css_easing_free(*easing);
+        *easing = made;
       }
     }
     else if (root && p->property == s->id_composition) {
@@ -291,7 +304,7 @@ static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
       static const char * const WORDS[] = {"replace", "add", "accumulate"};
       for (int w = 0; w < 3; w++) {
         if (first->kind == GTEXT_CSS_VAL_KEYWORD && first->text.length == strlen(WORDS[w]) && memcmp(first->text.data, WORDS[w], first->text.length) == 0) {
-          e->comp[f] = w;
+          *comp = w;
         }
       }
     }
@@ -301,6 +314,142 @@ static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
     }
   }
   return GTEXT_CSS_OK;
+}
+
+/// The `animation-timing-function` or `animation-composition` of a keyframe of an entry.
+static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
+  GTEXT_CSS_Easing * made = NULL;
+  int comp = -1;
+  const GTEXT_CSS_Status st = block_attributes(s, &e->kf->frames[f], &made, &comp);
+  if (st != GTEXT_CSS_OK) {
+    gtext_css_easing_free(made);
+    return st;
+  }
+  e->comp[f] = comp;
+  if (made) {
+    gtext_css_easing_free(e->ease[f]);
+    e->ease[f] = made;
+  }
+  return GTEXT_CSS_OK;
+}
+
+/* ---- the keyframes of an effect, grouped ----------------------------------------------------------------------------------------------------------- */
+
+typedef struct {
+  double offset;
+  char * easing;            ///< The easing function the keyframes of the group have, serialized (the effect's when they declare none).
+  size_t easing_length;
+  int comp;                 ///< The composite operation they declare, -1 for none.
+  GTEXT_CSS_Keyframe_Property * props;
+  size_t n;
+} group;
+
+static char * easing_key(sampler * s, const GTEXT_CSS_Easing * easing, size_t * length) {
+  char * text = NULL;
+  size_t n = 0;
+  if (gtext_css_easing_serialize_buffer(easing, &s->al, &text, &n) != GTEXT_CSS_OK) {
+    return NULL;
+  }
+  *length = n;
+  return text;
+}
+
+/// "Collect Declared Keyframes" (CSS Animations 2, "Processing Keyframes"): the keyframe blocks that share their offset, their last declared `animation-timing-function` computed value (the effect's
+/// where a block declares none) and their last declared `animation-composition` (none is `auto`) are one keyframe, whose declarations are the cascade of theirs, a later declaration of a property
+/// winning; the keyframes are in the order of their earliest block, then by offset (the computed keyframe order: a stable sort). Easing functions that are the same function (`step-end` and
+/// `steps(1)`) are the same computed value. The entry's keyframes are these; a rule that gives no blocks keeps its normalized list.
+static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Keyframes * kf) {
+  const size_t n = kf->entry_count;
+  if (!kf->blocks || n == 0) {
+    return GTEXT_CSS_OK;
+  }
+  group * groups = gtext_allocator_calloc(&s->al, n, sizeof *groups);
+  GTEXT_CSS_Status st = groups ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+  size_t ng = 0;
+  for (size_t i = 0; i < n && st == GTEXT_CSS_OK; i++) {
+    const GTEXT_CSS_Keyframe * b = &kf->blocks[i];
+    GTEXT_CSS_Easing * made = NULL;
+    int comp = -1;
+    st = block_attributes(s, b, &made, &comp);
+    size_t kl = 0;
+    char * key = st == GTEXT_CSS_OK ? easing_key(s, made ? made : e->effect.easing, &kl) : NULL;
+    gtext_css_easing_free(made);
+    if (st == GTEXT_CSS_OK && !key) {
+      st = GTEXT_CSS_E_OOM;
+    }
+    if (st != GTEXT_CSS_OK) {
+      break;
+    }
+    size_t g = 0;
+    while (g < ng && !(groups[g].offset == b->offset && groups[g].comp == comp && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {
+      g++;
+    }
+    if (g == ng) {
+      groups[g].offset = b->offset;
+      groups[g].comp = comp;
+      groups[g].easing = key;
+      groups[g].easing_length = kl;
+      key = NULL;
+      ng++;
+    }
+    gtext_allocator_free(&s->al, key);
+    group * grp = &groups[g];
+    GTEXT_CSS_Keyframe_Property * props = gtext_allocator_realloc(&s->al, grp->props, (grp->n + b->property_count + 1) * sizeof *props);
+    if (!props) {
+      st = GTEXT_CSS_E_OOM;
+      break;
+    }
+    grp->props = props;
+    for (size_t d = 0; d < b->property_count; d++) {
+      const GTEXT_CSS_Keyframe_Property * p = &b->properties[d];
+      size_t at = grp->n;
+      for (size_t q = 0; q < grp->n; q++) {
+        if (grp->props[q].name.length == p->name.length && memcmp(grp->props[q].name.data, p->name.data, p->name.length) == 0) {
+          at = q;
+          break;
+        }
+      }
+      grp->props[at] = *p;
+      if (at == grp->n) {
+        grp->n++;
+      }
+    }
+  }
+  /* a stable sort by offset (insertion: the number of keyframes is small, and equal offsets keep the order of their earliest block) */
+  for (size_t i = 1; i < ng && st == GTEXT_CSS_OK; i++) {
+    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {
+      const group t = groups[j - 1];
+      groups[j - 1] = groups[j];
+      groups[j] = t;
+    }
+  }
+  if (st == GTEXT_CSS_OK) {
+    e->gframes = gtext_allocator_calloc(&s->al, ng + 1, sizeof *e->gframes);
+    e->gprops = gtext_allocator_calloc(&s->al, ng + 1, sizeof *e->gprops);
+    if (!e->gframes || !e->gprops) {
+      st = GTEXT_CSS_E_OOM;
+    }
+  }
+  for (size_t g = 0; g < ng; g++) {
+    if (st == GTEXT_CSS_OK) {
+      e->gprops[g] = groups[g].props;
+      e->ngroups = g + 1;
+      e->gframes[g].offset = groups[g].offset;
+      e->gframes[g].properties = groups[g].props;
+      e->gframes[g].property_count = groups[g].n;
+    }
+    else {
+      gtext_allocator_free(&s->al, groups[g].props);
+    }
+    gtext_allocator_free(&s->al, groups[g].easing);
+  }
+  gtext_allocator_free(&s->al, groups);
+  if (st == GTEXT_CSS_OK) {
+    e->own_kf.frames = e->gframes;
+    e->own_kf.frame_count = ng;
+    e->kf = &e->own_kf;
+  }
+  return st;
 }
 
 /// Declare `name: text` at the end of a block; a custom property goes through its own call. `*outcome` says what the parse of the value came to.
@@ -1186,6 +1335,7 @@ static void sampler_free(sampler * s) {
     entry_free(s, &s->entries[i]);
   }
   gtext_allocator_free(&s->al, s->entries);
+  gtext_allocator_free(&s->al, s->ord);
   for (size_t i = 0; i < s->nkeys; i++) {
     gtext_allocator_free(&s->al, s->keys[i].name);
   }
@@ -1252,6 +1402,302 @@ static GTEXT_CSS_Status transition_underlying(sampler * s, const key * ky, val *
   return GTEXT_CSS_OK;
 }
 
+/// What an entry needs to be sampled, once the keys of the effects are known: which frame covers which key, the frames' timing functions and composite operations (a script effect's are its own and borrowed).
+static GTEXT_CSS_Status entry_prepare(sampler * s, entry * e, const GTEXT_CSS_Script_Effect * se) {
+  const size_t nf = e->kf->frame_count;
+  e->cover = gtext_allocator_malloc(&s->al, (nf * s->nkeys + 1) * sizeof *e->cover);
+  e->ease = gtext_allocator_calloc(&s->al, nf + 1, sizeof *e->ease);
+  e->comp = gtext_allocator_malloc(&s->al, (nf + 1) * sizeof *e->comp);
+  e->frame = gtext_allocator_calloc(&s->al, nf + 1, sizeof *e->frame);
+  if (!e->cover || !e->ease || !e->comp || !e->frame) {
+    return GTEXT_CSS_E_OOM;
+  }
+  for (size_t c = 0; c < nf * s->nkeys; c++) {
+    e->cover[c] = -1;
+  }
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  for (size_t f = 0; f < nf && st == GTEXT_CSS_OK; f++) {
+    const GTEXT_CSS_Keyframe * fr = &e->kf->frames[f];
+    for (size_t p = 0; p < fr->property_count && st == GTEXT_CSS_OK; p++) {
+      if (is_frame_attribute(s, fr->properties[p].property)) {
+        continue;
+      }
+      cover_args ca = {e, f, (int)p};
+      st = each_longhand(s, fr->properties[p].property, fr->properties[p].name.data, fr->properties[p].name.length, cover_fn, &ca);
+    }
+    if (st == GTEXT_CSS_OK && se) {
+      e->ease[f] = (GTEXT_CSS_Easing *)(uintptr_t)(se->easings ? se->easings[f] : NULL);   /* borrowed: the effect's */
+      e->comp[f] = se->composites ? se->composites[f] : -1;
+    }
+    else if (st == GTEXT_CSS_OK) {
+      st = frame_attributes(s, e, f);
+    }
+  }
+  return st;
+}
+
+
+/* ---- the keyframes of an effect as getKeyframes() has them ------------------------------------------------------------------------------------------ */
+
+void gtext_css_keyframes_probe_free(GTEXT_CSS_Keyframes_Probe * probe) {
+  if (!probe || !probe->keyframes) {
+    return;
+  }
+  GTEXT_Allocator a = probe->allocator ? *probe->allocator : *gtext_allocator_default();
+  for (size_t i = 0; i < probe->keyframe_count; i++) {
+    GTEXT_CSS_Computed_Keyframe * k = &probe->keyframes[i];
+    for (size_t j = 0; j < k->property_count; j++) {
+      gtext_allocator_free(&a, k->properties[j].name);
+      gtext_allocator_free(&a, k->properties[j].value);
+    }
+    gtext_allocator_free(&a, k->properties);
+    gtext_allocator_free(&a, k->easing);
+  }
+  gtext_allocator_free(&a, probe->keyframes);
+  probe->keyframes = NULL;
+  probe->keyframe_count = 0;
+  probe->found = false;
+}
+
+static char * dup_text(const GTEXT_Allocator * al, const char * t, size_t n) {
+  char * d = gtext_allocator_malloc(al, n + 1);
+  if (d) {
+    if (n) {
+      memcpy(d, t, n);
+    }
+    d[n] = '\0';
+  }
+  return d;
+}
+
+/// A property of a computed keyframe: the key's name and the text of its value in `style`. `*present` false when the style has no value for the key (it is left out).
+static GTEXT_CSS_Status probe_property(sampler * s, const GTEXT_Allocator * al, const GTEXT_CSS_Computed_Style * style, const key * ky, GTEXT_CSS_Computed_Keyframe_Property * out, bool * present) {
+  val v;
+  GTEXT_CSS_Status st = val_of_style(s, style, ky, &v, present);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (*present) {
+    st = val_ensure_text(s, &v);
+  }
+  if (st == GTEXT_CSS_OK && (!*present || !v.text)) {
+    *present = false;
+  }
+  if (st == GTEXT_CSS_OK && *present) {
+    const char * nm = ky->name;
+    size_t nl = ky->name_length;
+    GTEXT_CSS_Property_Info pi;
+    if (ky->id && gtext_css_registry_property_info(s->reg, ky->id, &pi)) {
+      nm = pi.name;
+      nl = pi.name_length;
+    }
+    out->name = dup_text(al, nm, nl);
+    out->name_length = nl;
+    out->value = dup_text(al, v.text, v.length);
+    out->value_length = v.length;
+    if (!out->name || !out->value) {
+      gtext_allocator_free(al, out->name);
+      gtext_allocator_free(al, out->value);
+      memset(out, 0, sizeof *out);
+      st = GTEXT_CSS_E_OOM;
+    }
+  }
+  val_free(&s->al, &v);
+  return st;
+}
+
+static int property_by_name(const void * a, const void * b) {
+  const GTEXT_CSS_Computed_Keyframe_Property * x = a;
+  const GTEXT_CSS_Computed_Keyframe_Property * y = b;
+  const size_t m = x->name_length < y->name_length ? x->name_length : y->name_length;
+  const int c = memcmp(x->name, y->name, m);
+  return c ? c : (x->name_length > y->name_length) - (x->name_length < y->name_length);
+}
+
+/// "Processing Keyframes" (CSS Animations 2), for the effect `probe->index`: the keyframes in the computed order, the initial and the final keyframe made from the computed values of the element where a
+/// property of the rule is missing at 0% or at 100% (an existing keyframe at that offset with the animation's timing function takes them; otherwise a new one with the animation's timing function and
+/// composite operation is added where it has any).
+static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, const GTEXT_CSS_Anim_List * list, const GTEXT_CSS_Atrule_Set * rules) {
+  const GTEXT_Allocator * al = pr->allocator ? pr->allocator : &s->al;
+  pr->found = false;
+  pr->keyframes = NULL;
+  pr->keyframe_count = 0;
+  GTEXT_CSS_Anim_Effect ef;
+  bool have = false;
+  for (size_t i = 0; i < gtext_css_anim_list_count(list) && !have; i++) {
+    have = gtext_css_anim_list_at(list, i, &ef) && ef.index == pr->index;
+  }
+  const GTEXT_CSS_Keyframes * kf = have ? gtext_css_atrule_set_keyframes(rules, ef.name.data, ef.name.length) : NULL;
+  if (!kf) {
+    return GTEXT_CSS_OK;
+  }
+  entry e;
+  memset(&e, 0, sizeof e);
+  e.effect = ef;
+  e.kf = kf;
+  GTEXT_CSS_Status st = build_groups(s, &e, kf);
+  if (st == GTEXT_CSS_OK) {
+    st = each_kf_property(s, e.kf, collect_fn, NULL);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = entry_prepare(s, &e, NULL);
+  }
+  GTEXT_CSS_Computed_Keyframe * out = NULL;
+  size_t n = 0;
+  const size_t nf = e.kf->frame_count;
+  size_t def_len = 0;
+  char * def = st == GTEXT_CSS_OK ? easing_key(s, ef.easing, &def_len) : NULL;
+  if (st == GTEXT_CSS_OK && !def) {
+    st = GTEXT_CSS_E_OOM;
+  }
+  if (st == GTEXT_CSS_OK) {
+    out = gtext_allocator_calloc(al, nf + 2, sizeof *out);
+    if (!out) {
+      st = GTEXT_CSS_E_OOM;
+    }
+  }
+  /* the offsets 0 and 1: which keys they have, and the keyframe that takes the others */
+  size_t has0 = (size_t)-1, has1 = (size_t)-1;
+  bool *at0 = NULL, *at1 = NULL;
+  if (st == GTEXT_CSS_OK && s->nkeys) {
+    at0 = gtext_allocator_calloc(&s->al, s->nkeys, sizeof *at0);
+    at1 = gtext_allocator_calloc(&s->al, s->nkeys, sizeof *at1);
+    if (!at0 || !at1) {
+      st = GTEXT_CSS_E_OOM;
+    }
+  }
+  for (size_t f = 0; f < nf && st == GTEXT_CSS_OK; f++) {
+    const double off = e.kf->frames[f].offset;
+    char * text = NULL;
+    size_t tl = 0;
+    if (off == 0.0 || off == 1.0) {
+      text = easing_key(s, e.ease[f] ? e.ease[f] : ef.easing, &tl);
+      if (!text) {
+        st = GTEXT_CSS_E_OOM;
+        break;
+      }
+      const bool is_default = tl == def_len && memcmp(text, def, tl) == 0;
+      if (off == 0.0 && has0 == (size_t)-1 && is_default) {
+        has0 = f;
+      }
+      if (off == 1.0 && has1 == (size_t)-1 && is_default) {
+        has1 = f;
+      }
+      gtext_allocator_free(&s->al, text);
+      for (size_t k = 0; k < s->nkeys; k++) {
+        if (e.cover[f * s->nkeys + k] >= 0) {
+          (off == 0.0 ? at0 : at1)[k] = true;
+        }
+      }
+    }
+  }
+  /* the keyframes: the initial one if it is new, the groups, the final one if it is new */
+  const GTEXT_CSS_Computed_Style * base = s->base_style;
+  for (int pass = 0; pass < 3 && st == GTEXT_CSS_OK; pass++) {
+    const bool initial = pass == 0, final_ = pass == 2;
+    size_t from = pass == 1 ? 0 : 0, to = pass == 1 ? nf : 1;
+    for (size_t idx = from; idx < to && st == GTEXT_CSS_OK; idx++) {
+      GTEXT_CSS_Computed_Keyframe * k = &out[n];
+      GTEXT_CSS_Computed_Keyframe_Property * props = NULL;
+      size_t np = 0;
+      if (pass == 1) {
+        const GTEXT_CSS_Computed_Style * fs = NULL;
+        st = frame_style(s, &e, idx, &fs);
+        size_t cap = s->nkeys + 1;
+        props = st == GTEXT_CSS_OK ? gtext_allocator_calloc(al, cap, sizeof *props) : NULL;
+        if (st == GTEXT_CSS_OK && !props) {
+          st = GTEXT_CSS_E_OOM;
+        }
+        for (size_t kk = 0; kk < s->nkeys && st == GTEXT_CSS_OK; kk++) {
+          if (e.cover[idx * s->nkeys + kk] < 0) {
+            continue;
+          }
+          bool present = false;
+          st = probe_property(s, al, fs, &s->keys[kk], &props[np], &present);
+          np += present ? 1 : 0;
+        }
+        /* an existing initial or final keyframe takes the properties that are missing at its offset */
+        const bool takes = (idx == has0 && e.kf->frames[idx].offset == 0.0) || (idx == has1 && e.kf->frames[idx].offset == 1.0);
+        if (takes && st == GTEXT_CSS_OK) {
+          const bool zero = e.kf->frames[idx].offset == 0.0;
+          for (size_t kk = 0; kk < s->nkeys && st == GTEXT_CSS_OK; kk++) {
+            if (!(zero ? at0 : at1)[kk]) {
+              bool present = false;
+              st = probe_property(s, al, base, &s->keys[kk], &props[np], &present);
+              np += present ? 1 : 0;
+            }
+          }
+        }
+        char * et = st == GTEXT_CSS_OK ? easing_key(s, e.ease[idx] ? e.ease[idx] : ef.easing, &k->easing_length) : NULL;
+        if (st == GTEXT_CSS_OK && !et) {
+          st = GTEXT_CSS_E_OOM;
+        }
+        if (et) {
+          k->easing = dup_text(al, et, k->easing_length);
+          gtext_allocator_free(&s->al, et);
+          if (!k->easing) {
+            st = GTEXT_CSS_E_OOM;
+          }
+        }
+        k->offset = e.kf->frames[idx].offset;
+        k->composite = e.comp[idx];
+      }
+      else {
+        /* a generated keyframe: the properties the rule does not have at its offset, with the element's computed values; the animation's timing function and composite operation */
+        if ((initial && has0 != (size_t)-1) || (final_ && has1 != (size_t)-1)) {
+          continue;
+        }
+        props = gtext_allocator_calloc(al, s->nkeys + 1, sizeof *props);
+        if (!props) {
+          st = GTEXT_CSS_E_OOM;
+          break;
+        }
+        for (size_t kk = 0; kk < s->nkeys && st == GTEXT_CSS_OK; kk++) {
+          if ((initial ? at0 : at1)[kk]) {
+            continue;
+          }
+          bool present = false;
+          st = probe_property(s, al, base, &s->keys[kk], &props[np], &present);
+          np += present ? 1 : 0;
+        }
+        if (np == 0 && st == GTEXT_CSS_OK) {
+          gtext_allocator_free(al, props);
+          continue;   /* "If initial keyframe's keyframe values is not empty, prepend it": it is empty */
+        }
+        k->offset = initial ? 0.0 : 1.0;
+        k->easing = dup_text(al, def, def_len);
+        k->easing_length = def_len;
+        k->composite = (int)ef.composite;
+        if (!k->easing && st == GTEXT_CSS_OK) {
+          st = GTEXT_CSS_E_OOM;
+        }
+      }
+      k->properties = props;
+      k->property_count = np;
+      if (np > 1) {
+        qsort(props, np, sizeof *props, property_by_name);
+      }
+      n++;
+    }
+  }
+  gtext_allocator_free(&s->al, at0);
+  gtext_allocator_free(&s->al, at1);
+  gtext_allocator_free(&s->al, def);
+  entry_free(s, &e);
+  if (st != GTEXT_CSS_OK) {
+    GTEXT_CSS_Keyframes_Probe tmp = *pr;
+    tmp.keyframes = out;
+    tmp.keyframe_count = n < nf + 2 ? n + 1 : n;   /* the keyframe being made when it failed has what it had made */
+    tmp.allocator = al;
+    gtext_css_keyframes_probe_free(&tmp);
+    return st;
+  }
+  pr->keyframes = out;
+  pr->keyframe_count = n;
+  pr->found = true;
+  return GTEXT_CSS_OK;
+}
+
 GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTEXT_CSS_Style_Options * options, GTEXT_CSS_Element_Handle element,
     const GTEXT_CSS_Computed_Style * parent, const GTEXT_CSS_Declaration_Block * base, const css_anim_rollback * rollback, GTEXT_CSS_Declaration_Block ** animated,
     css_anim_untimed * untimed, css_anim_untimed * applied, GTEXT_CSS_Compute_Result * failure) {
@@ -1298,6 +1744,13 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
   if (st == GTEXT_CSS_OK && nscript) {
     st = css_easing_from_text(s.reg, &s.al, "linear", 6, &s.linear);
   }
+  GTEXT_CSS_Keyframes_Probe * probe = an && an->size >= offsetof(GTEXT_CSS_Style_Animation, probe) + sizeof an->probe ? an->probe : NULL;
+  if (st == GTEXT_CSS_OK && probe && list) {
+    st = run_probe(&s, probe, list, an->keyframes);
+    gtext_css_anim_list_free(list);
+    sampler_free(&s);
+    return st;   /* a request for keyframes samples nothing */
+  }
   const size_t neffects = st == GTEXT_CSS_OK ? gtext_css_anim_list_count(list) : 0;
   if (st == GTEXT_CSS_OK && neffects + nscript) {
     s.entries = gtext_allocator_calloc(&s.al, neffects + nscript, sizeof *s.entries);
@@ -1311,6 +1764,15 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     gtext_css_anim_list_at(list, i, &ef);
     const GTEXT_CSS_Keyframes * kf = gtext_css_atrule_set_keyframes(an->keyframes, ef.name.data, ef.name.length);
     if (!kf || !ef.timeline_auto) {
+      continue;
+    }
+    /* "After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect ... any change to matching @keyframes rules will not be reflected": the
+       effect of the list at this place is script's now, and comes with the script effects, in this place */
+    bool replaced = false;
+    for (size_t r = 0; r < nscript; r++) {
+      replaced = replaced || (script[r].css_class == 2 && script[r].css_index == ef.index);
+    }
+    if (replaced) {
       continue;
     }
     double ms = 0;
@@ -1331,17 +1793,25 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     entry * e = &s.entries[s.nentries];
     e->effect = ef;
     e->kf = kf;
+    e->sort_class = 2;
+    e->sort_index = ef.index;
     gtext_css_anim_timing(&ef, ms, &e->timing);
     if (!e->timing.in_effect) {
       continue;
     }
+    st = build_groups(&s, e, kf);
     s.nentries++;
+    if (st != GTEXT_CSS_OK) {
+      break;
+    }
   }
   /* the script effects, in composite order above those: each is in effect, and has its keyframes, easings and composite operations from the effect */
   for (size_t i = 0; i < nscript && st == GTEXT_CSS_OK; i++) {
     const GTEXT_CSS_Script_Effect * se = &script[i];
     entry * e = &s.entries[s.nentries++];
     e->script = true;
+    e->sort_class = se->css_class == 1 ? 1 : (se->css_class == 2 ? 2 : 3);
+    e->sort_index = se->css_class == 2 ? se->css_index : 0;
     e->own_kf.frames = se->frames;
     e->own_kf.frame_count = se->frame_count;
     e->kf = &e->own_kf;
@@ -1360,35 +1830,22 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
   }
   for (size_t i = 0; i < s.nentries && st == GTEXT_CSS_OK; i++) {
     entry * e = &s.entries[i];
-    const size_t nf = e->kf->frame_count;
-    const GTEXT_CSS_Script_Effect * se = e->script ? &script[i - (s.nentries - nscript)] : NULL;
-    e->cover = gtext_allocator_malloc(&s.al, (nf * s.nkeys + 1) * sizeof *e->cover);
-    e->ease = gtext_allocator_calloc(&s.al, nf + 1, sizeof *e->ease);
-    e->comp = gtext_allocator_malloc(&s.al, (nf + 1) * sizeof *e->comp);
-    e->frame = gtext_allocator_calloc(&s.al, nf + 1, sizeof *e->frame);
-    if (!e->cover || !e->ease || !e->comp || !e->frame) {
+    st = entry_prepare(&s, e, e->script ? &script[i - (s.nentries - nscript)] : NULL);
+  }
+  /* "the effect stack": by the animation class, then by the place in the list; the entries are in the order of the list, and then of the script effects, which a stable sort keeps among equals */
+  if (st == GTEXT_CSS_OK && s.nentries) {
+    s.ord = gtext_allocator_malloc(&s.al, s.nentries * sizeof *s.ord);
+    if (!s.ord) {
       st = GTEXT_CSS_E_OOM;
-      break;
     }
-    for (size_t c = 0; c < nf * s.nkeys; c++) {
-      e->cover[c] = -1;
-    }
-    for (size_t f = 0; f < nf && st == GTEXT_CSS_OK; f++) {
-      const GTEXT_CSS_Keyframe * fr = &e->kf->frames[f];
-      for (size_t p = 0; p < fr->property_count && st == GTEXT_CSS_OK; p++) {
-        if (is_frame_attribute(&s, fr->properties[p].property)) {
-          continue;
-        }
-        cover_args ca = {e, f, (int)p};
-        st = each_longhand(&s, fr->properties[p].property, fr->properties[p].name.data, fr->properties[p].name.length, cover_fn, &ca);
+    for (size_t i = 0; st == GTEXT_CSS_OK && i < s.nentries; i++) {
+      size_t j = i;
+      while (j > 0 && (s.entries[s.ord[j - 1]].sort_class > s.entries[i].sort_class ||
+                 (s.entries[s.ord[j - 1]].sort_class == s.entries[i].sort_class && s.entries[s.ord[j - 1]].sort_index > s.entries[i].sort_index))) {
+        s.ord[j] = s.ord[j - 1];
+        j--;
       }
-      if (st == GTEXT_CSS_OK && se) {
-        e->ease[f] = (GTEXT_CSS_Easing *)(uintptr_t)(se->easings ? se->easings[f] : NULL);   /* borrowed: the effect's */
-        e->comp[f] = se->composites ? se->composites[f] : -1;
-      }
-      else if (st == GTEXT_CSS_OK) {
-        st = frame_attributes(&s, e, f);
-      }
+      s.ord[j] = i;
     }
   }
   /* the stack of each property, in the order of the names: the last effect that has a value for it wins, composited over the ones before */
@@ -1421,7 +1878,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     for (size_t i = 0; i < s.nentries && st == GTEXT_CSS_OK; i++) {
       val next;
       bool has = false;
-      st = effect_value(&s, &s.entries[i], k, any ? &cur : &under, &next, &has);
+      st = effect_value(&s, &s.entries[s.ord[i]], k, any ? &cur : &under, &next, &has);
       if (st == GTEXT_CSS_OK && has) {
         val_free(&s.al, &cur);
         cur = next;

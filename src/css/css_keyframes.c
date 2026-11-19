@@ -102,6 +102,44 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
       n++;
     }
   }
+  /* the blocks as written, one for each selector that has an offset, before the sort */
+  GTEXT_CSS_Keyframe * entries = css_arena_alloc(&h->arena, (n ? n : 1) * sizeof *entries);
+  if (!entries) {
+    oom = true;
+  }
+  for (size_t i = 0; entries && i < n && !oom; i++) {
+    const GTEXT_CSS_Atrule * b = slots[i].block;
+    GTEXT_CSS_Keyframe_Property * arr = css_arena_alloc(&h->arena, (b->nds ? b->nds : 1) * sizeof *arr);
+    if (!arr) {
+      oom = true;
+      break;
+    }
+    size_t np = 0;
+    for (size_t d = 0; d < b->nds; d++) {
+      const atrule_desc * ds = &b->ds[d];
+      GTEXT_CSS_Keyframe_Property p;
+      p.property = ds->prop;
+      p.name.data = ds->name;
+      p.name.length = ds->name_len;
+      p.text.data = ds->text;
+      p.text.length = ds->text_len;
+      p.set = ds->pv.set;
+      size_t at = np;
+      for (size_t q = 0; q < np; q++) {
+        if (arr[q].name.length == p.name.length && memcmp(arr[q].name.data, p.name.data, p.name.length) == 0) {
+          at = q;
+          break;
+        }
+      }
+      arr[at] = p;
+      if (at == np) {
+        np++;
+      }
+    }
+    entries[i].offset = slots[i].offset;
+    entries[i].properties = arr;
+    entries[i].property_count = np;
+  }
   qsort(slots, n, sizeof *slots, slot_cmp);
   GTEXT_CSS_Keyframe * frames = css_arena_alloc(&h->arena, (n ? n : 1) * sizeof *frames);
   if (!frames) {
@@ -158,6 +196,8 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
   }
   k->frames = frames;
   k->frame_count = nf;
+  k->blocks = entries;
+  k->entry_count = n;
   *out = k;
   return GTEXT_CSS_OK;
 }

@@ -62,6 +62,11 @@ typedef struct GTEXT_CSS_Keyframes {
   size_t block_count;                    ///< The blocks as written (a block with several selectors counts once).
   const GTEXT_CSS_Keyframe * frames;     ///< The normalized list, offsets ascending, one per offset.
   size_t frame_count;
+  /** The blocks one by one, in the order they are written, a block with several selectors once for each selector with an offset (CSS Animations 2, "Processing Keyframes": the keyframe blocks
+   *  are grouped by offset, `animation-timing-function` and `animation-composition`, and the group's place is that of its earliest block). The declarations of a block are in `properties` with
+   *  its `animation-timing-function` and `animation-composition`, if it has them. Nothing is merged: that is the caller's, which knows the element's defaults for the two. */
+  const GTEXT_CSS_Keyframe * blocks;
+  size_t entry_count;
   const GTEXT_CSS_Atrule * rule;
   void * priv_;
 } GTEXT_CSS_Keyframes;

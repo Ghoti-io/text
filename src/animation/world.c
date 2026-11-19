@@ -335,6 +335,7 @@ static GTEXT_Anim_Status collect(GTEXT_Anim_World * world, const void * element,
       r->info.easing = ai.easing;
       r->info.computed = ai.computed;
       r->order = ai.order;
+      r->info.order = ai.order;
       r->seq = v.element_seq;
       r->pseudo_rank = v.pseudo_rank;
       n++;

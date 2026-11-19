@@ -270,6 +270,35 @@ TEST(CssAnimationSample, TheTimingFunctionIsAppliedBetweenKeyframes) {
   EXPECT_EQ(Sampled(plain, "animation: a 10s step-end both", {{"a", 9999.0}}).value("width"), "0px");
 }
 
+/* CSS Animations 2, "Processing Keyframes": the blocks of one offset that declare different `animation-timing-function`s are different keyframes, each with its own function: the property of a block animates
+   by the function of its own keyframe, where the blocks used to be merged into one keyframe with the last function. Equivalent functions (`step-end`, `steps(1)`) are the same keyframe, and a block that
+   declares none has the function of the animation. */
+TEST(CssAnimationSample, BlocksOfOneOffsetWithDifferentTimingFunctionsAreDifferentKeyframes) {
+  const char * kf = "@keyframes a { from { width: 0px; animation-timing-function: step-end } to { width: 100px } from { height: 0px; animation-timing-function: linear } to { height: 100px } }";
+  Sampled s(kf, "animation: a 10s ease both", {{"a", 5000.0}});
+  EXPECT_EQ(s.value("width"), "0px") << "the keyframe of width has step-end: nothing happens before the end";
+  EXPECT_EQ(s.value("height"), "50px") << "the keyframe of height is linear";
+  /* both declare the same function: one keyframe */
+  const char * same = "@keyframes a { from { width: 0px; animation-timing-function: step-end } to { width: 100px } from { height: 0px; animation-timing-function: steps(1) } to { height: 100px } }";
+  Sampled t(same, "animation: a 10s linear both", {{"a", 5000.0}});
+  EXPECT_EQ(t.value("width"), "0px");
+  EXPECT_EQ(t.value("height"), "0px") << "steps(1) is step-end";
+  /* a block that declares none has the function of the animation */
+  const char * none = "@keyframes a { from { width: 0px; animation-timing-function: step-end } to { width: 100px } from { height: 0px } to { height: 100px } }";
+  Sampled u(none, "animation: a 10s linear both", {{"a", 5000.0}});
+  EXPECT_EQ(u.value("height"), "50px");
+  Sampled v(none, "animation: a 10s step-end both", {{"a", 5000.0}});
+  EXPECT_EQ(v.value("height"), "0px");
+}
+
+/* The later of two declarations of a property at one offset wins, across blocks of the same group, and two groups at an offset have the later group's value at the point of overlap. */
+TEST(CssAnimationSample, TheLaterBlockOfAGroupWinsForAProperty) {
+  const char * kf = "@keyframes a { from { width: 10px } from { width: 20px; padding-top: 5px } to { width: 120px } }";
+  Sampled s(kf, "animation: a 10s linear both", {{"a", 5000.0}});
+  EXPECT_EQ(s.value("width"), "70px");
+  EXPECT_EQ(s.value("padding-top"), "2.5px") << "the implicit end keyframe is the underlying value, 0px";
+}
+
 /* Animations 1, animation-fill-mode and animation-delay: nothing is applied before the delay (without a backwards fill) or after the end (without a forwards fill). */
 TEST(CssAnimationSample, TheFillModeDecidesTheValuesOutsideTheActiveInterval) {
   const char * kf = "@keyframes a { from { width: 10px } to { width: 90px } }";

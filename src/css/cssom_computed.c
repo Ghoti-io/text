@@ -697,6 +697,7 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
     anim.user = core;
     anim.current_time = animation_time;
     anim.script_effects = core->script.effects ? script_effects : NULL;
+    anim.probe = core->kf_probe;
     so.animation = &anim;
   }
   /* the running transitions of the element the caller's layout keeps, at its time (the after-change styles are made without them) */
@@ -1261,7 +1262,7 @@ GTEXT_CSS_Status gtext_cssom_computed_style(GTEXT_CSSOM_Document * document, con
 /// The after-change style of an element or pseudo-element, or its starting style (`starting`: the rules under `@starting-style` take part in the cascade of that one style, and only of it: it
 /// "inherits from the parent's after-change style just like [the] after-change style does").
 static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, bool transitions,
-    GTEXT_CSS_Computed_Style ** out) {
+    GTEXT_CSS_Keyframes_Probe * probe, GTEXT_CSS_Computed_Style ** out) {
   if (!document || !element || !out || (!pseudo && pseudo_length)) {
     return GTEXT_CSS_E_INVALID;
   }
@@ -1336,7 +1337,9 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
     for (size_t i = n; st == GTEXT_CSS_OK && i-- > 0;) {
       GTEXT_CSS_Computed_Style * made = NULL;
       core->starting_apply = starting && i == 0 && !list;
+      core->kf_probe = i == 0 && !list ? probe : NULL;
       st = compute_one(core, cs, index, chain[i], current, NULL, &made);
+      core->kf_probe = NULL;
       core->starting_apply = false;
       gtext_css_computed_free(current);
       current = st == GTEXT_CSS_OK ? made : NULL;
@@ -1344,7 +1347,9 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
     if (st == GTEXT_CSS_OK && list) {
       GTEXT_CSS_Computed_Style * of_pseudo = NULL;
       core->starting_apply = starting;
+      core->kf_probe = probe;
       st = pseudo_style_of(core, cs, index, element, current, list, &of_pseudo);
+      core->kf_probe = NULL;
       core->starting_apply = false;
       gtext_css_computed_free(current);
       current = st == GTEXT_CSS_OK ? of_pseudo : NULL;
@@ -1371,16 +1376,23 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
 
 GTEXT_CSS_Status gtext_cssom_document_after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style ** out) {
-  return after_change_style(document, element, pseudo, pseudo_length, false, false, out);
+  return after_change_style(document, element, pseudo, pseudo_length, false, false, NULL, out);
 }
 
 GTEXT_CSS_Status css_document_effect_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Computed_Style ** out) {
-  return after_change_style(document, element, pseudo, pseudo_length, false, true, out);
+  return after_change_style(document, element, pseudo, pseudo_length, false, true, NULL, out);
+}
+
+GTEXT_CSS_Status css_document_keyframes_probe(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Keyframes_Probe * probe) {
+  GTEXT_CSS_Computed_Style * style = NULL;
+  const GTEXT_CSS_Status st = after_change_style(document, element, pseudo, pseudo_length, false, false, probe, &style);
+  gtext_css_computed_free(style);
+  return st;
 }
 
 GTEXT_CSS_Status gtext_cssom_document_starting_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style ** out) {
-  return after_change_style(document, element, pseudo, pseudo_length, true, false, out);
+  return after_change_style(document, element, pseudo, pseudo_length, true, false, NULL, out);
 }
 
 /* ---- the transition tracker ----------------------------------------------------------------------------------------------------------------------- */

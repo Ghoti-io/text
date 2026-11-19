@@ -124,7 +124,51 @@ typedef struct {
   double progress;                               ///< The iteration progress ("Yielding the iteration progress": the transformed progress), which the keyframes are indexed by.
   double current_iteration;                      ///< The current iteration index.
   bool before_flag;                              ///< The before flag of the easing functions of the keyframes.
+  /** What the effect stands for in the composite order (Web Animations 1, "Animation classes": a CSS Transition has a lower order than a CSS Animation, which has a lower one than an animation of no class):
+   *  0 an animation of no class (above the effects of the `animation-name` list), 1 the replaced effect of a CSS Transition (below them), 2 the replaced effect of a CSS Animation. */
+  int css_class;
+  /** For class 2: the place in the `animation-name` list of the animation it replaces, when that animation is the element's own (the effect of the list at that place is not sampled, and this one is
+   *  sampled in its place); SIZE_MAX for an effect of a CSS Animation of another element, which is sampled after the effects of the list. */
+  size_t css_index;
 } GTEXT_CSS_Script_Effect;
+
+/** @brief One property of a computed keyframe: a longhand (or custom property) and its computed value on the keyframe's style, serialized. */
+typedef struct {
+  char * name;                                   ///< The property's name (owned).
+  size_t name_length;
+  char * value;                                  ///< The computed value serialized (owned).
+  size_t value_length;
+} GTEXT_CSS_Computed_Keyframe_Property;
+
+/** @brief One keyframe of the keyframes of a CSS animation as KeyframeEffect.getKeyframes() has them (CSS Animations 2, "Processing Keyframes"). */
+typedef struct {
+  double offset;                                 ///< The offset, 0 to 1 (a CSS animation's keyframes have an offset, which is their computed offset).
+  char * easing;                                 ///< The keyframe's timing function serialized (the animation's where it declares none) (owned).
+  size_t easing_length;
+  int composite;                                 ///< A GTEXT_CSS_Anim_Composite, or -1 for `auto` (the keyframe declares none).
+  GTEXT_CSS_Computed_Keyframe_Property * properties;   ///< Its properties, with the computed value on the element (owned; in the order of their names).
+  size_t property_count;
+} GTEXT_CSS_Computed_Keyframe;
+
+/**
+ * @struct GTEXT_CSS_Keyframes_Probe
+ * @brief A request, in a style computation, for the keyframes of one effect of the element's `animation-name` list as getKeyframes() has them.
+ *
+ * The keyframes of the named `@keyframes` rule grouped by offset, timing function and composite operation, in the computed order (the specified percentages stably sorted), with the initial and the final
+ * keyframe added from the element's computed values where a property lacks one, each property's value computed in the element's own context with the keyframe's declarations (so a `var()`, an `em` and
+ * a shorthand are what they are on the element). The effect's time is not needed.
+ */
+typedef struct GTEXT_CSS_Keyframes_Probe {
+  size_t size;                                   ///< `sizeof` this struct. Required.
+  size_t index;                                  ///< In: the place of the effect in the element's `animation-name` list.
+  const GTEXT_Allocator * allocator;             ///< In: what the result is made with. NULL: the compute context's.
+  bool found;                                    ///< Out: the element has an effect at `index` whose `@keyframes` rule exists.
+  GTEXT_CSS_Computed_Keyframe * keyframes;       ///< Out: the keyframes (owned: gtext_css_keyframes_probe_free()).
+  size_t keyframe_count;
+} GTEXT_CSS_Keyframes_Probe;
+
+/** @brief Release what a probe holds; the probe may be asked again. NULL is ignored. */
+GTEXT_API void gtext_css_keyframes_probe_free(GTEXT_CSS_Keyframes_Probe * probe);
 
 /**
  * @struct GTEXT_CSS_Style_Animation
@@ -148,6 +192,8 @@ typedef struct {
    *  stacked above the effects of the element's `animation-name` list ("Animation classes": CSS Animations have a lower composite order than animations of no class). Each effect the callback
    *  gives is *in effect* (its progress is resolved). `*effects` and what it points to are valid until the next call. NULL: there are none. Any status but GTEXT_CSS_OK fails the style. */
   GTEXT_CSS_Status (*script_effects)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Script_Effect ** effects, size_t * count);
+  /** A request for the keyframes of one effect (see GTEXT_CSS_Keyframes_Probe), answered by the sampling of the element's style. NULL: none. */
+  GTEXT_CSS_Keyframes_Probe * probe;
 } GTEXT_CSS_Style_Animation;
 
 /**

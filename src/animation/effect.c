@@ -1374,6 +1374,77 @@ static GTEXT_Anim_Status transition_keyframes(GTEXT_Anim_Effect * e, GTEXT_Anim_
   return GTEXT_ANIM_OK;
 }
 
+/// The keyframes of the effect of a CSS animation as getKeyframes() has them (CSS Animations 2, "Processing Keyframes"): the document's style of the target is asked for them (css_document_keyframes_probe()), because
+/// the values are computed ones: a `var()`, an `em` and a shorthand are what they are on the element, and a property a keyframe lacks at 0% or 100% has the element's computed value. A CSS animation that has left the
+/// document, or whose `@keyframes` rule is gone, has none.
+static GTEXT_Anim_Status animation_keyframes(GTEXT_Anim_Effect * e, GTEXT_Anim_Keyframes ** out) {
+  GTEXT_Anim_World * w = e->world;
+  bool found = false;
+  GTEXT_Anim_Info info;
+  GTEXT_Anim_Status st = gtext_anim_world_find(w, e->css_kind, e->css_id, &found, &info);
+  if (st != GTEXT_ANIM_OK) {
+    return st;
+  }
+  GTEXT_Anim_Keyframes * k = kf_new(&w->alloc);
+  if (!k) {
+    return GTEXT_ANIM_OOM;
+  }
+  GTEXT_CSS_Keyframes_Probe probe;
+  memset(&probe, 0, sizeof probe);
+  probe.size = sizeof probe;
+  probe.index = info.order;
+  probe.allocator = &w->alloc;
+  if (found) {
+    const GTEXT_CSS_Status cs = css_document_keyframes_probe(w->doc, e->target, info.pseudo_element.length ? info.pseudo_element.data : NULL, info.pseudo_element.length, &probe);
+    if (cs != GTEXT_CSS_OK) {
+      st = cs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID_STATE;
+    }
+  }
+  for (size_t i = 0; i < probe.keyframe_count && st == GTEXT_ANIM_OK; i++) {
+    const GTEXT_CSS_Computed_Keyframe * ck = &probe.keyframes[i];
+    kframe * f = kf_push(k);
+    if (!f) {
+      st = GTEXT_ANIM_OOM;
+      break;
+    }
+    f->offset_null = false;
+    f->offset = f->computed = ck->offset;
+    f->easing_text = dup_bytes(&w->alloc, ck->easing, ck->easing_length);
+    f->easing_length = ck->easing_length;
+    f->composite = ck->composite < 0 ? GTEXT_ANIM_KF_COMPOSITE_AUTO : (GTEXT_Anim_Keyframe_Composite)(GTEXT_ANIM_KF_COMPOSITE_REPLACE + ck->composite);
+    if (!f->easing_text) {
+      st = GTEXT_ANIM_OOM;
+    }
+    for (size_t j = 0; j < ck->property_count && st == GTEXT_ANIM_OK; j++) {
+      kprop p = {0};
+      p.name = dup_bytes(&w->alloc, ck->properties[j].name, ck->properties[j].name_length);
+      p.name_length = ck->properties[j].name_length;
+      p.value = dup_bytes(&w->alloc, ck->properties[j].value, ck->properties[j].value_length);
+      p.value_length = ck->properties[j].value_length;
+      p.input = dup_bytes(&w->alloc, "", 0);
+      if (!p.name || !p.value || !p.input) {
+        st = GTEXT_ANIM_OOM;
+      }
+      else {
+        st = idl_from_property(w, p.name, p.name_length, &p.idl, &p.idl_length);
+      }
+      if (st == GTEXT_ANIM_OK && !kframe_add_prop(&w->alloc, f, &p)) {
+        st = GTEXT_ANIM_OOM;
+      }
+      if (st != GTEXT_ANIM_OK) {
+        kprop_free(&w->alloc, &p);
+      }
+    }
+  }
+  gtext_css_keyframes_probe_free(&probe);
+  if (st != GTEXT_ANIM_OK) {
+    gtext_anim_keyframes_free(k);
+    return st;
+  }
+  *out = k;
+  return GTEXT_ANIM_OK;
+}
+
 GTEXT_Anim_Status gtext_anim_effect_get_keyframes(GTEXT_Anim_Effect * e, GTEXT_Anim_Keyframes ** out) {
   if (!e || !out) {
     return GTEXT_ANIM_INVALID;
@@ -1382,8 +1453,8 @@ GTEXT_Anim_Status gtext_anim_effect_get_keyframes(GTEXT_Anim_Effect * e, GTEXT_A
   if (e->css_kind == GTEXT_ANIM_KIND_CSS_TRANSITION) {
     return transition_keyframes(e, out);
   }
-  if (e->css_kind) {
-    return GTEXT_ANIM_NOT_SUPPORTED;
+  if (e->css_kind == GTEXT_ANIM_KIND_CSS_ANIMATION) {
+    return animation_keyframes(e, out);
   }
   GTEXT_Anim_Keyframes * k = kf_clone(e->world, e->keyframes);
   if (!k) {

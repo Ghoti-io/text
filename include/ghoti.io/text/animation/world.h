@@ -71,6 +71,7 @@ typedef struct {
   const void * element;                 ///< The owning element (the tree's own handle): the target of the effect.
   GTEXT_CSS_String pseudo_element;      ///< The target pseudo-element with two colons, or empty.
   GTEXT_CSS_String name;                ///< `animationName` of a CSSAnimation, `transitionProperty` of a CSSTransition.
+  size_t order;                         ///< A CSS animation's place in the computed `animation-name` list (0 for the other kinds).
   GTEXT_Anim_Play_State play_state;
   bool pending;
   GTEXT_Anim_Time start_time;
