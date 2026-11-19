@@ -1636,6 +1636,10 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
             }
           }
         }
+        if (np == 0 && st == GTEXT_CSS_OK) {
+          gtext_allocator_free(al, props);
+          continue;   /* a keyframe with no animatable property (only a timing function, or non-animatable properties, or nothing) is not a keyframe of the effect */
+        }
         char * et = st == GTEXT_CSS_OK ? easing_key(s, e.ease[idx] ? e.ease[idx] : ef.easing, &k->easing_length) : NULL;
         if (st == GTEXT_CSS_OK && !et) {
           st = GTEXT_CSS_E_OOM;

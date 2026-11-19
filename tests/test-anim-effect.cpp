@@ -1426,6 +1426,8 @@ TEST(AnimEffectCssKeyframes, TheKeyframesAreTheComputedOnesOfTheRule) {
   Ew w(R"(<style>
     :root { --var-100px: 100px }
     @keyframes empty { }
+    @keyframes emptyframes { from { } to { } }
+    @keyframes onlytiming { from { animation-timing-function: linear } to { } }
     @keyframes simple { from { color: rgb(0, 0, 0) } to { color: rgb(255, 255, 255) } }
     @keyframes timing { from { color: rgb(0, 0, 0); animation-timing-function: linear } 50% { color: rgb(0, 0, 255); animation-timing-function: ease-in-out } to { color: rgb(255, 255, 255); animation-timing-function: step-end } }
     @keyframes omit-to { from { color: rgb(0, 0, 255) } }
@@ -1438,17 +1440,20 @@ TEST(AnimEffectCssKeyframes, TheKeyframesAreTheComputedOnesOfTheRule) {
     @keyframes vars { to { transform: translate(var(--var-100px), 0) } }
     @keyframes nonanimatable { from { animation-duration: 3s } to { animation-duration: 5s } }
     @keyframes overriding { from { padding-top: 50px } 50%, from { padding-top: 30px } 75%, 85%, 50% { padding-top: 20px } 100%, 85% { padding-top: 70px } 85.1% { padding-top: 60px } 85% { padding-top: 30px } }
-    #empty { animation: empty 100s } #simple { animation: simple 100s } #timing { animation: timing 100s } #omit-to { animation: omit-to 100s; color: rgb(1, 2, 3) }
+    #empty { animation: empty 100s } #emptyframes { animation: emptyframes 100s } #onlytiming { animation: onlytiming 100s } #simple { animation: simple 100s } #timing { animation: timing 100s } #omit-to { animation: omit-to 100s; color: rgb(1, 2, 3) }
     #omit-from-to { animation: omit-from-to 100s; color: rgb(9, 9, 9) } #shorthand { animation: shorthand 100s } #partial { animation: partial 100s; margin-top: 250px }
     #merge { animation: merge 100s } #equiv { animation: equiv 100s } #composite { animation: composite 100s; animation-composition: accumulate } #vars { animation: vars 100s }
     #nonanimatable { animation: nonanimatable 100s } #overriding { animation: overriding 100s }
-  </style><div id=empty></div><div id=simple></div><div id=timing></div><div id=omit-to></div><div id=omit-from-to></div><div id=shorthand></div><div id=partial></div><div id=merge></div><div id=equiv></div>
+  </style><div id=empty></div><div id=emptyframes></div><div id=onlytiming></div><div id=simple></div><div id=timing></div><div id=omit-to></div><div id=omit-from-to></div><div id=shorthand></div><div id=partial></div><div id=merge></div><div id=equiv></div>
   <div id=composite></div><div id=vars></div><div id=nonanimatable></div><div id=overriding></div>)");
   w.at(0);
-  for (const char * id : {"#empty", "#simple", "#timing", "#omit-to", "#omit-from-to", "#shorthand", "#partial", "#merge", "#equiv", "#composite", "#vars", "#overriding"}) {
+  for (const char * id : {"#empty", "#emptyframes", "#onlytiming", "#nonanimatable", "#simple", "#timing", "#omit-to", "#omit-from-to", "#shorthand", "#partial", "#merge", "#equiv", "#composite", "#vars", "#overriding"}) {
     w.flush(id);
   }
   EXPECT_EQ(css_keyframes(w, "#empty"), "");
+  EXPECT_EQ(css_keyframes(w, "#emptyframes"), "") << "blocks with no declarations are no keyframes";
+  EXPECT_EQ(css_keyframes(w, "#onlytiming"), "") << "nor are blocks that only have a timing function";
+  EXPECT_EQ(css_keyframes(w, "#nonanimatable"), "") << "nor blocks of properties that are not animatable";
   EXPECT_EQ(css_keyframes(w, "#simple"), "0.000000/0 ease color=rgb(0, 0, 0) | 1.000000/1 ease color=rgb(255, 255, 255)");
   EXPECT_EQ(css_keyframes(w, "#timing"),
       "0.000000/0 linear color=rgb(0, 0, 0) | 0.500000/0.5 ease-in-out color=rgb(0, 0, 255) | 1.000000/1 steps(1) color=rgb(255, 255, 255)");
