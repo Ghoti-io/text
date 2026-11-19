@@ -62,8 +62,19 @@ typedef struct {
   GTEXT_Anim_Animation * m;           ///< Borrowed: the Animation that holds its timing state once script has touched it (gtext_anim_css_set_bind()); NULL before. The owner of the set owns it.
   double active_both;                 ///< The active time with a fill of both at the last frame that saw a current time (what an animationcancel reports when the animation is cancelled by script).
   uint32_t css_task_gen;              ///< The ready generation of the Animation when the style change event made that task: a task of a later generation is script's.
+  bool replaced;                      ///< Script replaced the effect of the Animation (gtext_anim_css_set_replace()): the timing is the Animation's, and the style's timing properties and `@keyframes` are not reflected.
+  bool has_effect;                    ///< When `replaced`: the Animation has an effect (it does not when script set it to null: CSS Animations 2, "A CSS Animation that does not have an associated effect ...").
   bool css_task;                      ///< The pending task is one a style change event made, which is ready at the time of that event (an adopted animation's own tasks are ready at the frame).
 } ca_t;
+
+/// The timing of the effect of an animation: the record's, or, once script replaced the effect, the Animation's (script may change it: `updateTiming()` of the new effect goes to the Animation).
+static GTEXT_Anim_Effect_Timing ca_timing(const ca_t * c) {
+  GTEXT_Anim_Effect_Timing t = c->timing;
+  if (c->replaced && c->m && c->has_effect && gtext_anim_animation_get_timing(c->m, &t) == GTEXT_ANIM_OK) {
+    t.easing = c->easing;
+  }
+  return t;
+}
 
 /// A cancelled animation and what its `animationcancel` owes.
 typedef struct {
@@ -340,7 +351,7 @@ static GTEXT_CSS_Status gone_reserve(GTEXT_Anim_Css_Set * s, size_t more) {
 
 /// "The active time of the animation at the moment it was cancelled calculated using a fill mode of both", in ms.
 static double active_time_both(const ca_t * c, double now) {
-  GTEXT_Anim_Effect_Timing t = c->timing;
+  GTEXT_Anim_Effect_Timing t = ca_timing(c);
   t.fill = GTEXT_ANIM_FILL_BOTH;
   GTEXT_Anim_Computed_Timing ct;
   if (gtext_anim_computed_timing(&t, cur_of(c, now), rate_of(c), false, &ct) != GTEXT_ANIM_OK || !ct.in_effect) {
@@ -644,7 +655,8 @@ GTEXT_CSS_Status gtext_anim_css_set_info(const GTEXT_Anim_Css_Set * s, size_t in
   out->id = c->id;
   out->animation_name = (GTEXT_CSS_String){c->name, c->lname};
   out->order = c->order;
-  out->timing = c->timing;
+  const GTEXT_Anim_Effect_Timing ctm = ca_timing(c);
+  out->timing = ctm;
   out->composite = c->composite;
   out->easing = (GTEXT_CSS_String){c->etext, c->letext};
   out->pending = c->pending != PENDING_NONE;
@@ -658,7 +670,7 @@ GTEXT_CSS_Status gtext_anim_css_set_info(const GTEXT_Anim_Css_Set * s, size_t in
     out->start_time = out->animation.start_time;
     out->current_time = out->animation.current_time;
   }
-  if (gtext_anim_computed_timing(&c->timing, out->current_time, rate_of(c), false, &out->computed) != GTEXT_ANIM_OK) {
+  if (gtext_anim_computed_timing(&ctm, out->current_time, rate_of(c), false, &out->computed) != GTEXT_ANIM_OK) {
     return GTEXT_CSS_E_INVALID;
   }
   out->play_state = c->m ? out->animation.play_state : play_state_of(c, out->current_time, out->computed.end_time);
@@ -736,6 +748,41 @@ GTEXT_Anim_Status gtext_anim_css_set_update_timing(GTEXT_Anim_Css_Set * s, const
   }
   s->version++;
   return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Status gtext_anim_css_set_replace(GTEXT_Anim_Css_Set * s, uint64_t id, bool has_effect) {
+  if (!s) {
+    return GTEXT_ANIM_INVALID;
+  }
+  for (size_t i = 0; i < s->n; i++) {
+    ca_t * c = &s->a[i];
+    if (c->id != id) {
+      continue;
+    }
+    if (!c->m) {
+      return GTEXT_ANIM_INVALID;   /* only an Animation script holds has an effect it can replace */
+    }
+    /* "After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect, all subsequent changes to animation properties other than
+       animation-name, animation-play-state, or animation-timeline will not be reflected in that animation": every member of the timing is script's */
+    c->replaced = true;
+    c->has_effect = has_effect;
+    c->locked = ~0u;
+    if (!has_effect) {
+      /* "A CSS Animation that does not have an associated effect is considered to be in the idle phase if its current time is unresolved, in the before phase if it is less than zero, and in the after
+         phase otherwise": the timing of an effect with nothing in it (an active duration of zero) has those phases */
+      GTEXT_Anim_Effect_Timing zero = gtext_anim_timing_default();
+      zero.duration_auto = false;
+      zero.duration = 0.0;
+      zero.easing = c->easing;
+      c->timing = zero;
+    }
+    else {
+      c->timing = ca_timing(c);
+    }
+    s->version++;
+    return GTEXT_ANIM_OK;
+  }
+  return GTEXT_ANIM_INVALID;
 }
 
 GTEXT_Anim_Status gtext_anim_css_set_bind(GTEXT_Anim_Css_Set * s, uint64_t id, GTEXT_Anim_Animation * animation, double time_ms) {
@@ -906,9 +953,10 @@ GTEXT_CSS_Status gtext_anim_css_set_frame(GTEXT_Anim_Css_Set * s, double time_ms
     }
     GTEXT_Anim_Computed_Timing ct;
     const GTEXT_Anim_Time cur = cur_of(c, time_ms);
-    (void)gtext_anim_computed_timing(&c->timing, cur, rate_of(c), false, &ct);
+    const GTEXT_Anim_Effect_Timing ctm = ca_timing(c);
+    (void)gtext_anim_computed_timing(&ctm, cur, rate_of(c), false, &ct);
     const GTEXT_Anim_Phase to = ct.phase, from = c->phase;
-    const double delay = c->timing.delay;
+    const double delay = ctm.delay;
     const bool cancelled_by_api = to == GTEXT_ANIM_PHASE_IDLE && from != GTEXT_ANIM_PHASE_IDLE && from != GTEXT_ANIM_PHASE_AFTER;
     if (cancelled_by_api) {
       /* "before or active -> idle: animationcancel", the elapsed time being the active time (fill of both) at the moment it was cancelled: the last the frames saw */
@@ -943,7 +991,7 @@ GTEXT_CSS_Status gtext_anim_css_set_frame(GTEXT_Anim_Css_Set * s, double time_ms
         else if (to == GTEXT_ANIM_PHASE_ACTIVE && ct.has_current_iteration && ct.current_iteration != c->iteration) {
           /* "If previous current iteration is greater than current iteration, let iteration boundary be current iteration + 1, otherwise let it be current iteration" */
           const double boundary = c->iteration > ct.current_iteration ? ct.current_iteration + 1.0 : ct.current_iteration;
-          const double elapsed = (boundary - c->timing.iteration_start) * ct.timing.duration;
+          const double elapsed = (boundary - ctm.iteration_start) * ct.timing.duration;
           emit(events, c, GTEXT_ANIM_EVENT_ANIMATIONITERATION, elapsed, sched(c, delay + elapsed, time_ms));
         }
         break;

@@ -65,6 +65,11 @@ static bool stacked(const GTEXT_Anim_Animation * a) {
   return gtext_anim_animation_state(a, (GTEXT_Anim_Time){true, 0.0}, &s) == GTEXT_ANIM_OK && s.replace_state != GTEXT_ANIM_REPLACE_REMOVED;
 }
 
+/// Whether the style owns the effect of a control: a CSS animation or transition whose effect is the view of the style, with no keyframes of script's.
+static bool style_owns(const control_t * c, const GTEXT_Anim_Effect * e) {
+  return c->kind != GTEXT_ANIM_KIND_SCRIPT && !c->replaced && e && anim_effect_has_script_keyframes(e) == false;
+}
+
 static GTEXT_CSS_Status script_hook(void * user, const void * element, const char * key, size_t key_length, const GTEXT_CSS_Script_Effect ** out, size_t * count) {
   GTEXT_Anim_World * w = user;
   *out = NULL;
@@ -72,17 +77,21 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
   const GTEXT_Anim_Time now = anim_world_now(w);
   size_t n = 0;
   for (size_t i = 0; i < w->ncontrols; i++) {
-    control_t * c = script_control(w, i);
-    if (!c) {
-      continue;
-    }
+    control_t * c = &w->controls[i];
     GTEXT_Anim_Effect * e = gtext_anim_animation_effect(c->animation);
-    if (!e || anim_effect_target(e) != element) {
-      continue;
+    const bool css = c->kind != GTEXT_ANIM_KIND_SCRIPT;
+    if (css && (style_owns(c, e) || (!e && !c->replaced))) {
+      continue;   /* what the style made, and still makes: the sampler's own */
     }
+    /* where the effect is: the target of its effect, or for an animation whose effect is none, the owning element */
+    const void * target = e ? anim_effect_target(e) : c->element;
     size_t kl = 0;
-    const char * k = anim_effect_key(e, &kl);
-    if (kl != key_length || (kl && memcmp(k, key, kl) != 0)) {
+    const char * k = e ? anim_effect_key(e, &kl) : "";
+    if (!e) {
+      kl = c->pseudo_length > 2 && c->pseudo[0] == ':' && c->pseudo[1] == ':' ? c->pseudo_length - 2 : c->pseudo_length;
+      k = c->pseudo + (c->pseudo_length - kl);
+    }
+    if (target != element || kl != key_length || (kl && memcmp(k, key, kl) != 0)) {
       continue;
     }
     const bool committing = w->commit.active && w->commit.element == element;
@@ -101,10 +110,29 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
       w->sample = bigger;
       w->capsample = cap;
     }
+    GTEXT_CSS_Script_Effect * out_effect = &w->sample[n];
     bool in_effect = false;
-    const GTEXT_Anim_Status st = anim_effect_sample(e, now, committing, &w->sample[n], &in_effect);
-    if (st != GTEXT_ANIM_OK) {
-      return st == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
+    if (e) {
+      const GTEXT_Anim_Status st = anim_effect_sample(e, now, committing, out_effect, &in_effect);
+      if (st != GTEXT_ANIM_OK) {
+        return st == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
+      }
+    }
+    else {
+      /* a CSS animation or transition whose effect script set to null: nothing is sampled, and the effect of the style at its place is not either (an effect with no keyframes stands in it) */
+      memset(out_effect, 0, sizeof *out_effect);
+      in_effect = true;
+    }
+    if (in_effect && css) {
+      out_effect->css_class = c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? 1 : 2;
+      out_effect->css_index = (size_t)-1;
+      if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && target == c->element) {
+        bool found = false;
+        GTEXT_Anim_Info info;
+        if (gtext_anim_world_find(w, c->kind, c->id, &found, &info) == GTEXT_ANIM_OK && found) {
+          out_effect->css_index = info.order;
+        }
+      }
     }
     if (in_effect) {
       n++;
@@ -787,4 +815,81 @@ GTEXT_Anim_Status gtext_anim_world_commit_styles(GTEXT_Anim_World * w, const GTE
   list->element = element;
   *out = list;
   return GTEXT_ANIM_OK;
+}
+
+/* ---- letting go ---------------------------------------------------------------------------------------------------------------------------------- */
+
+/// Whether a script animation the binding released can never be seen again: nothing of it is waiting (notes, events, a pending task) and it is idle, or its replace state is removed, or it is finished
+/// and its effect applies nothing (no fill: the animation is after its effect, which is not in effect). An animation that holds a value on the page stays: it is not about its object.
+static bool droppable(const control_t * c, GTEXT_Anim_Time now) {
+  if (c->kind != GTEXT_ANIM_KIND_SCRIPT || !c->released) {
+    return false;
+  }
+  const GTEXT_Anim_Animation * a = c->animation;
+  if (gtext_anim_animation_note_count(a) || gtext_anim_animation_event_count(a)) {
+    return false;
+  }
+  GTEXT_Anim_Animation_State s;
+  if (gtext_anim_animation_state(a, now, &s) != GTEXT_ANIM_OK || s.pending) {
+    return false;
+  }
+  if (s.play_state == GTEXT_ANIM_PLAY_IDLE || s.replace_state == GTEXT_ANIM_REPLACE_REMOVED) {
+    return true;
+  }
+  if (s.play_state != GTEXT_ANIM_PLAY_FINISHED) {
+    return false;
+  }
+  GTEXT_Anim_Effect * e = gtext_anim_animation_effect(a);
+  GTEXT_Anim_Computed_Timing t;
+  return !e || (gtext_anim_effect_get_computed_timing(e, now, &t) == GTEXT_ANIM_OK && !t.in_effect);
+}
+
+/// Take control `i` out of the world: its Animation is freed, and its effect with it when the binding released that too.
+static void drop_control(GTEXT_Anim_World * w, size_t i) {
+  GTEXT_Anim_Animation * a = w->controls[i].animation;
+  GTEXT_Anim_Effect * e = gtext_anim_animation_effect(a);
+  if (e) {
+    anim_effect_detach(e);
+    anim_effect_put(a, NULL);
+    if (anim_effect_is_released(e)) {
+      anim_effect_drop(w, e);
+    }
+  }
+  gtext_anim_animation_free(a);
+  memmove(&w->controls[i], &w->controls[i + 1], (w->ncontrols - i - 1) * sizeof *w->controls);
+  w->ncontrols--;
+}
+
+void anim_script_collect(GTEXT_Anim_World * w) {
+  const GTEXT_Anim_Time now = anim_world_now(w);
+  bool any = false;
+  for (size_t i = 0; i < w->ncontrols;) {
+    if (droppable(&w->controls[i], now)) {
+      drop_control(w, i);
+      any = true;
+    }
+    else {
+      i++;
+    }
+  }
+  if (any) {
+    anim_world_touch(w);
+  }
+}
+
+GTEXT_Anim_Status gtext_anim_world_release(GTEXT_Anim_World * w, GTEXT_Anim_Animation * animation) {
+  if (!w || !animation) {
+    return GTEXT_ANIM_INVALID;
+  }
+  for (size_t i = 0; i < w->ncontrols; i++) {
+    if (w->controls[i].animation == animation) {
+      if (w->controls[i].kind != GTEXT_ANIM_KIND_SCRIPT) {
+        return GTEXT_ANIM_OK;   /* a CSS animation or transition belongs to the style, which holds it as long as it runs */
+      }
+      w->controls[i].released = true;
+      anim_script_collect(w);
+      return GTEXT_ANIM_OK;
+    }
+  }
+  return GTEXT_ANIM_INVALID;
 }

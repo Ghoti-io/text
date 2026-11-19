@@ -760,6 +760,7 @@ struct GTEXT_Anim_Effect {
   char * easing_text;                     ///< Its serialization (owned).
   size_t easing_length;
   GTEXT_Anim_Keyframes * keyframes;       ///< The keyframes (owned); NULL for an effect that is a view of a CSS animation or transition.
+  bool released;                          ///< The binding says nothing refers to the effect object any more (gtext_anim_world_release_effect()).
   GTEXT_Anim_Kind css_kind;               ///< Not 0: the effect is the view of a CSS animation or transition (its keyframes, timing and target are the style's, which this object reads).
   uint64_t css_id;
   /* the keyframes as the sampler reads them (built on demand, dropped when the keyframes change) */
@@ -1450,11 +1451,8 @@ GTEXT_Anim_Status gtext_anim_effect_get_keyframes(GTEXT_Anim_Effect * e, GTEXT_A
     return GTEXT_ANIM_INVALID;
   }
   *out = NULL;
-  if (e->css_kind == GTEXT_ANIM_KIND_CSS_TRANSITION) {
-    return transition_keyframes(e, out);
-  }
-  if (e->css_kind == GTEXT_ANIM_KIND_CSS_ANIMATION) {
-    return animation_keyframes(e, out);
+  if (e->css_kind && !e->keyframes) {
+    return e->css_kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? transition_keyframes(e, out) : animation_keyframes(e, out);
   }
   GTEXT_Anim_Keyframes * k = kf_clone(e->world, e->keyframes);
   if (!k) {
@@ -1468,13 +1466,20 @@ GTEXT_Anim_Status gtext_anim_effect_set_keyframes(GTEXT_Anim_Effect * e, const G
   if (!e) {
     return GTEXT_ANIM_INVALID;
   }
-  if (e->css_kind) {
-    return GTEXT_ANIM_NOT_SUPPORTED;
-  }
   GTEXT_Anim_Keyframes * k = NULL;
   const GTEXT_Anim_Status st = gtext_anim_keyframes_process(e->world, keyframes, &k);
   if (st != GTEXT_ANIM_OK) {
     return st;
+  }
+  /* the effect of a CSS animation or transition: "After a successful call to setKeyframes() on the KeyframeEffect associated with a CSSAnimation, any subsequent change to matching @keyframes rules or the
+     resolved value of the animation-timing-function property will not be reflected in that animation" (CSS Animations 2): the keyframes are script's from now on, and the style's timing stays its own */
+  if (e->css_kind == GTEXT_ANIM_KIND_CSS_TRANSITION) {
+    /* the transition applies no value of its own from now on: the effect with these keyframes is stacked in its place (it stays running for what the style does to a transition, and for its events) */
+    const GTEXT_CSS_Status cs = css_tracker_replace(e->world->tracker, true, e->css_id, true);
+    if (cs != GTEXT_CSS_OK) {
+      gtext_anim_keyframes_free(k);
+      return cs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID_STATE;
+    }
   }
   gtext_anim_keyframes_free(e->keyframes);
   e->keyframes = k;
@@ -1485,6 +1490,16 @@ GTEXT_Anim_Status gtext_anim_effect_set_keyframes(GTEXT_Anim_Effect * e, const G
 
 /* ---- the animation's effect ---------------------------------------------------------------------------------------------------------------------- */
 
+/// The control of an Animation that holds a CSS animation or transition (NULL for a script animation, or one the world does not know).
+static control_t * css_control_of(GTEXT_Anim_World * w, const GTEXT_Anim_Animation * a) {
+  for (size_t i = 0; w && i < w->ncontrols; i++) {
+    if (w->controls[i].animation == a && w->controls[i].kind != GTEXT_ANIM_KIND_SCRIPT) {
+      return &w->controls[i];
+    }
+  }
+  return NULL;
+}
+
 GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * a, GTEXT_Anim_Effect * effect, GTEXT_Anim_Time now) {
   if (!a) {
     return GTEXT_ANIM_INVALID;
@@ -1493,10 +1508,15 @@ GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * 
   if (old == effect) {
     return GTEXT_ANIM_OK;
   }
-  /* an effect the style owns (a CSS animation's or transition's) stays with its animation: giving it to another is the replacement of the effect of a CSS animation, which is not built, and the Animation of a CSS
-     animation or transition holds the style's timing state and takes no other effect */
-  if ((old && old->css_kind) || (effect && effect->css_kind)) {
+  /* the view of a CSS animation or transition is the style's: it reads the record and cannot be given to another Animation (it has nothing of its own to move: its keyframes are computed from the rule, and
+     its timing is the record's); an effect script made can replace it ("After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect") */
+  if (effect && effect->css_kind) {
     return GTEXT_ANIM_NOT_SUPPORTED;
+  }
+  GTEXT_Anim_World * world = old ? old->world : (effect ? effect->world : NULL);
+  control_t * css = old && old->css_kind ? css_control_of(world, a) : (world ? css_control_of(world, a) : NULL);
+  if (old && old->css_kind && !css) {
+    return GTEXT_ANIM_NOT_SUPPORTED;   /* a view whose Animation the world does not know */
   }
   GTEXT_Anim_Animation * previous = effect ? effect->animation : NULL;
   if (previous == a) {
@@ -1524,8 +1544,13 @@ GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * 
     return st;   /* the timing of the effect was invalid: nothing changed (an effect of the model always is valid) */
   }
   anim_effect_put(a, effect);
+  if (css) {
+    /* the record of the style is told that the effect is script's: its timing is the Animation's from now on, and what the style says of the effect (the timing properties, the `@keyframes`) is not reflected */
+    css->replaced = true;
+    (void)css_tracker_replace(world->tracker, css->kind == GTEXT_ANIM_KIND_CSS_TRANSITION, css->id, effect != NULL);
+  }
   if (old) {
-    if (had) {
+    if (had && !old->css_kind) {
       old->timing = before;
     }
     old->animation = NULL;
@@ -1582,7 +1607,7 @@ static GTEXT_Anim_Status sampler_build(GTEXT_Anim_Effect * e) {
 
 GTEXT_Anim_Status anim_effect_sample(GTEXT_Anim_Effect * e, GTEXT_Anim_Time now, bool endpoint_inclusive, GTEXT_CSS_Script_Effect * out, bool * in_effect) {
   *in_effect = false;
-  if (e->css_kind) {
+  if (e->css_kind && !e->keyframes) {
     return GTEXT_ANIM_OK;   /* the view of a CSS animation or transition: the style samples it */
   }
   GTEXT_Anim_Computed_Timing c;
@@ -1599,7 +1624,7 @@ GTEXT_Anim_Status anim_effect_sample(GTEXT_Anim_Effect * e, GTEXT_Anim_Time now,
   out->frame_count = e->keyframes->n;
   out->easings = e->seasings;
   out->composites = e->scomposites;
-  out->composite = (GTEXT_CSS_Anim_Composite)e->composite;
+  out->composite = (GTEXT_CSS_Anim_Composite)gtext_anim_effect_get_composite(e);
   out->iteration_accumulate = e->iteration == GTEXT_ANIM_ITERATION_ACCUMULATE;
   out->progress = c.progress;
   out->current_iteration = c.has_current_iteration ? c.current_iteration : 0.0;
@@ -1612,6 +1637,10 @@ void anim_effect_detach(GTEXT_Anim_Effect * e) {
   e->animation = NULL;
 }
 
+bool anim_effect_has_script_keyframes(const GTEXT_Anim_Effect * e) {
+  return e->keyframes != NULL;
+}
+
 const char * anim_effect_key(const GTEXT_Anim_Effect * e, size_t * length) {
   *length = e->key ? e->key_length : 0;
   return e->key ? e->key : "";
@@ -1619,4 +1648,28 @@ const char * anim_effect_key(const GTEXT_Anim_Effect * e, size_t * length) {
 
 const void * anim_effect_target(const GTEXT_Anim_Effect * e) {
   return e->target;
+}
+
+/* ---- letting go ---------------------------------------------------------------------------------------------------------------------------------- */
+
+bool anim_effect_is_released(const GTEXT_Anim_Effect * e) {
+  return e->released;
+}
+
+void anim_effect_drop(GTEXT_Anim_World * w, GTEXT_Anim_Effect * e) {
+  effect_discard(w, e);
+}
+
+GTEXT_Anim_Status gtext_anim_world_release_effect(GTEXT_Anim_World * w, GTEXT_Anim_Effect * effect) {
+  if (!w || !effect || effect->world != w) {
+    return GTEXT_ANIM_INVALID;
+  }
+  if (effect->css_kind) {
+    return GTEXT_ANIM_OK;   /* the view of a CSS animation or transition is the style's, and goes with the world */
+  }
+  effect->released = true;
+  if (!effect->animation) {
+    effect_discard(w, effect);   /* nothing holds it: it is dropped now */
+  }
+  return GTEXT_ANIM_OK;
 }

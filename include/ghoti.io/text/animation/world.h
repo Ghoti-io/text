@@ -196,6 +196,20 @@ GTEXT_API bool gtext_anim_style_values_at(const GTEXT_Anim_Style_Values * list, 
 /** @brief Release the declarations; NULL is ignored. */
 GTEXT_API void gtext_anim_style_values_free(GTEXT_Anim_Style_Values * list);
 
+/**
+ * @brief The binding says nothing refers to the Animation object any more (its wrapper was collected): the world drops a script animation as soon as it can no longer be seen, and not before.
+ *
+ * The world owns every Animation and effect it makes until it is freed, and every scan of the animations (`getAnimations()`, the sampler's hook, "Removing replaced animations") visits each one, so a page
+ * that makes thousands of animations (the pattern "Replacing animations" exists for) would pay for all of them at every read. A released animation is dropped when nothing of it waits (notes, events, a pending
+ * task) and it is idle, or its replace state is removed, or it is finished and its effect applies nothing; the check is made now and at every frame, so an animation that is released while it runs is dropped
+ * when it ends. An animation that holds a value on the page stays whatever the binding does. A CSS animation or transition is not dropped: the style holds it. After the drop gtext_anim_world_control()
+ * no longer finds it. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (the world does not have it).
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_world_release(GTEXT_Anim_World * world, GTEXT_Anim_Animation * animation);
+
+/** @brief The binding says nothing refers to the effect object any more: an effect that no Animation holds is dropped now, and one that an Animation holds when that Animation is dropped. The view of a CSS animation or transition is not touched. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_world_release_effect(GTEXT_Anim_World * world, GTEXT_Anim_Effect * effect);
+
 /** @brief How many Animations the world holds (the CSS animations script has touched), in the order they were first asked for. NULL is 0. */
 GTEXT_API size_t gtext_anim_world_control_count(const GTEXT_Anim_World * world);
 

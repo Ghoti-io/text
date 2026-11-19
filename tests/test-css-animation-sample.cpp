@@ -299,6 +299,15 @@ TEST(CssAnimationSample, TheLaterBlockOfAGroupWinsForAProperty) {
   EXPECT_EQ(s.value("padding-top"), "2.5px") << "the implicit end keyframe is the underlying value, 0px";
 }
 
+/* Web Animations 1, "Animation types" (filter lists): `add` is list concatenation, so an element with `filter: blur(5px)` and keyframes of blur(10px) to blur(20px) has blur(5px) blur(10px) at the start. */
+TEST(CssAnimationSample, AddOfFilterListsIsConcatenationAtTheStart) {
+  const char * kf = "@keyframes a { from { filter: blur(10px) } to { filter: blur(20px) } }";
+  Sampled s(kf, "animation: a 1s linear both; filter: blur(5px); animation-composition: add", {{"a", 0.0}});
+  EXPECT_EQ(s.value("filter"), "blur(5px) blur(10px)");
+  Sampled t(kf, "animation: a 1s linear both; filter: blur(5px); animation-composition: replace", {{"a", 0.0}});
+  EXPECT_EQ(t.value("filter"), "blur(10px)");
+}
+
 /* Animations 1, animation-fill-mode and animation-delay: nothing is applied before the delay (without a backwards fill) or after the end (without a forwards fill). */
 TEST(CssAnimationSample, TheFillModeDecidesTheValuesOutsideTheActiveInterval) {
   const char * kf = "@keyframes a { from { width: 10px } to { width: 90px } }";

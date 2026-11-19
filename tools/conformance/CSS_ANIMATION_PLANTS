@@ -54,7 +54,7 @@ anim-css-pause-does-not-hold-the-time	css_animations.c	            p->c.hold_val
 anim-css-resume-start-ignores-the-time-held	css_animations.c	      c->start_time = c->event_time - (c->hold_valid ? c->hold_time : 0.0);	      c->start_time = c->event_time;	animcss
 anim-css-cancel-reports-nothing	css_animations.c	  return c->phase != GTEXT_ANIM_PHASE_IDLE && c->phase != GTEXT_ANIM_PHASE_AFTER;	  return false;	animcss
 anim-css-cancel-of-a-finished-animation-reports	css_animations.c	  return c->phase != GTEXT_ANIM_PHASE_IDLE && c->phase != GTEXT_ANIM_PHASE_AFTER;	  return c->phase != GTEXT_ANIM_PHASE_IDLE;	animcss
-anim-css-iteration-elapsed-ignores-the-duration	css_animations.c	          const double elapsed = (boundary - c->timing.iteration_start) * ct.timing.duration;	          const double elapsed = (boundary - c->timing.iteration_start);	animcss
+anim-css-iteration-elapsed-ignores-the-duration	css_animations.c	          const double elapsed = (boundary - ctm.iteration_start) * ct.timing.duration;	          const double elapsed = (boundary - ctm.iteration_start);	animcss
 anim-css-timing-follows-css-over-update-timing	css_animations.c	      p->c.timing = timing_from(&e, &old->timing, old->locked);	      p->c.timing = timing_from(&e, &old->timing, 0);	animcss
 anim-css-place-in-the-list-not-recorded	css_animations.c	      p->c.order = e.index;\n      if (e.paused != old->css_paused && old->m) {	      if (e.paused != old->css_paused && old->m) {	animcss
 anim-css-same-name-always-the-first	css_animations.c	        if (seen == occurrence) {	        if (1) {	animcss
@@ -147,7 +147,7 @@ effect-transition-keyframes-are-swapped	effect.c	const GTEXT_CSS_String value = 
 effect-css-view-composite-ignored	effect.c	      return info.composite;	      return GTEXT_ANIM_COMPOSITE_REPLACE;	animeffect
 effect-css-view-refuses-nothing	effect.c	  if (e->css_kind) {\n    return GTEXT_ANIM_NOT_SUPPORTED;\n  }\n  e->composite = c;	  e->composite = c;	animeffect
 effect-failed-property-parse-leaves-stale-slots	effect.c	      memmove(&f->props[kept], &f->props[i], (f->nprops - i) * sizeof *p);\n      f->nprops = kept + (f->nprops - i);\n		animeffect
-effect-css-effects-move-between-animations	effect.c	  if ((old && old->css_kind) || (effect && effect->css_kind)) {	  if (0) {	animeffect
+effect-css-effects-move-between-animations	effect.c	  if (effect && effect->css_kind) {\n    return GTEXT_ANIM_NOT_SUPPORTED;\n  }	  if (0) {\n    return GTEXT_ANIM_NOT_SUPPORTED;\n  }	animeffect
 sample-final-endpoint-accumulates-its-raw-value	css_anim_sample.c	st = at == n - 1 ? val_copy(s, v, &last) :	st = 0 ? val_copy(s, v, &last) :	animeffect
 transform-padding-copies-the-longer-function	css_anim_transform.c	    const tfn id = identity_of(&longer->v[i]);	    const tfn id = longer->v[i];	interp
 transform-zero-y-of-translate-kept	css_anim_transform.c	        if (!text_is_zero(ty, ny)) {	        if (1) {	interp
@@ -176,3 +176,13 @@ probe-existing-final-keyframe-not-completed	css_anim_sample.c	        const bool
 probe-properties-not-in-name-order	css_anim_sample.c	      if (np > 1) {\n        qsort(props, np, sizeof *props, property_by_name);\n      }	      (void)property_by_name;	animeffect
 probe-keyframe-easing-is-the-animations	css_anim_sample.c	        char * et = st == GTEXT_CSS_OK ? easing_key(s, e.ease[idx] ? e.ease[idx] : ef.easing, &k->easing_length) : NULL;	        char * et = st == GTEXT_CSS_OK ? easing_key(s, ef.easing, &k->easing_length) : NULL;	animeffect
 probe-initial-keyframe-added-when-nothing-is-missing	css_anim_sample.c	        if (np == 0 && st == GTEXT_CSS_OK) {\n          gtext_allocator_free(al, props);\n          continue;	        if (np == 0 && st == GTEXT_CSS_OK && 0) {\n          gtext_allocator_free(al, props);\n          continue;	animeffect
+replaced-css-animation-effect-still-sampled	css_anim_sample.c	    if (replaced) {\n      continue;\n    }	    if (0) {\n      continue;\n    }	animeffect
+replaced-css-effect-stacked-above-the-list	css_anim_sample.c	    e->sort_class = se->css_class == 1 ? 1 : (se->css_class == 2 ? 2 : 3);	    e->sort_class = 3;	animeffect
+replaced-css-animation-keeps-the-timing-of-the-style	css_animations.c	  if (c->replaced && c->m && c->has_effect && gtext_anim_animation_get_timing(c->m, &t) == GTEXT_ANIM_OK) {	  if (0 && c->replaced && c->m && c->has_effect && gtext_anim_animation_get_timing(c->m, &t) == GTEXT_ANIM_OK) {	animeffect
+replaced-transition-still-applies-its-value	css_transition.c	  return !set->run[index].replaced && tr_time(&set->run[index], time_ms, &e) && e < set->run[index].end_time;	  return tr_time(&set->run[index], time_ms, &e) && e < set->run[index].end_time;	animeffect
+replacing-an-effect-does-not-tell-the-tracker	effect.c	    (void)css_tracker_replace(world->tracker, css->kind == GTEXT_ANIM_KIND_CSS_TRANSITION, css->id, effect != NULL);	    (void)world;	animeffect
+set-keyframes-of-a-transition-does-not-tell-the-tracker	effect.c	    const GTEXT_CSS_Status cs = css_tracker_replace(e->world->tracker, true, e->css_id, true);	    const GTEXT_CSS_Status cs = GTEXT_CSS_OK;	animeffect
+release-drops-an-animation-that-runs	script.c	  if (s.play_state != GTEXT_ANIM_PLAY_FINISHED) {\n    return false;\n  }	  if (s.play_state != GTEXT_ANIM_PLAY_FINISHED) {\n    return true;\n  }	animeffect
+release-keeps-an-animation-that-was-replaced	script.c	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE || s.replace_state == GTEXT_ANIM_REPLACE_REMOVED) {	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE) {	animeffect
+release-drops-an-animation-that-owes-notes	script.c	  if (gtext_anim_animation_note_count(a) || gtext_anim_animation_event_count(a)) {\n    return false;\n  }	  if (0) {\n    return false;\n  }	animeffect
+release-effect-of-a-held-animation-dropped	effect.c	  if (!effect->animation) {\n    effect_discard(w, effect);   /* nothing holds it: it is dropped now */\n  }	  effect_discard(w, effect);	animeffect

@@ -365,6 +365,13 @@ GTEXT_API GTEXT_CSS_Status gtext_css_transition_set_frame_reserve(const GTEXT_CS
 GTEXT_API bool gtext_css_transition_set_in_effect_at(const GTEXT_CSS_Transition_Set * set, size_t index, double time_ms);
 
 /**
+ * @brief Script replaced the effect of the Animation that holds running transition `id` (`transition.effect = ...`, or `setKeyframes()` on its effect): the transition applies no value of its own
+ * from now on (gtext_css_transition_set_in_effect_at() is false), because the effect that replaced it is stacked in its place by the caller's sampler; it stays running for what the style does to a
+ * transition (a reversal, a cancellation, a new transition of the property) and for the events. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (no such running transition, or no Animation holds it).
+ */
+GTEXT_API GTEXT_Anim_Status gtext_css_transition_set_replace(GTEXT_CSS_Transition_Set * set, uint64_t id);
+
+/**
  * @brief Whether a CSS Animation of the element is applying the property in this style (the style was computed with animations sampled, and the property was one of the values they gave).
  */
 GTEXT_API bool gtext_css_computed_animation_applied(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id property);

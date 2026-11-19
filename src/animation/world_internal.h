@@ -49,6 +49,8 @@ typedef struct {
   const void * element;
   char * pseudo;
   size_t pseudo_length;
+  bool released;                  ///< The binding says nothing refers to the Animation object any more (gtext_anim_world_release()): the world drops it when it can no longer be seen.
+  bool replaced;                  ///< A CSS animation or transition whose effect script replaced (`animation.effect = ...`): its effect is the one the Animation holds, or none.
 } control_t;
 
 struct GTEXT_Anim_World {
@@ -107,6 +109,16 @@ void anim_effects_free(GTEXT_Anim_World * world);
 
 /// The keyframe effect `effect` as the sampler reads it at `now` (with `endpoint_inclusive`, the phases of the active interval include its end: "commit computed styles"); `*in_effect` false when its progress is unresolved (nothing to sample). @return GTEXT_ANIM_OK; GTEXT_ANIM_OOM.
 GTEXT_Anim_Status anim_effect_sample(GTEXT_Anim_Effect * effect, GTEXT_Anim_Time now, bool endpoint_inclusive, GTEXT_CSS_Script_Effect * out, bool * in_effect);
+
+/// Whether the effect has keyframes of script's: any effect that script made does, and the view of a CSS animation or transition does once `setKeyframes()` replaced what the style computes.
+bool anim_effect_has_script_keyframes(const GTEXT_Anim_Effect * effect);
+
+/// Drop the script animations the binding released that can no longer be seen (script.c).
+void anim_script_collect(GTEXT_Anim_World * world);
+
+/// Whether the binding released the effect, and drop an effect now (effect.c); the effect must not be held by an Animation.
+bool anim_effect_is_released(const GTEXT_Anim_Effect * effect);
+void anim_effect_drop(GTEXT_Anim_World * world, GTEXT_Anim_Effect * effect);
 
 /// The pseudo-element key of the effect's target (the name without colons, "" for the element), and its target element.
 const char * anim_effect_key(const GTEXT_Anim_Effect * effect, size_t * length);

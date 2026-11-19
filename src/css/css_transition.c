@@ -59,6 +59,7 @@ typedef struct {
   GTEXT_Anim_Animation * m;   ///< borrowed: the Animation that holds its timing state once script has touched it (gtext_css_transition_set_bind()); NULL before. The owner of the set owns it.
   bool css_task;              ///< the pending play task of the Animation is one the style change event made, which is ready at the time of that event (a task script makes is ready at the frame)
   uint32_t css_task_gen;      ///< the ready generation of the Animation when that task was made: a task of a later generation is script's
+  bool replaced;              ///< script replaced the effect of its Animation (gtext_css_transition_set_replace()): its effect is script's, which the stack of the style has, and the transition applies no value of its own
   bool pending_phase;         ///< the phase the last frame left it in is "pending" (the phase before the effect, with a play task waiting), which a frame that finds the task run moves on from
   double active_both;         ///< the active time with a fill of both at the last frame that saw a current time (what a transitioncancel reports when script cancelled the Animation)
 } tr_t;
@@ -699,7 +700,24 @@ bool gtext_css_transition_set_in_effect_at(const GTEXT_CSS_Transition_Set * set,
     return false;
   }
   double e;
-  return tr_time(&set->run[index], time_ms, &e) && e < set->run[index].end_time;
+  return !set->run[index].replaced && tr_time(&set->run[index], time_ms, &e) && e < set->run[index].end_time;
+}
+
+GTEXT_Anim_Status gtext_css_transition_set_replace(GTEXT_CSS_Transition_Set * set, uint64_t id) {
+  if (!set) {
+    return GTEXT_ANIM_INVALID;
+  }
+  for (size_t i = 0; i < set->nrun; i++) {
+    if (set->run[i].id == id) {
+      if (!set->run[i].m) {
+        return GTEXT_ANIM_INVALID;
+      }
+      set->run[i].replaced = true;
+      set->version++;
+      return GTEXT_ANIM_OK;
+    }
+  }
+  return GTEXT_ANIM_INVALID;
 }
 
 /* ---- the lists of the after-change style --------------------------------------------------------------------------------------------------------- */

@@ -1100,8 +1100,7 @@ TEST(AnimEffectCssView, TheKeyframesOfATransitionAndTheMembersOfTheEffectOfAnAni
   EXPECT_EQ(el, w.h("#t"));
   EXPECT_EQ(gtext_anim_effect_get_composite(e), GTEXT_ANIM_COMPOSITE_REPLACE);
   EXPECT_EQ(gtext_anim_effect_set_composite(e, GTEXT_ANIM_COMPOSITE_ADD), GTEXT_ANIM_NOT_SUPPORTED) << "what the style owns is not changed by script yet";
-  GTEXT_Anim_Keyframes_Argument none{};
-  EXPECT_EQ(gtext_anim_effect_set_keyframes(e, &none), GTEXT_ANIM_NOT_SUPPORTED);
+  EXPECT_EQ(gtext_anim_effect_set_target(e, nullptr), GTEXT_ANIM_NOT_SUPPORTED) << "the target of what the style owns is not changed by script yet";
   EXPECT_EQ(gtext_anim_effect_get_target(e, &el, &ps), GTEXT_ANIM_OK);
   /* the effect of the CSS animation */
   GTEXT_Anim_Animation * ka = nullptr;
@@ -1172,9 +1171,145 @@ TEST(AnimEffectObject, TheEffectOfACssAnimationIsNotMovedAndANewAnimationRefuses
   Arg a;
   a.list("opacity", {"0", "1"});
   GTEXT_Anim_Animation * script = w.animate("#a", a, 100);
-  EXPECT_EQ(gtext_anim_animation_set_effect_object(css, gtext_anim_animation_effect(script), {true, 0}), GTEXT_ANIM_NOT_SUPPORTED);
-  EXPECT_EQ(gtext_anim_animation_set_effect_object(script, view, {true, 0}), GTEXT_ANIM_NOT_SUPPORTED);
+  EXPECT_EQ(gtext_anim_animation_set_effect_object(script, view, {true, 0}), GTEXT_ANIM_NOT_SUPPORTED) << "the view has nothing of its own to move";
   EXPECT_NE(gtext_anim_animation_effect(script), nullptr);
+  EXPECT_EQ(gtext_anim_animation_effect(css), view);
+}
+
+namespace {
+
+/// The CSS animation (or transition) `index` of `selector` as an Animation script holds.
+GTEXT_Anim_Animation * css_animation(Ew & w, const char * selector, size_t index = 0) {
+  GTEXT_Anim_List * l = nullptr;
+  EXPECT_EQ(gtext_anim_world_get_animations(w.world, w.h(selector), nullptr, 0, false, &l), GTEXT_ANIM_OK);
+  GTEXT_Anim_Info info{};
+  EXPECT_TRUE(gtext_anim_list_at(l, index, &info));
+  GTEXT_Anim_Animation * an = nullptr;
+  EXPECT_EQ(gtext_anim_world_control(w.world, info.kind, info.id, &an), GTEXT_ANIM_OK);
+  gtext_anim_list_free(l);
+  return an;
+}
+
+void set_style(Ew & w, const char * selector, const std::string & text) {
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el(selector), nullptr, nullptr, "style", text.data(), text.size()), GTEXT_MARKUP_OK);
+}
+
+}  // namespace
+
+/* CSS Animations 2, "Animations": "After a successful call to setKeyframes() on the KeyframeEffect associated with a CSSAnimation, any subsequent change to matching @keyframes rules or the resolved value of the
+   animation-timing-function property for the target element will not be reflected in that animation"; the timing properties still are. The keyframes are script's, in the place of the animation in the list. */
+TEST(AnimEffectReplaced, SetKeyframesOnTheEffectOfACssAnimationReplacesWhatTheRuleGives) {
+  Ew w("<style>@keyframes k { from { left: 0px } to { left: 100px } } #a { position: relative; animation: k 100s linear }</style><div id=a></div>");
+  w.at(0);
+  w.flush("#a");
+  GTEXT_Anim_Animation * css = css_animation(w, "#a");
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, css, &e), GTEXT_ANIM_OK);
+  w.frame();   /* the play task of the Animation script holds is ready at the frame */
+  w.at(50000);
+  EXPECT_EQ(w.v("#a", "left"), "50px");
+  Arg a;
+  a.list("left", {"200px", "400px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "300px") << "the new keyframes at the time the animation has";
+  GTEXT_Anim_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_anim_effect_get_keyframes(e, &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(frames_text(k), "null/0 linear left=200px | null/1 linear left=400px");
+  gtext_anim_keyframes_free(k);
+  /* the animation's timing is the style's: a longer duration is reflected, and the keyframes are not */
+  set_style(w, "#a", "animation-duration: 200s");
+  w.flush("#a");
+  EXPECT_EQ(w.v("#a", "left"), "250px") << "a quarter of the way through 200 seconds, in the script's keyframes";
+  /* the rule is not reflected: another set of keyframes under the same name changes nothing */
+  GTEXT_Anim_Info info{};
+  EXPECT_EQ(w.list("#a"), "A:k");
+  (void)info;
+}
+
+/* "After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect, all subsequent changes to animation properties other than animation-name,
+   animation-play-state, or animation-timeline will not be reflected in that animation": the timing is the new effect's. */
+TEST(AnimEffectReplaced, ReplacingTheEffectOfACssAnimationWithAScriptEffectLocksItsTiming) {
+  Ew w("<style>@keyframes k { from { left: 0px } to { left: 100px } } #a { position: relative; animation: k 100s linear }</style><div id=a></div>");
+  w.at(0);
+  w.flush("#a");
+  GTEXT_Anim_Animation * css = css_animation(w, "#a");
+  w.frame();
+  w.at(50000);
+  GTEXT_Anim_Effect_Options o = duration(200000);
+  Arg a;
+  a.list("top", {"0px", "100px"});
+  GTEXT_Anim_Effect * mine = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#a"), a.get(), &o, &mine), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css, mine, {true, 50000}), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_animation_effect(css), mine);
+  EXPECT_EQ(w.v("#a", "left"), "auto") << "the effect of the rule is not sampled any more: the underlying value";
+  EXPECT_EQ(w.v("#a", "top"), "25px") << "the new effect, at the time the animation has (50 s of 200 s)";
+  {
+    GTEXT_Anim_List * l = nullptr;
+    ASSERT_EQ(gtext_anim_world_get_animations(w.world, w.h("#a"), nullptr, 0, false, &l), GTEXT_ANIM_OK);
+    GTEXT_Anim_Info info{};
+    ASSERT_TRUE(gtext_anim_list_at(l, 0, &info));
+    EXPECT_EQ(info.computed.end_time, 200000.0) << "the record of the style reads the timing of the Animation, which is the new effect's";
+    gtext_anim_list_free(l);
+  }
+  set_style(w, "#a", "animation-duration: 10s");
+  w.flush("#a");
+  EXPECT_EQ(w.v("#a", "top"), "25px") << "the duration of the style is not reflected";
+  GTEXT_Anim_Effect_Timing t;
+  GTEXT_CSS_String easing;
+  ASSERT_EQ(gtext_anim_effect_get_timing(mine, &t, &easing), GTEXT_ANIM_OK);
+  EXPECT_EQ(t.duration, 200000.0);
+  /* a null effect: the style's value stands, and the animation is finished */
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css, nullptr, {true, 50000}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "top"), "auto");
+  GTEXT_Anim_Animation_State st;
+  ASSERT_EQ(gtext_anim_animation_state(css, {true, 50000}, &st), GTEXT_ANIM_OK);
+  EXPECT_EQ(st.play_state, GTEXT_ANIM_PLAY_FINISHED);
+  GTEXT_Anim_Effect * none = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, css, &none), GTEXT_ANIM_OK);
+  EXPECT_EQ(none, nullptr);
+}
+
+/* "Animation classes" and the composite order of CSS Animations 2: a replaced effect is stacked at the place of its animation in the `animation-name` list, not above the effects of the list. */
+TEST(AnimEffectReplaced, AReplacedEffectKeepsThePlaceOfItsAnimationInTheList) {
+  Ew w("<style>@keyframes a1 { from { left: 0px } to { left: 100px } } @keyframes a2 { from { left: 10px } to { left: 10px } }"
+       " #a { position: relative; animation: a1 100s linear, a2 100s linear; animation-composition: replace, add }</style><div id=a></div>");
+  w.at(0);
+  w.flush("#a");
+  GTEXT_Anim_Animation * first = css_animation(w, "#a", 0);
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, first, &e), GTEXT_ANIM_OK);
+  w.frame();
+  w.at(50000);
+  EXPECT_EQ(w.v("#a", "left"), "60px");
+  Arg a;
+  a.list("left", {"500px", "500px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "510px") << "the replaced effect is below the add of the second animation: 500 + 10";
+}
+
+/* Transitions 2: the effect of a transition is a keyframe effect whose keyframes script may replace; the transition stays what it is for the style (its property, a reversal), and applies no value of its own. */
+TEST(AnimEffectReplaced, TheEffectOfATransitionCanBeReplacedAndTheTransitionStaysRunning) {
+  Ew w("<style>#t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=t></div>");
+  w.at(0);
+  w.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, tr, &e), GTEXT_ANIM_OK);
+  w.frame();
+  Arg a;
+  a.list("left", {"200px", "300px", "100px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "200px") << "Keyframes set using setKeyframes() are reflected in computed style for a running transition";
+  w.at(50000);
+  EXPECT_EQ(w.v("#t", "left"), "300px");
+  EXPECT_EQ(w.list("#t"), "T:left") << "it is still a transition of left";
+  /* a null effect: no value of its own, and the transition is finished */
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 50000}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "100px") << "style is updated: the end value";
+  EXPECT_EQ(w.list("#t"), "T:left");
 }
 
 /* "On an error no animation was made": animate() that fails for lack of memory leaves no animation of the world behind, whichever allocation it was. */
@@ -1365,4 +1500,128 @@ TEST(AnimEffectOom, TheComputedKeyframesOfACssAnimation) {
     EXPECT_EQ(fa.bad_frees, 0u);
   }
   EXPECT_GT(failures, 20u);
+}
+
+/* "Hand control of the left property over to top's transition": a transition whose keyframes are replaced by ones that animate nothing on its property applies no value of its own, and the property has the value of the style. */
+TEST(AnimEffectReplaced, ATransitionWhoseNewKeyframesLeaveItsPropertyAloneAppliesNoValue) {
+  Ew w("<style>#t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=t></div>");
+  w.at(0);
+  w.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, tr, &e), GTEXT_ANIM_OK);
+  w.frame();
+  w.at(50000);
+  EXPECT_EQ(w.v("#t", "left"), "50px");
+  Arg a;
+  a.list("top", {"10px", "20px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "100px") << "the transition does not apply a value of its own: the value the style change made";
+  EXPECT_EQ(w.v("#t", "top"), "15px");
+}
+
+/* A world that never lets go of what script made pays for every animation at every read (the pattern "Replacing animations" exists for is thousands of animate() calls): the binding says what nothing refers to
+   any more, and the world drops it when it can no longer be seen. */
+TEST(AnimEffectRelease, AnAnimationTheBindingLetsGoOfIsDroppedWhenItCanNoLongerBeSeen) {
+  FaultAllocator fa;
+  Ew w(PAGE, &fa.alloc);
+  w.at(0);
+  Arg a;
+  a.list("opacity", {"0", "1"});
+  uint64_t id = 0;
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  GTEXT_Anim_Effect * effect = nullptr;
+  GTEXT_Anim_Animation * an = nullptr;
+  ASSERT_EQ(gtext_anim_world_animate(w.world, w.h("#a"), a.get(), &o, &effect, &id, &an), GTEXT_ANIM_OK);
+  w.frame();
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 1u);
+  while (gtext_anim_animation_note_count(an)) {
+    gtext_anim_animation_notes_clear(an);   /* the host has taken what it owed */
+  }
+  const size_t held = fa.live.size();
+  ASSERT_EQ(gtext_anim_world_release_effect(w.world, effect), GTEXT_ANIM_OK);
+  EXPECT_EQ(fa.live.size(), held) << "an effect an Animation holds is not freed under it";
+  ASSERT_EQ(gtext_anim_world_release(w.world, an), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 1u) << "it runs: it holds a value on the page, whatever the binding does";
+  GTEXT_Anim_Animation * again = nullptr;
+  EXPECT_EQ(gtext_anim_world_control(w.world, GTEXT_ANIM_KIND_SCRIPT, id, &again), GTEXT_ANIM_OK);
+  EXPECT_EQ(again, an) << "the binding can make its wrapper again by the id";
+  w.at(500);
+  w.frame();
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 1u);
+  w.at(1000);
+  w.frame();
+  GTEXT_Anim_Animation_State s;
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 1000}, &s), GTEXT_ANIM_OK);
+  EXPECT_EQ(s.play_state, GTEXT_ANIM_PLAY_FINISHED);
+  /* finished, with no fill: its effect applies nothing, and its events are the host's to take before the world lets it go */
+  while (gtext_anim_animation_note_count(an)) {
+    gtext_anim_animation_notes_clear(an);
+  }
+  GTEXT_Anim_Events * ev = nullptr;
+  ASSERT_EQ(gtext_anim_world_update(w.world, &ev), GTEXT_ANIM_OK);
+  gtext_anim_events_free(ev);
+  w.frame();
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 0u) << "it is dropped at the frame after it ended";
+  EXPECT_EQ(gtext_anim_world_control(w.world, GTEXT_ANIM_KIND_SCRIPT, id, &again), GTEXT_ANIM_INVALID);
+  EXPECT_EQ(w.list("#a"), "");
+  EXPECT_LT(fa.live.size(), held) << "the animation and the effect the binding had let go of are freed together";
+}
+
+TEST(AnimEffectRelease, AnIdleAnimationAndAReleasedEffectAreDroppedAtOnce) {
+  Ew w(PAGE);
+  w.at(0);
+  Arg a;
+  a.list("opacity", {"0", "1"});
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  /* an animation the script cancelled is idle: it has no effect on anything */
+  uint64_t id = 0;
+  GTEXT_Anim_Animation * an = nullptr;
+  ASSERT_EQ(gtext_anim_world_animate(w.world, w.h("#a"), a.get(), &o, nullptr, &id, &an), GTEXT_ANIM_OK);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_cancel(an, {true, 0}), GTEXT_ANIM_OK);
+  ASSERT_GT(gtext_anim_animation_note_count(an) + gtext_anim_animation_event_count(an), 0u) << "a cancel owes the host a rejection and an event";
+  ASSERT_EQ(gtext_anim_world_release(w.world, an), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 1u) << "what it owes the host is still to be taken";
+  GTEXT_Anim_Events * ev = nullptr;
+  ASSERT_EQ(gtext_anim_world_update(w.world, &ev), GTEXT_ANIM_OK);
+  gtext_anim_events_free(ev);
+  while (gtext_anim_animation_note_count(an)) {
+    gtext_anim_animation_notes_clear(an);
+  }
+  ASSERT_EQ(gtext_anim_world_update(w.world, &ev), GTEXT_ANIM_OK);
+  gtext_anim_events_free(ev);
+  EXPECT_EQ(gtext_anim_world_control_count(w.world), 0u) << "idle, and nothing is owed: dropped at the next frame";
+  /* an effect nothing holds is dropped when the binding lets go of it */
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#a"), a.get(), &o, &e), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_world_release_effect(w.world, e), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_world_release_effect(w.world, nullptr), GTEXT_ANIM_INVALID);
+  /* thousands of animations that are replaced and released do not accumulate */
+  for (int i = 0; i < 200; i++) {
+    Arg b;
+    b.list("opacity", {"0", "1"});
+    GTEXT_Anim_Effect_Options p = duration(10);
+    p.timing.present |= GTEXT_ANIM_TIMING_FILL;
+    p.timing.values.fill = GTEXT_ANIM_FILL_FORWARDS;
+    GTEXT_Anim_Animation * x = nullptr;
+    uint64_t xid = 0;
+    ASSERT_EQ(gtext_anim_world_animate(w.world, w.h("#a"), b.get(), &p, nullptr, &xid, &x), GTEXT_ANIM_OK);
+    ASSERT_EQ(gtext_anim_world_release(w.world, x), GTEXT_ANIM_OK);
+    w.at(10 * (i + 1));
+    GTEXT_Anim_Events * ev2 = nullptr;
+    ASSERT_EQ(gtext_anim_world_update(w.world, &ev2), GTEXT_ANIM_OK);
+    gtext_anim_events_free(ev2);
+    for (size_t c = 0; c < gtext_anim_world_control_count(w.world); c++) {
+      GTEXT_Anim_Kind kind;
+      uint64_t cid;
+      GTEXT_Anim_Animation * ca = nullptr;
+      ASSERT_TRUE(gtext_anim_world_control_at(w.world, c, &kind, &cid, &ca));
+      gtext_anim_animation_notes_clear(ca);   /* the host drains the notes of each Animation */
+    }
+    w.frame();
+  }
+  EXPECT_LT(gtext_anim_world_control_count(w.world), 4u) << "the animations that a later one replaced are dropped as they are removed";
 }

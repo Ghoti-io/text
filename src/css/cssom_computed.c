@@ -2308,6 +2308,21 @@ GTEXT_CSS_Status css_tracker_bind_transition(GTEXT_CSSOM_Transition_Tracker * tr
   return GTEXT_CSS_E_INVALID;
 }
 
+GTEXT_CSS_Status css_tracker_replace(GTEXT_CSSOM_Transition_Tracker * tracker, bool transition, uint64_t id, bool has_effect) {
+  if (!tracker) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  for (size_t i = 0; i < tracker->count; i++) {
+    tracker_entry * e = &tracker->entries[i];
+    const GTEXT_Anim_Status st = transition ? gtext_css_transition_set_replace(e->set, id) : gtext_anim_css_set_replace(e->anims, id, has_effect);
+    if (st == GTEXT_ANIM_OK) {
+      css_tracker_touch(tracker);
+      return GTEXT_CSS_OK;
+    }
+  }
+  return GTEXT_CSS_E_INVALID;
+}
+
 void css_tracker_detach_transition(GTEXT_CSSOM_Transition_Tracker * tracker, uint64_t id) {
   for (size_t i = 0; tracker && i < tracker->count; i++) {
     gtext_css_transition_set_detach(tracker->entries[i].set, id, tracker->time_ms);

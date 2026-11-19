@@ -164,6 +164,14 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_css_set_update_timing(GTEXT_Anim_Css_Set 
  */
 GTEXT_API GTEXT_Anim_Status gtext_anim_css_set_bind(GTEXT_Anim_Css_Set * set, uint64_t id, GTEXT_Anim_Animation * animation, double time_ms);
 
+/**
+ * @brief Script replaced the effect of the Animation that holds animation `id` (`animation.effect = ...`, "Animations" of CSS Animations 2): from now on the record's timing is the Animation's (read when the
+ * record is read, so that `updateTiming()` of the new effect is seen), every timing member is locked against the style, and an effect that is null has the timing of nothing (its phases are those of
+ * an Animation that has no associated effect). The Animation has been given its new effect and timing by the caller. @param has_effect false for a null effect. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID
+ * (no such animation, or script has not touched it).
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_css_set_replace(GTEXT_Anim_Css_Set * set, uint64_t id, bool has_effect);
+
 /** @brief The record of animation `id` lets go of its Animation (the owner is about to free it); a no-op for an animation that has none. */
 GTEXT_API void gtext_anim_css_set_detach(GTEXT_Anim_Css_Set * set, uint64_t id);
 

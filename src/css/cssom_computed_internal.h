@@ -201,6 +201,8 @@ GTEXT_CSS_Status css_tracker_bind_animation(struct GTEXT_CSSOM_Transition_Tracke
 void css_tracker_detach_animation(struct GTEXT_CSSOM_Transition_Tracker * tracker, uint64_t id);
 
 /// The same for a CSS transition: bind `animation` to the running transition `id` of the tracker's sets, or with NULL only find it (its owning element and pseudo-element); a failed bind changes nothing.
+/// Script replaced the effect of the Animation of CSS animation or transition `id`: the record of the tracker is told (gtext_anim_css_set_replace(), gtext_css_transition_set_replace()). `has_effect` false is a null effect.
+GTEXT_CSS_Status css_tracker_replace(struct GTEXT_CSSOM_Transition_Tracker * tracker, bool transition, uint64_t id, bool has_effect);
 GTEXT_CSS_Status css_tracker_bind_transition(struct GTEXT_CSSOM_Transition_Tracker * tracker, uint64_t id, struct GTEXT_Anim_Animation * animation, const void ** element, const char ** pseudo, size_t * pseudo_length);
 
 /// Something a style is sampled from changed without the tracker being told (an Animation that holds a transition or a CSS animation was played, paused, seeked ...): the version a layout reads moves on.

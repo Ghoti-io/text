@@ -483,6 +483,7 @@ GTEXT_Anim_Status gtext_anim_world_update(GTEXT_Anim_World * world, GTEXT_Anim_E
     if (rs != GTEXT_ANIM_OK) {
       return rs;
     }
+    anim_script_collect(world);   /* what the binding released and nothing can see any more */
     const GTEXT_Anim_Time now = anim_world_now(world);
     bool any = false;
     for (size_t i = 0; i < world->ncontrols; i++) {
