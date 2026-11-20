@@ -190,7 +190,7 @@ std::vector<double> numbers(const std::string & text) {
   return out;
 }
 
-void near(const std::string & text, const std::string & name, std::initializer_list<double> want) {
+void nearly(const std::string & text, const std::string & name, std::initializer_list<double> want) {
   EXPECT_EQ(text.compare(0, name.size() + 1, name + "("), 0) << text;
   const std::vector<double> got = numbers(text);
   ASSERT_EQ(got.size(), want.size()) << text;
@@ -263,8 +263,8 @@ TEST(CssAnimationInterpTransform, RotationsAboutOneAxisInterpolateTheAngle) {
 TEST(CssAnimationInterpTransform, RotationsAboutDifferentAxesAreSlerped) {
   /* both browsers write rotate3d(0.343724, 0.939071, 0, 48.4624deg): six digits, where the text here has the digits of the double */
   const std::string r = tf("rotate3d(1, 0, 0, 30deg)", "rotate3d(0, 1, 0, 90deg)", 0.5);
-  near(r, "rotate3d", {0.343724, 0.939071, 0.0, 48.4624});
-  near(tf("rotate3d(1, 0, 0, 30deg)", "rotate3d(0, 1, 0, 90deg)", 0.25), "rotate3d", {0.72002, 0.693953, 0.0, 32.9524});
+  nearly(r, "rotate3d", {0.343724, 0.939071, 0.0, 48.4624});
+  nearly(tf("rotate3d(1, 0, 0, 30deg)", "rotate3d(0, 1, 0, 90deg)", 0.25), "rotate3d", {0.72002, 0.693953, 0.0, 32.9524});
 }
 
 /* Transforms 2: perspective() is converted to a matrix; the matrix of a perspective has only its perspective component, which is what is interpolated. */
@@ -277,33 +277,33 @@ TEST(CssAnimationInterpTransform, PerspectiveIsInterpolatedAsItsMatrix) {
 
 /* Transforms 1: a pair of matrix() is decomposed in the plane and written as matrix(); matrix3d() as matrix3d(). */
 TEST(CssAnimationInterpTransform, MatricesAreDecomposedAndRecomposed) {
-  near(tf("matrix(2, 0, 0, 2, 10, 30)", "matrix(4, 0, 0, 6, 14, 10)", 0.5), "matrix", {3, 0, 0, 4, 12, 20});
-  near(tf("matrix(1, 0, 0, 1, 0, 0)", "matrix(0, 1, -1, 0, 0, 0)", 0.5), "matrix", {0.70710678118, 0.70710678118, -0.70710678118, 0.70710678118, 0, 0});
-  near(tf("matrix3d(1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 5, 10, 4, 1)", "matrix3d(3, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, -11, 2, 2, 1)", 0.5), "matrix3d",
+  nearly(tf("matrix(2, 0, 0, 2, 10, 30)", "matrix(4, 0, 0, 6, 14, 10)", 0.5), "matrix", {3, 0, 0, 4, 12, 20});
+  nearly(tf("matrix(1, 0, 0, 1, 0, 0)", "matrix(0, 1, -1, 0, 0, 0)", 0.5), "matrix", {0.70710678118, 0.70710678118, -0.70710678118, 0.70710678118, 0, 0});
+  nearly(tf("matrix3d(1, 0, 0, 0, 0, 4, 0, 0, 0, 0, 1, 0, 5, 10, 4, 1)", "matrix3d(3, 0, 0, 0, 0, 2, 0, 0, 0, 0, 3, 0, -11, 2, 2, 1)", 0.5), "matrix3d",
       {2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 2, 0, -3, 6, 3, 1});
-  near(tf("matrix3d(1, 0, 0, 3, 0, 1, 0, 2, 0, 0, 1, 8, 0, 0, 0, 1)", "matrix3d(1, 0, 0, 5, 0, 1, 0, 8, 0, 0, 1, 14, 0, 0, 0, 1)", 0.5), "matrix3d",
+  nearly(tf("matrix3d(1, 0, 0, 3, 0, 1, 0, 2, 0, 0, 1, 8, 0, 0, 0, 1)", "matrix3d(1, 0, 0, 5, 0, 1, 0, 8, 0, 0, 1, 14, 0, 0, 0, 1)", 0.5), "matrix3d",
       {1, 0, 0, 4, 0, 1, 0, 5, 0, 0, 1, 11, 0, 0, 0, 1});
 }
 
 /* Transforms 1: a pair that shares neither a name nor a primitive ends the pairing: what is left of each list becomes one matrix. Both browsers write the result as matrix3d(). */
 TEST(CssAnimationInterpTransform, FunctionsThatShareNothingGoThroughMatrices) {
-  near(tf("translateX(10px)", "rotate(90deg)", 0.5), "matrix3d", {0.70710678118, 0.70710678118, 0, 0, -0.70710678118, 0.70710678118, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1});
-  near(tf("rotate(45deg)", "translate(100px, 100px) rotate(1125deg)", 0.5), "matrix3d",
+  nearly(tf("translateX(10px)", "rotate(90deg)", 0.5), "matrix3d", {0.70710678118, 0.70710678118, 0, 0, -0.70710678118, 0.70710678118, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1});
+  nearly(tf("rotate(45deg)", "translate(100px, 100px) rotate(1125deg)", 0.5), "matrix3d",
       {0.70710678118, 0.70710678118, 0, 0, -0.70710678118, 0.70710678118, 0, 0, 0, 0, 1, 0, 50, 50, 0, 1});
-  near(tf("perspective(10px)", "translateX(10px)", 0.5), "matrix3d", {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.05, 5, 0, 0, 1});
-  near(tf("skewY(30deg)", "skewX(60deg)", 0.5), "matrix3d", {1.04064, 0.278839, 0, 0, 0.799159, 1.18006, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
+  nearly(tf("perspective(10px)", "translateX(10px)", 0.5), "matrix3d", {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, -0.05, 5, 0, 0, 1});
+  nearly(tf("skewY(30deg)", "skewX(60deg)", 0.5), "matrix3d", {1.04064, 0.278839, 0, 0, 0.799159, 1.18006, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1});
   /* the prefix that matches is combined as functions: Transforms 1's own example */
   const std::string r = tf("translate(0px) rotate(0deg) scale(1) translate(20px)", "translate(10px) rotate(270deg) translate(10px) scale(2)", 0.5);
   EXPECT_EQ(r.compare(0, 36, "translate(5px) rotate(135deg) matrix"), 0) << r;
-  near(r.substr(r.find("matrix3d")), "matrix3d", {1.5, 0, 0, 0, 0, 1.5, 0, 0, 0, 0, 1, 0, 15, 0, 0, 1});
+  nearly(r.substr(r.find("matrix3d")), "matrix3d", {1.5, 0, 0, 0, 0, 1.5, 0, 0, 0, 0, 1, 0, 15, 0, 0, 1});
 }
 
 /* The decomposition of a 2D matrix and its recomposition are inverses: a matrix with a rotation and a skew interpolated with itself is itself (the recomposition post-multiplies the rotation, as the decomposition
    removed it). */
 TEST(CssAnimationInterpTransform, ADecomposedMatrixIsRecomposedIntoItself) {
-  near(tf("matrix(0, 1, -1, 1, 0, 0)", "matrix(0, 1, -1, 1, 0, 0)", 0.5), "matrix", {0, 1, -1, 1, 0, 0});
-  near(tf("matrix(1, 1, -1, 1, 5, 6)", "matrix(1, 1, -1, 1, 5, 6)", 0.3), "matrix", {1, 1, -1, 1, 5, 6});
-  near(tf("matrix(2, 1, 0.5, 3, -7, 4)", "matrix(2, 1, 0.5, 3, -7, 4)", 0.7), "matrix", {2, 1, 0.5, 3, -7, 4});
+  nearly(tf("matrix(0, 1, -1, 1, 0, 0)", "matrix(0, 1, -1, 1, 0, 0)", 0.5), "matrix", {0, 1, -1, 1, 0, 0});
+  nearly(tf("matrix(1, 1, -1, 1, 5, 6)", "matrix(1, 1, -1, 1, 5, 6)", 0.3), "matrix", {1, 1, -1, 1, 5, 6});
+  nearly(tf("matrix(2, 1, 0.5, 3, -7, 4)", "matrix(2, 1, 0.5, 3, -7, 4)", 0.7), "matrix", {2, 1, 0.5, 3, -7, 4});
 }
 
 /* Transforms 2: the quaternion of a decomposed rotation has a non-negative w, so 270 degrees about x is a quarter turn the other way, and the pair takes the short path. If both rotation angles are zero the
