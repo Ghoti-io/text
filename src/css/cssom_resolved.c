@@ -139,7 +139,7 @@ typedef struct {
   GTEXT_CSS_Property_Id color_id;
   bool display_hidden;     ///< `display` is `none` or `contents`.
   bool positioned;         ///< `position` is not `static`.
-  bool grid_container;     ///< `display` makes a grid container box (`grid`, `inline-grid`, and their two-keyword forms).
+  bool grid_container;     ///< `display` makes a grid container box (`grid`, `inline-grid`, their two-keyword forms, and the grid lanes containers `grid-lanes` and `inline-grid-lanes`).
   const GTEXT_CSS_Value_Set * color_set;   ///< The computed value of `color`.
   bool have_current;               ///< `cur` and `cur_text` are the used value of the element's `color`.
   bool current_tried;
@@ -167,7 +167,9 @@ static GTEXT_CSS_Status rctx_init(rctx * r, const css_resolve_in * in, const GTE
       return st;
     }
     r->display_hidden = t && (text_is(t, n, "none") || text_is(t, n, "contents"));
-    r->grid_container = t && (text_is(t, n, "grid") || text_is(t, n, "inline-grid") || text_is(t, n, "block grid") || text_is(t, n, "inline grid"));
+    /* "A grid lanes container is a grid container" (Grid 3: `display: grid-lanes | inline-grid-lanes`): its track lists are used values too (the pinned grid-lanes pages read them) */
+    r->grid_container = t && (text_is(t, n, "grid") || text_is(t, n, "inline-grid") || text_is(t, n, "block grid") || text_is(t, n, "inline grid") || text_is(t, n, "grid-lanes") ||
+        text_is(t, n, "inline-grid-lanes"));
     gtext_css_serialize_buffer_free(NULL, t);
   }
   const GTEXT_CSS_Property_Id position = gtext_css_registry_find_property(reg, "position", 8);

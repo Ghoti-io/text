@@ -591,3 +591,4 @@ exact-scope-writes-six-decimals	css_serialize.c	  if (exact_numbers_depth) {\n  
 exact-scope-rounds-a-percentage-that-becomes-a-number	css_property_canon.c	  if (css_exact_numbers_active()) {\n    max_dec = 0;	  if (0) {\n    max_dec = 0;	numbers
 exact-scope-is-not-the-threads	css_serialize.c	static _Thread_local unsigned exact_numbers_depth;	static unsigned exact_numbers_depth;	numbers
 text-decoration-inset-equal-pair-kept	css_property_canon.c	  R("text-decoration-inset", rule_pair, MODE_WHOLE),		canon
+grid-lanes-container-is-not-a-grid-container	cssom_resolved.c	 || text_is(t, n, "grid-lanes") ||\n        text_is(t, n, "inline-grid-lanes"));	);	computed

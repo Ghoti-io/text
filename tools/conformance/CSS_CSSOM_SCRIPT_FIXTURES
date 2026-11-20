@@ -561,3 +561,164 @@ O	carr2	c4	c6	the two lists differ
 O	cleanup
 O	end
 #expect	fixture/two-lists-that-two-handlers-made	0	FAIL
+P	fixture/numbers-are-written-as-ecmascript-writes-them	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	numbers
+O	scat	r1	n:0.30000000000000004
+O	assert_equals	r:r1	s:0.30000000000000004	
+O	scat	r2	n:0.1
+O	assert_equals	r:r2	s:0.1	
+O	scat	r3	n:100
+O	assert_equals	r:r3	s:100	
+O	scat	r4	n:123.456
+O	assert_equals	r:r4	s:123.456	
+O	scat	r5	n:-0
+O	assert_equals	r:r5	s:0	
+O	scat	r6	n:1e21
+O	assert_equals	r:r6	s:1e+21	
+O	scat	r7	n:1e20
+O	assert_equals	r:r7	s:100000000000000000000	
+O	scat	r8	n:123456789012345680000
+O	assert_equals	r:r8	s:123456789012345680000	
+O	scat	r9	n:12345678901234567890
+O	assert_equals	r:r9	s:12345678901234567000	
+O	scat	r10	n:0.000001
+O	assert_equals	r:r10	s:0.000001	
+O	scat	r11	n:1e-7
+O	assert_equals	r:r11	s:1e-7	
+O	scat	r12	n:-1.5e-7
+O	assert_equals	r:r12	s:-1.5e-7	
+O	scat	r13	n:5e-324
+O	assert_equals	r:r13	s:5e-324	
+O	scat	r14	n:1.7976931348623157e308
+O	assert_equals	r:r14	s:1.7976931348623157e+308	
+O	scat	r15	n:8.507058665963221e37
+O	assert_equals	r:r15	s:8.507058665963221e+37	
+O	scat	r16	n:NaN
+O	assert_equals	r:r16	s:NaN	
+O	scat	r17	n:Infinity
+O	assert_equals	r:r17	s:Infinity	
+O	scat	r18	n:-Infinity
+O	assert_equals	r:r18	s:-Infinity	
+O	scat	r19	b:true
+O	assert_equals	r:r19	s:true	
+O	scat	r20	N:
+O	assert_equals	r:r20	s:null	
+O	scat	r21	u:
+O	assert_equals	r:r21	s:undefined	
+O	scat	r22	s:abc
+O	assert_equals	r:r22	s:abc	
+O	scat	r23	n:1.5e300
+O	assert_equals	r:r23	s:1.5e+300	
+O	scat	r24	n:0.5
+O	assert_equals	r:r24	s:0.5	
+O	scat	r25	n:-12.5
+O	assert_equals	r:r25	s:-12.5	
+O	calc	r26	+	n:0.1	n:0.2
+O	scat	r27	s:[	r:r26	s:|	n:2	s:|	b:false	s:|	N:	s:]
+O	assert_equals	r:r27	s:[0.30000000000000004|2|false|null]	
+O	cleanup
+O	end
+#expect	fixture/numbers-are-written-as-ecmascript-writes-them	0	PASS
+P	fixture/isnan-of-a-number-register	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	isnan
+O	calc	r1	/	n:0	n:0
+O	isnan	r2	r:r1
+O	assert_true	r:r2	
+O	isnan	r3	n:1
+O	assert_false	r:r3	
+O	calc	r4	-	n:Infinity	n:Infinity
+O	isnan	r5	r:r4
+O	assert_true	r:r5	
+O	cleanup
+O	end
+#expect	fixture/isnan-of-a-number-register	0	PASS
+P	fixture/isnan-is-false-of-a-number	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	isnan is not true of a number
+O	isnan	r1	n:1
+O	assert_true	r:r1	
+O	cleanup
+O	end
+#expect	fixture/isnan-is-false-of-a-number	0	FAIL
+P	fixture/a-register-is-the-value-of-setProperty	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	ssetv
+O	elem	e1	byid	a
+O	style	s1	e1
+O	calc	r1	+	n:250	n:5
+O	scat	r2	s:rgb(0, 0, 	r:r1	s:)
+O	ssetv	s1	color	r:r2	
+O	gcs	s2	e1	
+O	sattr	r3	s2	color
+O	assert_equals	r:r3	s:rgb(0, 0, 255)	
+O	ssetv	s1	color	N:	
+O	gcs	s3	e1	
+O	sattr	r4	s3	color
+O	assert_not_equals	r:r4	s:rgb(0, 0, 255)	
+O	cleanup
+O	end
+#expect	fixture/a-register-is-the-value-of-setProperty	0	PASS
+P	fixture/a-number-parsed-from-a-layout-value-is-layout	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	t
+O	elem	e1	byid	a
+O	gcs	s1	e1	
+O	sattr	r1	s1	marginLeft
+O	pfloat	r2	r:r1
+O	assert_equals	r:r2	n:0	
+O	cleanup
+O	end
+#expect	fixture/a-number-parsed-from-a-layout-value-is-layout	0	LAYOUT
+P	fixture/a-calculation-on-a-layout-value-is-layout	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	t
+O	elem	e1	byid	a
+O	gcs	s1	e1	
+O	sattr	r1	s1	marginLeft
+O	pfloat	r2	r:r1
+O	calc	r3	+	n:1	r:r2
+O	assert_equals	r:r3	n:1	
+O	cleanup
+O	end
+#expect	fixture/a-calculation-on-a-layout-value-is-layout	0	LAYOUT
+P	fixture/a-string-made-of-a-layout-value-is-layout	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	t
+O	elem	e1	byid	a
+O	gcs	s1	e1	
+O	sattr	r1	s1	marginLeft
+O	scat	r2	s:[	r:r1	s:]
+O	assert_equals	r:r2	s:[0px]	
+O	cleanup
+O	end
+#expect	fixture/a-string-made-of-a-layout-value-is-layout	0	LAYOUT
+P	fixture/isnan-of-a-layout-value-is-layout	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	test	0	t
+O	elem	e1	byid	a
+O	gcs	s1	e1	
+O	sattr	r1	s1	marginLeft
+O	pfloat	r2	r:r1
+O	isnan	r3	r:r2
+O	assert_false	r:r3	
+O	cleanup
+O	end
+#expect	fixture/isnan-of-a-layout-value-is-layout	0	LAYOUT

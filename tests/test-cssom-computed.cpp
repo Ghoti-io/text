@@ -1295,10 +1295,10 @@ TEST(CssomComputed, TheTrackListsOfAnElementThatIsNoGridContainerAreTheComputedV
     EXPECT_EQ(origin(d.d, "grid-template-columns"), "computed") << with_layout;
     EXPECT_EQ(origin(d.d, "grid-template-rows"), "computed") << with_layout;
   }
-  for (const char * display : {"inline-grid", "grid"}) {
+  for (const char * display : {"inline-grid", "grid", "grid-lanes", "inline-grid-lanes"}) {
     Cs m(std::string("<!DOCTYPE html><html><head><style>p{display:") + display + ";grid-template-columns:10px 1fr}</style></head><body><p id=a>x</p></body></html>");
     Decl d = m.computed("#a");
-    EXPECT_EQ(origin(d.d, "grid-template-columns"), "absent-layout") << display;
+    EXPECT_EQ(origin(d.d, "grid-template-columns"), "absent-layout") << display << ": a grid lanes container is a grid container (Grid 3)";
   }
 }
 

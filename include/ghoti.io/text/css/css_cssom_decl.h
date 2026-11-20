@@ -25,7 +25,7 @@
  * A @ref GTEXT_CSSOM_Decl is built on the declaration block of css_shorthand.h and has one of four owners:
  *
  * - **free-standing** (gtext_cssom_decl_new()): for editors and tests; what `new CSSStyleDeclaration` would be and the IDL forbids;
- * - **element-owned** (gtext_cssom_inline_style()): an element's `style` attribute. Its text is the declaration's only storage: a mutation writes the attribute
+ * - **element-owned** (gtext_cssom_inline_style()): an element's `style` attribute. Its text is the declaration's only storage of text (the attribute holds a number with at most six decimals, as CSSOM writes it, and the declaration keeps the number it was given, which the style of the element is computed from: css_style.h, `style_attribute_text`): a mutation writes the attribute
  *   back through the caller's binding ("update style attribute for") and a read is **validated by content**, so that a change made behind the object's back
  *   (`setAttribute('style', ...)` through any API) is seen on the next call without an observer: the declaration remembers the exact attribute string it last
  *   parsed or wrote, and each call that reads or edits it validates it once, by one integer when the binding has an `attribute_version`, by nothing when the
