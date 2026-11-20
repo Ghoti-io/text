@@ -1147,6 +1147,18 @@ static bool parse_compound(P * p, const V * v, size_t * pos, size_t hi, const sc
     }
   }
   cmp->simples = take(p, &p->simples, sizeof(GTEXT_CSS_Simple), sbase);
+  if (p->ns && p->ns->default_uri && cmp->simples && cmp->simple_count && cmp->simples[0].kind != GTEXT_CSS_SIMPLE_TYPE && cmp->simples[0].kind != GTEXT_CSS_SIMPLE_UNIVERSAL) {
+    /* "a compound with no type selector written out behaves as though it has an implied universal selector", which a default namespace puts in that namespace; a compound of `:host`, `:host()`
+       and `:host-context()` alone is exempt from it (a featureless element is matched by no universal selector, and by those) */
+    bool only_host = true;
+    for (size_t k = 0; k < cmp->simple_count && only_host; k++) {
+      const GTEXT_CSS_Simple * hs = &cmp->simples[k];
+      only_host = hs->kind == GTEXT_CSS_SIMPLE_PSEUDO_CLASS && (hs->pseudo == GTEXT_CSS_SEL_PC_HOST || hs->pseudo == GTEXT_CSS_SEL_PC_HOST_FN || hs->pseudo == GTEXT_CSS_SEL_PC_HOST_CONTEXT_FN);
+    }
+    if (!only_host) {
+      cmp->implied_ns_uri = sdup(p, p->ns->default_uri, strlen(p->ns->default_uri));
+    }
+  }
   *pos = i;
   return p->status == GTEXT_CSS_OK;
 }

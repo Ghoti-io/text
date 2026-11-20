@@ -86,15 +86,22 @@ TEST(CssMatchOom, EveryQueryFailsCleanlyAtEveryAllocationAndThenAnswersAsIfNever
 }
 
 TEST(CssMatchOom, TheParserAndTheSerializerFailCleanlyToo) {
-  const char * const selectors[] = {"a > b + c ~ d", ":is(.a, ::bogus):not(:has(> b))", "::part(a b):hover", ":nth-child(2n+1 of li.x, p)", "[a|=b i], svg|x"};
+  /* a long list, so that the arena of the parse has to make a chunk while the simple selectors of a compound are taken: that allocation is the one that can fail where the compound is read */
+  std::string many;
+  for (int i = 0; i < 400; i++) {
+    many += (i ? ", .k" : ".k") + std::to_string(i) + ".m" + std::to_string(i);
+  }
+  const char * const selectors[] = {"a > b + c ~ d", ":is(.a, ::bogus):not(:has(> b))", "::part(a b):hover", ":nth-child(2n+1 of li.x, p)", "[a|=b i], svg|x", ".a.b > .c", ":host(.x)", many.c_str()};
+  /* with a default namespace too: a compound with no type selector keeps it (`implied_ns_uri`), which an allocation that failed while the simple selectors were taken must not read */
+  for (const char * default_ns : {static_cast<const char *>(nullptr), "urn:default"})
   for (const char * sel : selectors) {
     bool done = false;
-    for (size_t n = 1; n < 2000 && !done; n++) {
+    for (size_t n = 1; n < 20000 && !done; n++) {
       FaultAllocator fa;
       GTEXT_CSS_Selector_Options o = gtext_css_selector_options_default();
       o.allocator = &fa.alloc;
       const GTEXT_CSS_Namespace ns[] = {{"svg", "urn:svg"}};
-      GTEXT_CSS_Namespace_Map map{ns, 1, nullptr};
+      GTEXT_CSS_Namespace_Map map{ns, 1, default_ns};
       o.namespaces = &map;
       GTEXT_CSS_Selector_List * l = nullptr;
       GTEXT_CSS_Selector_Result r;

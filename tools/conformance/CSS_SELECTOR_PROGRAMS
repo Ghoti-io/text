@@ -6,3 +6,4 @@ match-seeds	test-css-match-fuzz-seeds.cpp
 sheet	test-css-sheet.cpp
 sheet-cost	test-css-sheet-cost.cpp
 sheet-seeds	test-css-sheet-fuzz-seeds.cpp
+match-oom	test-css-match-oom.cpp

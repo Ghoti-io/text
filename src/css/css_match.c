@@ -604,6 +604,20 @@ bool css_match_compound(struct GTEXT_CSS_Selector_Match_Context * ctx, const GTE
     }
   }
   const bool featureless = is_featureless_host(ctx, element);
+  if (cmp->implied_ns_uri.data) {
+    /* the implied universal selector of a default namespace: no featureless element is matched by a universal selector, and another element is matched when it is in the namespace */
+    if (featureless) {
+      ctx->featureless_hit = true;
+      return false;
+    }
+    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {
+      return css_match_missing(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI);
+    }
+    GTEXT_CSS_String ns;
+    if (!e_ns(ctx, element, &ns) || ns.length != cmp->implied_ns_uri.length || memcmp(ns.data, cmp->implied_ns_uri.data, ns.length) != 0) {
+      return false;
+    }
+  }
   if (featureless) {
     for (size_t i = 0; i < limit; i++) {
       if (!host_allows(&cmp->simples[i])) {

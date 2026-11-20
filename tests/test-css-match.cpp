@@ -505,7 +505,7 @@ TEST_F(CssMatch, HeadingLevels) {
 
 TEST_F(CssMatch, NamespacesThroughACompiledSelectorWithAMap) {
   Doc x;
-  ASSERT_TRUE(x.xml("<r xmlns=\"urn:a\" xmlns:b=\"urn:b\"><x id=\"a1\"/><b:x id=\"b1\"/><y xmlns=\"\" id=\"n1\"/></r>"));
+  ASSERT_TRUE(x.xml("<r xmlns=\"urn:a\" xmlns:b=\"urn:b\"><x id=\"a1\" class=\"k\"/><b:x id=\"b1\" class=\"k\"/><y xmlns=\"\" id=\"n1\" class=\"k\"/></r>"));
   const GTEXT_CSS_Namespace entries[] = {{"a", "urn:a"}, {"b", "urn:b"}};
   GTEXT_CSS_Namespace_Map map{entries, 2, nullptr};
   auto run = [&](const char * sel, const GTEXT_CSS_Namespace_Map * m) {
@@ -542,6 +542,15 @@ TEST_F(CssMatch, NamespacesThroughACompiledSelectorWithAMap) {
   EXPECT_EQ(run("x", &withdefault), "a1") << "\"A type selector with no prefix uses the default namespace\"";
   EXPECT_EQ(run("*|x", &withdefault), "a1 b1");
   EXPECT_EQ(run("y", &withdefault), "");
+  /* "a compound with no type selector written out behaves as though it has an implied universal selector": a default namespace puts it in that namespace, so `.k` is `urn:a|*.k` there (the
+     pinned featureless-007 page, both engines), and it is every namespace where there is no default one. */
+  EXPECT_EQ(run(".k", &map), "a1 b1 n1") << "no default namespace: the implied universal selector is of every namespace";
+  EXPECT_EQ(run(".k", &withdefault), "a1");
+  EXPECT_EQ(run(":is(.k)", &withdefault), "a1") << "each compound of a list has its own";
+  EXPECT_EQ(run(":not(.k)", &withdefault), "<r>") << "the compound :not(.k) has the implied universal selector too: the elements of urn:a that are not .k";
+  EXPECT_EQ(run("*|*.k", &withdefault), "a1 b1 n1") << "an explicit universal selector in any namespace";
+  EXPECT_EQ(run("|*.k", &withdefault), "n1");
+  EXPECT_EQ(run("b|*.k", &withdefault), "b1");
   EXPECT_EQ(run("b|x", nullptr), "!invalid");
 }
 

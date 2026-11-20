@@ -224,6 +224,11 @@ typedef struct {
   const GTEXT_CSS_Simple * simples; ///< The simple selectors.
   size_t simple_count;              ///< Their number.
   size_t first_pseudo_element;      ///< The index of the first pseudo-element, or `simple_count` for none.
+  /// The default namespace the compound's implied universal selector is in, or NULL for none: a compound with no type or universal selector written out "behaves as though it has an implied
+  /// universal selector" (Selectors 4, "featureless"; Namespaces), so with `@namespace url(...)` in effect `.foo` is `url|*.foo` and matches an element of that namespace only, and a featureless
+  /// element (a shadow host seen from its own shadow tree) is never matched by a universal selector. A compound of `:host`, `:host()` and `:host-context()` alone is exempt. It is not a simple
+  /// selector of the compound: it is not written when the selector is, and it has no specificity. Appended after the fields above.
+  GTEXT_CSS_String implied_ns_uri;
 } GTEXT_CSS_Compound;
 
 /** @struct GTEXT_CSS_Complex @brief A complex selector: compounds joined by combinators. */
