@@ -20,7 +20,11 @@
  * Copyright 2026 by Corey Pennycuff
  */
 
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 
 #include <cstdint>
 #include <cstdlib>
@@ -113,6 +117,18 @@ size_t MeasureObjectDepth(const GTEXT_JSON_Value * v) {
  * recursive walk still takes the whole process down, which is the honest way
  * for it to report. */
 void RunOnSmallStack(const std::function<void()> & fn) {
+#ifdef _WIN32
+	/* The same thing in the terms Windows has: a thread made with the stack size it is to reserve. */
+	auto trampoline = [](LPVOID arg) -> DWORD {
+		(*static_cast<const std::function<void()> *>(arg))();
+		return 0;
+	};
+	HANDLE thread = CreateThread(nullptr, 512 * 1024, trampoline,
+		const_cast<std::function<void()> *>(&fn), STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+	ASSERT_NE(thread, nullptr);
+	ASSERT_EQ(WaitForSingleObject(thread, INFINITE), WAIT_OBJECT_0);
+	CloseHandle(thread);
+#else
 	pthread_attr_t attr;
 	ASSERT_EQ(pthread_attr_init(&attr), 0);
 	ASSERT_EQ(pthread_attr_setstacksize(&attr, 512 * 1024), 0);
@@ -125,6 +141,7 @@ void RunOnSmallStack(const std::function<void()> & fn) {
 		const_cast<std::function<void()> *>(&fn)), 0);
 	ASSERT_EQ(pthread_join(thread, nullptr), 0);
 	pthread_attr_destroy(&attr);
+#endif
 }
 
 } // namespace
