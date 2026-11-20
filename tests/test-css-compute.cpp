@@ -565,7 +565,7 @@ TEST(CssCompute, BorderWidthsAreKeywordsOrLengthsSnappedToDevicePixelsAndZeroUnd
     {"", "border-top-style: none; border-top-width: thick", "border-top-width", "5px"},
     {"", "border-left-width: 5px", "border-left-width", "5px"},                                    // the initial style is none
     {"", "outline-style: solid; outline-width: 4px", "outline-width", "4px"},
-    {"", "outline-width: 4px", "outline-width", "0px"},
+    {"", "outline-width: 4px", "outline-width", "4px"},                                            // UI 4: "absolute length, snapped as a border width": the initial style (none) does not make it 0
     {"", "border-style: solid; border-block-start-width: 6px", "border-top-width", "6px"},
     {"", "border-top-style: solid; border-top-width: 1em", "border-top-width", "16px"},
   });

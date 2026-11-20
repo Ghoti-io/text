@@ -489,8 +489,10 @@ static bool style_hides(css_state * st, const css_pmeta * m) {
 }
 
 /// Whether the property is a `border-*-width` (a side, physical or logical), whose style makes the used width 0 without changing the computed one.
+/// The width properties whose computed value is the length whatever their style is: a border's (Backgrounds 3) and an outline's (UI 4: "Computed value: absolute length, snapped as a border width", which
+/// says nothing of the style; both pinned browsers keep `3px` for `outline: blue`, whose style is `none`).
 static bool is_border_width(const css_pmeta * m) {
-  return m->name_length > 7 && memcmp(m->name, "border-", 7) == 0;
+  return (m->name_length > 7 && memcmp(m->name, "border-", 7) == 0) || (m->name_length == 13 && memcmp(m->name, "outline-width", 13) == 0);
 }
 
 static GTEXT_CSS_Status algo_border_width(css_state * st, GTEXT_CSS_Property_Id id, const css_pmeta * m, const GTEXT_CSS_Value_Set * src,
@@ -514,7 +516,7 @@ static GTEXT_CSS_Status algo_border_width(css_state * st, GTEXT_CSS_Property_Id 
   gtext_css_value_set_free(bt);
   /* Backgrounds 3, 4.3 (and Borders 4): the computed value of a border width is "absolute length, snapped as a border width"; that the width is 0 when the style is `none` or
    * `hidden` is said of the *used* value, and the resolved value is the used value (css_resolved_border_width). So a child that inherits the width of a parent whose border is
-   * not drawn inherits the length, as both pinned browsers do. The width of an outline is another property whose text says "0 if the outline style is none" of the computed value. */
+   * not drawn inherits the length, as both pinned browsers do. The other widths that come here (the rule of a column) keep the zero they had; the width of an outline is no longer one of them (UI 4 says nothing of its style). */
   if (style_hides(st, m) && !is_border_width(m)) {
     px = 0.0;
   }

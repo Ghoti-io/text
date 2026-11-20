@@ -233,3 +233,4 @@ sample-pair-property-by-prose-not-asked	css_anim_sample.c	  return pi.computed_v
 sample-text-decoration-inset-is-not-a-pair	css_anim_sample.c	"text-decoration-inset", 21) == 0) {\n    return true;	"text-decoration-inset", 21) == 0) {\n    return false;	sample
 sample-text-decoration-inset-auto-is-not-a-length	css_anim_sample.c	  {"text-decoration-inset", "auto", "max(1px, 0.08em)"},	  {"letter-spacing", "auto", "0px"},	sample
 sample-underlying-keyword-is-not-replaced-for-add	css_anim_sample.c	        st = replace_keywords(s, ky, &base, v);\n        if (st == GTEXT_CSS_OK) {\n          st = combine(	        st = GTEXT_CSS_OK;\n        if (st == GTEXT_CSS_OK) {\n          st = combine(	sample
+outline-width-is-zero-under-style-none	css_compute_algo.c	  return (m->name_length > 7 && memcmp(m->name, "border-", 7) == 0) || (m->name_length == 13 && memcmp(m->name, "outline-width", 13) == 0);	  return m->name_length > 7 && memcmp(m->name, "border-", 7) == 0;	compute
