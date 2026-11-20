@@ -1125,6 +1125,30 @@ TEST(AnimEffectCssView, TheKeyframesOfATransitionAndTheMembersOfTheEffectOfAnAni
   EXPECT_EQ(std::string(easing.data, easing.length), "ease");
 }
 
+/* A transition of a custom property to or from the guaranteed-invalid value (`unset` on it): the keyframe of that end has the empty value, as the pinned custom-property-and-allow-discrete pages expect, and not
+   the `initial` the transition writes the value as, which no computed value is. */
+TEST(AnimEffectCssView, TheKeyframeOfATransitionToTheGuaranteedInvalidValueIsEmpty) {
+  Ew w("<style>#t { transition: --x 100s step-start; transition-behavior: allow-discrete; --x: a } #t.go { --x: unset }</style><div id=t></div>");
+  w.at(0);
+  w.flush("#t");
+  GTEXT_Markup_Node * t = w.m.el("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(t, nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  w.flush("#t");
+  GTEXT_Anim_List * l = nullptr;
+  ASSERT_EQ(gtext_anim_world_get_animations(w.world, w.h("#t"), nullptr, 0, false, &l), GTEXT_ANIM_OK);
+  GTEXT_Anim_Info info{};
+  ASSERT_TRUE(gtext_anim_list_at(l, 0, &info));
+  GTEXT_Anim_Animation * an = nullptr;
+  ASSERT_EQ(gtext_anim_world_control(w.world, info.kind, info.id, &an), GTEXT_ANIM_OK);
+  gtext_anim_list_free(l);
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, an, &e), GTEXT_ANIM_OK);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_anim_effect_get_keyframes(e, &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(frames_text(k), "0.000000/0 linear --x=a | 1.000000/1 linear --x=");
+  gtext_anim_keyframes_free(k);
+}
+
 /* Web Animations 2, "Effect accumulation": "the property value on the final keyframe in property-specific keyframes" is the value the composite operation made of it when that keyframe is the endpoint being processed. With a
    composite operation of add, underlying 10px, keyframes of 1px and 2px and the second iteration at its middle: the first endpoint accumulates the raw final keyframe (2px, then 11px) to 13px, the final endpoint (12px)
    accumulates itself to 24px, and the middle is 18.5px (not 13.5px, which a raw final keyframe gives). */

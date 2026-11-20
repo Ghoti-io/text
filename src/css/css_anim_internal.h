@@ -63,6 +63,13 @@ GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op,
 GTEXT_CSS_Status css_interp_repeatable(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color,
     char ** text, size_t * length, bool * discrete);
 
+GTEXT_CSS_Status css_interp_tracks(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color,
+    char ** text, size_t * length, bool * discrete);
+
+/// The combination of two `font-palette` values (css_anim_interp.c; Fonts 4, "Animation type: by computed value"): the `palette-mix()` of the two palettes at the progress (clamped to [0, 1]), the palette
+/// itself where the two are one, and the end value for addition and accumulation. `*text` is released like css_interp_text()'s.
+GTEXT_CSS_Status css_interp_palette(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, char ** text, size_t * length, bool * discrete);
+
 /// The combination of two `<transform-list>` values (css_anim_transform.c; CSS Transforms 1 and 2, "Interpolation of Transforms", "Interpolation of Matrices" and "Addition and accumulation of transform lists").
 /// `*handled` is false (and nothing else is written) when either value is not a list of transform functions or `none`, or both are `none`: the generic combination applies. When it is true,
 /// `*text` is the result (released like css_interp_text()'s) and `*discrete` says that the pair could not be combined (a matrix that is not invertible, or one that needs the used size of the box)

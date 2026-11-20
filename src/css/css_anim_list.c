@@ -320,3 +320,159 @@ GTEXT_CSS_Status css_interp_repeatable(const GTEXT_Allocator * alloc, css_blend_
   *text = tb_take(&g.out, length);
   return *text ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
 }
+
+/* ---- track lists --------------------------------------------------------------------------------------------------------------------------------- */
+
+/// A track list (`grid-template-columns`, `grid-template-rows`) as its tracks and the line names around them: `tracks[i]` is the i-th track size and `names[i]` the line names before it (NULL for
+/// none), `names[n]` those after the last.
+typedef struct {
+  const GTEXT_Allocator * al;
+  const GTEXT_CSS_Value ** tracks;
+  const GTEXT_CSS_Value ** names;   ///< One more than the tracks.
+  size_t n, cap;
+  const GTEXT_CSS_Value * pending;  ///< The line names read and not yet followed by a track.
+  bool bad;
+  bool oom;
+} tracks;
+
+static bool is_names_block(const GTEXT_CSS_Value * v) {
+  return v->kind == GTEXT_CSS_VAL_BLOCK && v->text.length == 1 && v->text.data[0] == '[';
+}
+
+static void tracks_free(tracks * t) {
+  gtext_allocator_free(t->al, (void *)t->tracks);
+  gtext_allocator_free(t->al, (void *)t->names);
+}
+
+/// The tracks of a value in order. The grammar wraps each item in lists of one or two values (a track, or its line names and the track), so any list is walked through; a block `[...]` is line names,
+/// and any other value is a track, except for a `repeat()`, whose combination is the generic one's (§ 7.2.3.3): the list is `bad` for this reading.
+static void tracks_walk(tracks * t, const GTEXT_CSS_Value * v, int depth) {
+  if (t->bad || depth > 8) {
+    t->bad = true;
+    return;
+  }
+  if (is_names_block(v)) {
+    if (t->pending) {
+      t->bad = true;   /* two names in a row: not what the grammar makes */
+    }
+    t->pending = v;
+    return;
+  }
+  if (v->kind == GTEXT_CSS_VAL_LIST) {
+    for (size_t i = 0; i < v->child_count && !t->bad; i++) {
+      tracks_walk(t, &v->children[i], depth + 1);
+    }
+    return;
+  }
+  if (v->kind == GTEXT_CSS_VAL_FUNCTION && v->text.length == 6 && is_repeat(v)) {
+    t->bad = true;
+    return;
+  }
+  if (t->n + 1 >= t->cap) {
+    const size_t cap = t->cap ? t->cap * 2 : 16;
+    const GTEXT_CSS_Value ** tr = gtext_allocator_realloc(t->al, (void *)t->tracks, cap * sizeof *tr);
+    if (!tr) {
+      t->bad = t->oom = true;
+      return;
+    }
+    t->tracks = tr;
+    const GTEXT_CSS_Value ** nm = gtext_allocator_realloc(t->al, (void *)t->names, (cap + 1) * sizeof *nm);
+    if (!nm) {
+      t->bad = t->oom = true;
+      return;
+    }
+    t->names = nm;
+    t->cap = cap;
+  }
+  t->names[t->n] = t->pending;
+  t->pending = NULL;
+  t->tracks[t->n++] = v;
+}
+
+GTEXT_CSS_Status css_interp_tracks(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color,
+    char ** text, size_t * length, bool * discrete) {
+  if (!alloc) {
+    alloc = gtext_allocator_default();
+  }
+  *discrete = false;
+  GTEXT_CSS_Serialize_Options so;
+  memset(&so, 0, sizeof so);
+  so.allocator = alloc;
+  tracks ta = {alloc, NULL, NULL, 0, 0, NULL, false, false}, tb = {alloc, NULL, NULL, 0, 0, NULL, false, false};
+  if (a->kind == GTEXT_CSS_VAL_LIST && b->kind == GTEXT_CSS_VAL_LIST) {
+    tracks_walk(&ta, a, 0);
+    tracks_walk(&tb, b, 0);
+    if (!ta.bad && !tb.bad && ta.n && ta.pending) {
+      ta.names[ta.n] = ta.pending;
+    }
+    else if (!ta.bad && ta.n) {
+      ta.names[ta.n] = NULL;
+    }
+    if (!tb.bad && tb.n && tb.pending) {
+      tb.names[tb.n] = tb.pending;
+    }
+    else if (!tb.bad && tb.n) {
+      tb.names[tb.n] = NULL;
+    }
+  }
+  else {
+    ta.bad = true;
+  }
+  if (ta.oom || tb.oom) {
+    tracks_free(&ta);
+    tracks_free(&tb);
+    return GTEXT_CSS_E_OOM;
+  }
+  if (ta.bad || tb.bad || ta.n == 0 || ta.n != tb.n) {
+    /* "if the list lengths match, by computed value type per item ...; discrete otherwise", and a list with a repeat() or a keyword is not read as tracks here */
+    const bool whole_discrete = !ta.bad && !tb.bad && ta.n != tb.n;
+    tracks_free(&ta);
+    tracks_free(&tb);
+    if (whole_discrete) {
+      *discrete = true;
+      return gtext_css_serialize_value_buffer(op == CSS_BLEND_LERP && p < 0.5 ? a : b, &so, text, length);
+    }
+    return css_interp_text(alloc, op, a, b, p, current_color, text, length, discrete);
+  }
+  /* "by computed value type per item": each pair of tracks by its own type, a pair that cannot be combined discrete by itself, and the line names are the end a discrete value gives */
+  const tracks * names = op == CSS_BLEND_LERP && p < 0.5 ? &ta : &tb;
+  tbuf out;
+  tb_init(&out, alloc);
+  bool oom = false;
+  bool first = true;
+  for (size_t i = 0; i <= ta.n && !oom; i++) {
+    if (names->names[i]) {
+      char * t = NULL;
+      size_t n = 0;
+      if (gtext_css_serialize_value_buffer(names->names[i], &so, &t, &n) != GTEXT_CSS_OK) {
+        oom = true;
+        break;
+      }
+      oom = (!first && !tb_put(&out, " ", 1)) || !tb_put(&out, t, n);
+      first = false;
+      gtext_css_serialize_buffer_free(&so, t);
+    }
+    if (i == ta.n || oom) {
+      break;
+    }
+    char * t = NULL;
+    size_t n = 0;
+    bool item_discrete = false;
+    GTEXT_CSS_Status st = css_interp_text(alloc, op, ta.tracks[i], tb.tracks[i], p, current_color, &t, &n, &item_discrete);
+    if (st != GTEXT_CSS_OK) {
+      oom = true;
+      break;
+    }
+    oom = (!first && !tb_put(&out, " ", 1)) || !tb_put(&out, t, n);
+    first = false;
+    gtext_css_serialize_buffer_free(&so, t);
+  }
+  tracks_free(&ta);
+  tracks_free(&tb);
+  if (oom) {
+    tb_free(&out);
+    return GTEXT_CSS_E_OOM;
+  }
+  *text = tb_take(&out, length);
+  return *text ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+}

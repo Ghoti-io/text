@@ -640,6 +640,25 @@ static GTEXT_CSS_Status typed_custom(sampler * s, const key * k, const char * te
   return st;
 }
 
+/// The text of a value that is out of its property's range, written so that the parse clamps it ("a calculation clamps it as the property says"): `calc(<value>)`, and for `font-style: oblique <angle>`
+/// the angle alone is the calculation (`oblique calc(<angle>)`), since the keyword is not a term of one. The text is the allocator's, NUL-terminated; NULL on allocation failure.
+static char * clamp_wrapped(const sampler * s, const char * property, size_t property_length, const char * text, size_t n, size_t * out_length) {
+  size_t head = 0;
+  if (property_length == 10 && memcmp(property, "font-style", 10) == 0 && n > 8 && memcmp(text, "oblique ", 8) == 0) {
+    head = 8;
+  }
+  char * wrapped = gtext_allocator_malloc(&s->al, n + 8);
+  if (!wrapped) {
+    return NULL;
+  }
+  memcpy(wrapped, text, head);
+  memcpy(wrapped + head, "calc(", 5);
+  memcpy(wrapped + head + 5, text + head, n - head);
+  memcpy(wrapped + n + 5, ")", 2);
+  *out_length = n + 6;
+  return wrapped;
+}
+
 static GTEXT_CSS_Status val_of_text(sampler * s, const key * k, const char * text, size_t n, val * out) {
   memset(out, 0, sizeof *out);
   out->text = gtext_allocator_malloc(&s->al, n + 1);
@@ -934,6 +953,21 @@ static bool repeatable_list(const GTEXT_CSS_Registry * reg, const key * k) {
   return k->id && gtext_css_registry_property_info(reg, k->id, &pi) && pi.animation == GTEXT_CSS_ANIM_REPEATABLE_LIST;
 }
 
+/// Whether the key is a track list (`grid-template-columns`, `grid-template-rows`): "if the list lengths match, by computed value type per item in the computed track list; discrete otherwise"
+/// (css_anim_list.c, css_interp_tracks()). The pin says it in words and gives the registry no type of its own for it.
+static bool font_palette(const GTEXT_CSS_Registry * reg, const key * k) {
+  GTEXT_CSS_Property_Info pi;
+  return k->id && gtext_css_registry_property_info(reg, k->id, &pi) && pi.name_length == 12 && memcmp(pi.name, "font-palette", 12) == 0;
+}
+
+static bool track_list(const GTEXT_CSS_Registry * reg, const key * k) {
+  GTEXT_CSS_Property_Info pi;
+  if (!k->id || !gtext_css_registry_property_info(reg, k->id, &pi)) {
+    return false;
+  }
+  return (pi.name_length == 21 && memcmp(pi.name, "grid-template-columns", 21) == 0) || (pi.name_length == 18 && memcmp(pi.name, "grid-template-rows", 18) == 0);
+}
+
 /// The combination of two values of a key as a value: typed values by type, texts (unregistered custom properties) discrete.
 static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, const val * a, const val * b, double p, val * out) {
   const GTEXT_CSS_Value * ra = val_root(a);
@@ -984,7 +1018,7 @@ static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, con
   }
   if (ra && rb) {
     bool unused = false;
-    st = repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, display_progress(s->reg, k, op, ra, rb, p), current_color(s), &text, &n, NULL);
+    st = font_palette(s->reg, k) ? css_interp_palette(&s->al, op, ra, rb, p, &text, &n, &unused) : repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : track_list(s->reg, k) ? css_interp_tracks(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, display_progress(s->reg, k, op, ra, rb, p), current_color(s), &text, &n, NULL);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -2002,16 +2036,13 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
       }
       if (st == GTEXT_CSS_OK && outcome != GTEXT_CSS_PROP_RESULT_VALID && outcome != GTEXT_CSS_PROP_RESULT_WIDE && ky->id) {
         /* the number is outside the range of its property: a calculation clamps it as the property says */
-        size_t m = cur.length + 8;
-        char * wrapped = gtext_allocator_malloc(&s.al, m);
+        size_t wl = 0;
+        char * wrapped = clamp_wrapped(&s, nm, nl, cur.text, cur.length, &wl);
         if (!wrapped) {
           st = GTEXT_CSS_E_OOM;
         }
         else {
-          memcpy(wrapped, "calc(", 5);
-          memcpy(wrapped + 5, cur.text, cur.length);
-          memcpy(wrapped + 5 + cur.length, ")", 2);
-          st = add_declaration(&s, out_block, nm, nl, wrapped, cur.length + 6, &outcome);
+          st = add_declaration(&s, out_block, nm, nl, wrapped, wl, &outcome);
           gtext_allocator_free(&s.al, wrapped);
         }
       }
@@ -2082,7 +2113,9 @@ GTEXT_CSS_Status css_blend_key_text(const GTEXT_CSS_Compute_Context * cc, const 
     const GTEXT_CSS_Value * ra = val_root(&va);
     const GTEXT_CSS_Value * rb = val_root(&vb);
     if (ra && rb) {
-      st = repeatable_list(s.reg, &k) ? css_interp_repeatable(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
+      st = font_palette(s.reg, &k) ? css_interp_palette(&s.al, CSS_BLEND_LERP, ra, rb, p, text, length, discrete)
+         : repeatable_list(s.reg, &k) ? css_interp_repeatable(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
+                                      : track_list(s.reg, &k) ? css_interp_tracks(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
                                       : css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, display_progress(s.reg, &k, CSS_BLEND_LERP, ra, rb, p), current_color(&s), text, length, discrete);
     }
     else {
@@ -2216,15 +2249,13 @@ GTEXT_CSS_Status css_transition_sample(const GTEXT_CSS_Compute_Context * cc, con
     }
     if (st == GTEXT_CSS_OK && !custom && outcome != GTEXT_CSS_PROP_RESULT_VALID && outcome != GTEXT_CSS_PROP_RESULT_WIDE) {
       /* the number is outside the range of its property (an easing that overshoots): a calculation clamps it as the property says */
-      char * wrapped = gtext_allocator_malloc(&s.al, len + 8);
+      size_t wl = 0;
+      char * wrapped = clamp_wrapped(&s, pi.name, pi.name_length, text, len, &wl);
       if (!wrapped) {
         st = GTEXT_CSS_E_OOM;
       }
       else {
-        memcpy(wrapped, "calc(", 5);
-        memcpy(wrapped + 5, text, len);
-        memcpy(wrapped + 5 + len, ")", 2);
-        st = add_declaration(&s, out_block, pi.name, pi.name_length, wrapped, len + 6, &outcome);
+        st = add_declaration(&s, out_block, pi.name, pi.name_length, wrapped, wl, &outcome);
         gtext_allocator_free(&s.al, wrapped);
       }
     }

@@ -517,4 +517,119 @@ TEST(CssAnimationInterpOom, EveryAllocationOfARepeatableListIsSwept) {
   }), 4u);
 }
 
+std::string trk(const std::string & property, const std::string & a, const std::string & b, double p, css_blend_op op = CSS_BLEND_LERP, bool * discrete = nullptr) {
+  Computed x(property, a), y(property, b);
+  EXPECT_NE(x.root, nullptr) << a;
+  EXPECT_NE(y.root, nullptr) << b;
+  char * text = nullptr;
+  size_t n = 0;
+  bool d = false;
+  const GTEXT_CSS_Status st = css_interp_tracks(nullptr, op, x.root, y.root, p, nullptr, &text, &n, discrete ? discrete : &d);
+  if (st != GTEXT_CSS_OK) {
+    return std::string("<") + gtext_css_status_string(st) + ">";
+  }
+  std::string out(text, n);
+  gtext_css_serialize_buffer_free(nullptr, text);
+  return out;
+}
+
+/* Grid 2, `grid-template-columns`: "if the list lengths match, by computed value type per item in the computed track list; discrete otherwise". The pinned neutral-keyframe pages: a pair of tracks
+   of one type is combined by its type, a pair that is not (a flexible track and a length) is discrete by itself, and the rest of the list is not taken along. */
+TEST(CssAnimationInterpTracks, EachTrackIsCombinedByItsOwnTypeAndAPairThatIsNotIsDiscreteByItself) {
+  bool d = true;
+  EXPECT_EQ(trk("grid-template-columns", "1fr 200px", "30px 300px", 0.5, CSS_BLEND_LERP, &d), "30px 250px");
+  EXPECT_FALSE(d);
+  EXPECT_EQ(trk("grid-template-columns", "1fr 200px", "30px 300px", 0.25), "1fr 225px") << "the first pair flips at one half";
+  EXPECT_EQ(trk("grid-template-columns", "10px minmax(10px, 1fr)", "30px minmax(30px, 3fr)", 0.5), "20px minmax(20px, 2fr)");
+  EXPECT_EQ(trk("grid-template-columns", "10px fit-content(10px)", "30px minmax(30px, 3fr)", 0.5), "20px minmax(30px, 3fr)");
+  EXPECT_EQ(trk("grid-template-columns", "10px fit-content(10px)", "30px minmax(30px, 3fr)", 0.25), "15px fit-content(10px)");
+  EXPECT_EQ(trk("grid-template-rows", "1fr 2fr", "3fr 4fr", 0.5), "2fr 3fr");
+  EXPECT_EQ(trk("grid-template-columns", "auto 10px", "auto 30px", 0.5), "auto 20px") << "equal keywords are the keyword";
+  EXPECT_EQ(trk("grid-template-columns", "auto 10px", "min-content 30px", 0.75), "min-content 25px");
+}
+
+/* The line names are not items: they are the end that a discrete value gives, and lists of the same number of tracks with other names are combined. */
+TEST(CssAnimationInterpTracks, TheLineNamesAreTheEndADiscreteValueGivesAndAreNotCounted) {
+  EXPECT_EQ(trk("grid-template-columns", "10px [a] 20px [b]", "30px 40px [c]", 0.25), "15px [a] 25px [b]");
+  EXPECT_EQ(trk("grid-template-columns", "10px [a] 20px [b]", "30px 40px [c]", 0.75), "25px 35px [c]");
+  EXPECT_EQ(trk("grid-template-columns", "[x y] 10px 20px", "[z] 30px 40px", 0.25), "[x y] 15px 25px");
+  EXPECT_EQ(trk("grid-template-columns", "10px 20px [d]", "30px 40px [c]", 0.25), "15px 25px [d]");
+}
+
+TEST(CssAnimationInterpTracks, ListsOfOtherLengthsAreDiscreteAndTheEndsAreTheValues) {
+  bool d = false;
+  EXPECT_EQ(trk("grid-template-columns", "200px", "30px 300px", 0.25, CSS_BLEND_LERP, &d), "200px");
+  EXPECT_TRUE(d);
+  EXPECT_EQ(trk("grid-template-columns", "200px", "30px 300px", 0.5), "30px 300px");
+  EXPECT_EQ(trk("grid-template-columns", "10px 20px 30px", "30px 40px", 0.25), "10px 20px 30px");
+  EXPECT_EQ(trk("grid-template-columns", "none", "30px 40px", 0.25), "none");
+  EXPECT_EQ(trk("grid-template-columns", "10px 20px", "none", 0.75), "none");
+  EXPECT_EQ(trk("grid-template-columns", "10px [a] 20px", "30px [b] 40px", 0.0), "10px [a] 20px");
+  EXPECT_EQ(trk("grid-template-columns", "10px [a] 20px", "30px [b] 40px", 1.0), "30px [b] 40px");
+}
+
+/* A list with a repeat() is the generic combination's (a track list of the same shape item by item, any other discrete). */
+TEST(CssAnimationInterpTracks, ARepeatIsLeftToTheGenericCombination) {
+  EXPECT_EQ(trk("grid-template-columns", "repeat(auto-fill, 10px)", "repeat(auto-fill, 30px)", 0.5), mix("grid-template-columns", "repeat(auto-fill, 10px)", "repeat(auto-fill, 30px)", 0.5));
+  EXPECT_EQ(trk("grid-template-columns", "repeat(auto-fill, 10px)", "repeat(auto-fit, 30px)", 0.25), mix("grid-template-columns", "repeat(auto-fill, 10px)", "repeat(auto-fit, 30px)", 0.25));
+}
+
+/* Addition and accumulation take the same steps per track. */
+TEST(CssAnimationInterpTracks, AdditionAndAccumulationAreAlsoPerTrack) {
+  EXPECT_EQ(trk("grid-template-columns", "10px 1fr", "20px 3fr", 0.0, CSS_BLEND_ACCUMULATE), "30px 4fr");
+  EXPECT_EQ(trk("grid-template-columns", "10px 1fr", "20px 30px", 0.0, CSS_BLEND_ACCUMULATE), "30px 30px") << "a pair that cannot be added is replaced";
+}
+
+TEST(CssAnimationInterpOom, EveryAllocationOfATrackListIsSwept) {
+  Computed x("grid-template-columns", "10px [a] minmax(10px, 1fr) [b]"), y("grid-template-columns", "30px minmax(30px, 3fr) [c]");
+  EXPECT_GE(sweep_oom([&](const GTEXT_Allocator * a, char ** text, size_t * len) {
+    bool d = false;
+    return css_interp_tracks(a, CSS_BLEND_LERP, x.root, y.root, 0.25, nullptr, text, len, &d);
+  }), 4u);
+}
+
+std::string pal(const std::string & a, const std::string & b, double p, css_blend_op op = CSS_BLEND_LERP) {
+  Computed x("font-palette", a), y("font-palette", b);
+  EXPECT_NE(x.root, nullptr) << a;
+  EXPECT_NE(y.root, nullptr) << b;
+  char * text = nullptr;
+  size_t n = 0;
+  bool d = true;
+  const GTEXT_CSS_Status st = css_interp_palette(nullptr, op, x.root, y.root, p, &text, &n, &d);
+  if (st != GTEXT_CSS_OK) {
+    return std::string("<") + gtext_css_status_string(st) + ">";
+  }
+  EXPECT_FALSE(d);
+  std::string out(text, n);
+  gtext_css_serialize_buffer_free(nullptr, text);
+  return out;
+}
+
+/* Fonts 4, `font-palette`, "Animation type: by computed value": the palette between two is the `palette-mix()` of them; the pinned font-palette-interpolation page. */
+TEST(CssAnimationInterpPalette, TheBetweenIsAPaletteMixAndTheEndsAreThePalettes) {
+  EXPECT_EQ(pal("light", "dark", 0.3), "palette-mix(in oklab, light 70%, dark 30%)");
+  EXPECT_EQ(pal("light", "dark", 0.6), "palette-mix(in oklab, light 40%, dark 60%)");
+  EXPECT_EQ(pal("light", "dark", 0.0), "light");
+  EXPECT_EQ(pal("light", "dark", 1.0), "dark");
+  EXPECT_EQ(pal("light", "dark", -0.25), "light") << "a mix cannot be outside its palettes";
+  EXPECT_EQ(pal("light", "dark", 1.5), "dark");
+  EXPECT_EQ(pal("--custom-palette", "normal", 0.3), "palette-mix(in oklab, --custom-palette 70%, normal 30%)");
+  EXPECT_EQ(pal("normal", "normal", 0.3), "normal") << "equal endpoints are simplified";
+  EXPECT_EQ(pal("light", "dark", 0.25), "palette-mix(in oklab, light 75%, dark 25%)");
+}
+
+TEST(CssAnimationInterpPalette, AdditionAndAccumulationAreReplacementAndAMixOfMixesNests) {
+  EXPECT_EQ(pal("light", "dark", 0.0, CSS_BLEND_ADD), "dark");
+  EXPECT_EQ(pal("light", "dark", 0.5, CSS_BLEND_ACCUMULATE), "dark");
+  EXPECT_EQ(pal("palette-mix(in oklab, light, dark)", "normal", 0.5), "palette-mix(in oklab, palette-mix(light, dark) 50%, normal 50%)");
+}
+
+TEST(CssAnimationInterpOom, EveryAllocationOfAPaletteMixIsSwept) {
+  Computed x("font-palette", "light"), y("font-palette", "dark");
+  EXPECT_GE(sweep_oom([&](const GTEXT_Allocator * a, char ** text, size_t * len) {
+    bool d = false;
+    return css_interp_palette(a, CSS_BLEND_LERP, x.root, y.root, 0.5, text, len, &d);
+  }), 3u);
+}
+
 }  // namespace

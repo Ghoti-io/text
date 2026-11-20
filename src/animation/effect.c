@@ -1348,7 +1348,13 @@ static GTEXT_Anim_Status transition_keyframes(GTEXT_Anim_Effect * e, GTEXT_Anim_
     f->easing_text = dup_bytes(&w->alloc, "linear", 6);
     f->easing_length = 6;
     kprop p = {0};
-    const GTEXT_CSS_String value = i ? info.end_value : info.start_value;
+    GTEXT_CSS_String value = i ? info.end_value : info.start_value;
+    if (info.name.length > 2 && info.name.data[0] == '-' && info.name.data[1] == '-' && value.length == 7 && memcmp(value.data, "initial", 7) == 0) {
+      /* the transition writes the guaranteed-invalid value of a custom property as `initial`, which no computed value is (css_transition.c, value_text()); a keyframe has it as the empty value
+         ("unset" on a custom property: the pinned custom-property-and-allow-discrete pages expect the empty string) */
+      value.data = "";
+      value.length = 0;
+    }
     p.name = dup_bytes(&w->alloc, info.name.data, info.name.length);
     p.name_length = info.name.length;
     p.value = dup_bytes(&w->alloc, value.data ? value.data : "", value.length);

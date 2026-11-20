@@ -415,6 +415,14 @@ TEST(CssAnimationSample, TheValuesOfAKeyframeAreComputedInTheContextOfTheElement
       "30px");
 }
 
+/* Fonts 4, `font-style: oblique <angle>`: the angle is in the range -90deg to 90deg, so the value an easing that overshoots makes is the clamped one (the pinned font-style-interpolation page: -90deg
+   to 90deg at any progress beyond the ends is -90deg or 90deg). The keyword is not a term of a calculation, so it is the angle that is the calculation. */
+TEST(CssAnimationSample, AnObliqueAngleThatAnOvershootTakesOutOfItsRangeIsClamped) {
+  EXPECT_EQ(Sampled("@keyframes a { from { font-style: oblique 60deg } to { font-style: oblique 80deg } }", "animation: a 4s linear(0, 4) -2s paused", {{"a", 0.0}}).value("font-style"), "oblique 90deg");
+  EXPECT_EQ(Sampled("@keyframes a { from { font-style: oblique -60deg } to { font-style: oblique -80deg } }", "animation: a 4s linear(0, 4) -2s paused", {{"a", 0.0}}).value("font-style"), "oblique -90deg");
+  EXPECT_EQ(Sampled("@keyframes a { from { font-style: oblique 10deg } to { font-style: oblique 20deg } }", "animation: a 4s linear -2s paused", {{"a", 0.0}}).value("font-style"), "oblique 15deg") << "in range: untouched";
+}
+
 /* What an animation does to its element it does to what depends on it: a child inherits the animated value, and a custom property that a keyframe sets is the one `var()` reads. */
 TEST(CssAnimationSample, WhatDependsOnAnAnimatedValueSeesIt) {
   const char * kf = "@keyframes a { from { font-size: 10px } to { font-size: 30px } }";

@@ -29,6 +29,7 @@
  * the text of a value, which the caller declares in the animation origin and the computed layer computes.
  */
 
+#include <stdio.h>
 #include <string.h>
 
 #include <ghoti.io/math/basic.h>
@@ -557,5 +558,83 @@ GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op,
     st = GTEXT_CSS_E_INTERNAL;
   }
   css_vb_abort(&c.vb);
+  return st;
+}
+
+/* ---- font-palette -------------------------------------------------------------------------------------------------------------------------------- */
+
+GTEXT_CSS_Status css_interp_palette(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, char ** text, size_t * length, bool * discrete) {
+  if (discrete) {
+    *discrete = false;
+  }
+  if (!a || !b || !text || !length) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  if (!alloc) {
+    alloc = gtext_allocator_default();
+  }
+  /* "Animation type: by computed value" (Fonts 4, `font-palette`): the palette that is the interpolation between the two is a `palette-mix()` of them, "interpolating, per [css-color-4#interpolation],
+     for each palette color index", in the color space the function's default names (Oklab), and a mix cannot be outside its two palettes: the progress is clamped to [0, 1] (a percentage is in
+     [0, 100]). Addition and accumulation are replacement ("<color> type is not additive", the pinned page), and two palettes that are one palette are that palette ("must be simplified to a
+     single keyword or identifier if resulting palette is equivalent"). */
+  GTEXT_CSS_Serialize_Options so;
+  memset(&so, 0, sizeof so);
+  so.allocator = alloc;
+  char *ta = NULL, *tb = NULL;
+  size_t na = 0, nb = 0;
+  GTEXT_CSS_Status st = gtext_css_serialize_value_buffer(a, &so, &ta, &na);
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_css_serialize_value_buffer(b, &so, &tb, &nb);
+  }
+  if (st != GTEXT_CSS_OK) {
+    gtext_css_serialize_buffer_free(&so, ta);
+    gtext_css_serialize_buffer_free(&so, tb);
+    return st;
+  }
+  if (op != CSS_BLEND_LERP || p >= 1.0) {
+    *text = tb;
+    *length = nb;
+    gtext_css_serialize_buffer_free(&so, ta);
+    return GTEXT_CSS_OK;
+  }
+  if (p <= 0.0 || (na == nb && memcmp(ta, tb, na) == 0)) {
+    *text = ta;
+    *length = na;
+    gtext_css_serialize_buffer_free(&so, tb);
+    return GTEXT_CSS_OK;
+  }
+  /* the percentages are written by the library's own number writer (no host printf: the text is the same on every host) */
+  char pct_b[330], pct_a[330];
+  const size_t lb = css_cssom_number(p * 100.0, false, pct_b), la = css_cssom_number(100.0 - p * 100.0, false, pct_a);
+  static const char head[] = "palette-mix(in oklab, ";
+  const size_t need = (sizeof head - 1) + na + 1 + la + 3 + nb + 1 + lb + 2;
+  char * out = gtext_allocator_malloc(alloc, need + 1);
+  if (!out) {
+    st = GTEXT_CSS_E_OOM;
+  }
+  else {
+    size_t k = 0;
+    memcpy(out + k, head, sizeof head - 1);
+    k += sizeof head - 1;
+    memcpy(out + k, ta, na);
+    k += na;
+    out[k++] = ' ';
+    memcpy(out + k, pct_a, la);
+    k += la;
+    memcpy(out + k, "%, ", 3);
+    k += 3;
+    memcpy(out + k, tb, nb);
+    k += nb;
+    out[k++] = ' ';
+    memcpy(out + k, pct_b, lb);
+    k += lb;
+    out[k++] = '%';
+    out[k++] = ')';
+    out[k] = '\0';
+    *text = out;
+    *length = k;
+  }
+  gtext_css_serialize_buffer_free(&so, ta);
+  gtext_css_serialize_buffer_free(&so, tb);
   return st;
 }
