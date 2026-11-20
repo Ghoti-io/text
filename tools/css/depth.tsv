@@ -837,7 +837,7 @@ property	text-box-trim	1	1	1	1
 property	text-combine-upright	1	1	1	1	
 property	text-decoration	1	1	1	1	
 property	text-decoration-color	1	1	1	1	
-property	text-decoration-inset	1	1	1	0	
+property	text-decoration-inset	1	1	1	1	
 property	text-decoration-line	1	1	1	1	
 property	text-decoration-skip	1	1	1	0	
 property	text-decoration-skip-box	1	1	1	0	

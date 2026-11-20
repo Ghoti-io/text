@@ -188,17 +188,19 @@ static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int dep
   }
 }
 
+/// Whether a length-percentage value has a percentage in it: a percentage, or a calculation that the parser found one in.
+static bool has_percentage(const GTEXT_CSS_Value * v) {
+  return v->math ? (v->flags & GTEXT_CSS_VFLAG_MATH_PERCENT) != 0 : v->kind == GTEXT_CSS_VAL_PERCENTAGE;
+}
+
 /// Whether two values that are combined have, at some leaf, a percentage on one side and a length on the other: the leaf is then a calculation of both whatever the progress, which keeps
 /// the percentage even where its share is nothing.
 static bool mixes_percentage(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int depth) {
   if (depth > MAX_DEPTH) {
     return false;
   }
-  if (!a->math && !b->math) {
-    const bool pa = a->kind == GTEXT_CSS_VAL_PERCENTAGE, pb = b->kind == GTEXT_CSS_VAL_PERCENTAGE;
-    if (pa != pb && is_lp(a) && is_lp(b)) {
-      return true;
-    }
+  if (is_lp(a) && is_lp(b) && has_percentage(a) != has_percentage(b)) {
+    return true;
   }
   if (a->kind == b->kind && (a->kind == GTEXT_CSS_VAL_LIST || a->kind == GTEXT_CSS_VAL_FUNCTION || a->kind == GTEXT_CSS_VAL_BLOCK) && a->child_count == b->child_count) {
     for (size_t i = 0; i < a->child_count; i++) {
@@ -265,10 +267,14 @@ static GTEXT_CSS_Value * text_node(bctx * c, const char * text, size_t n) {
   return v->text.data ? v : NULL;
 }
 
-/// Whether a value that is combined at a weight is a length that is nothing in the result: a plain length (not a percentage, not a calculation) whose share is zero.
+/// Whether a value that is combined at a weight is a length that is nothing in the result: a length (not a percentage, and not a calculation that has one) whose share is zero, or a plain length
+/// that is zero.
 static bool zero_length(const GTEXT_CSS_Value * v, double weight) {
-  const bool length = !v->math && ((v->kind == GTEXT_CSS_VAL_DIMENSION && is_length_unit(v->unit)) || (v->kind == GTEXT_CSS_VAL_ZERO && (v->flags & GTEXT_CSS_VFLAG_ZERO_LENGTH)));
-  return length && (v->number == 0.0 || weight == 0.0);
+  if (!is_lp(v) || has_percentage(v)) {
+    return false;
+  }
+  const bool plain = !v->math && ((v->kind == GTEXT_CSS_VAL_DIMENSION && is_length_unit(v->unit)) || (v->kind == GTEXT_CSS_VAL_ZERO && (v->flags & GTEXT_CSS_VFLAG_ZERO_LENGTH)));
+  return weight == 0.0 || (plain && v->number == 0.0);
 }
 
 /// A calculation of a pair that is a length and a percentage in some order: `calc((a) * wa + (b) * wb)` for the computed layer to simplify.

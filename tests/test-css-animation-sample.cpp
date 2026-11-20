@@ -266,6 +266,23 @@ TEST(CssAnimationSample, ThePairOfAPropertyWhoseComputedValueIsAPairIsCombinedMe
   EXPECT_EQ(Sampled(other, "animation: a 8s linear both", {{"a", 1000.0}}).value("text-decoration-inset"), "1.25px -2.5px") << "the property with one or two <length-percentage>";
 }
 
+/* Text Decoration 4, `text-decoration-inset: auto` is "an inset amount" the UA chooses; the pinned text-decoration-inset-auto page (csswg-drafts 13036) has it a length when it is combined with one,
+   and the only engine that implements the property chooses a length of eight hundredths of the font size and at least a pixel. Taken in the element's context: the same keyframes at another font size are
+   another length ("re-resolves the auto endpoint"); `auto` with `auto` is `auto`; and the underlying `auto` that a script animation adds a length to is that length (the underlying value is a keyword that is
+   a number of the other end's type). */
+TEST(CssAnimationSample, AutoOfTheTextDecorationInsetIsALengthOfTheElementWhenItIsCombinedWithALength) {
+  const char * kf = "@keyframes a { from { text-decoration-inset: auto } to { text-decoration-inset: 10px 20px } }";
+  EXPECT_EQ(Sampled(kf, "font-size: 16px; animation: a 10s linear both", {{"a", 0.0}}).value("text-decoration-inset"), "1.28px 1.28px") << "eight hundredths of 16px, as the pair it is (the CSSOM getter writes two equal values as one)";
+  EXPECT_EQ(Sampled(kf, "font-size: 10px; animation: a 10s linear both", {{"a", 0.0}}).value("text-decoration-inset"), "1px 1px") << "not less than a pixel";
+  EXPECT_EQ(Sampled(kf, "font-size: 40px; animation: a 10s linear both", {{"a", 0.0}}).value("text-decoration-inset"), "3.2px 3.2px");
+  EXPECT_EQ(Sampled(kf, "font-size: 40px; animation: a 10s linear both", {{"a", 5000.0}}).value("text-decoration-inset"), "6.6px 11.6px") << "the middle of 3.2px 3.2px and 10px 20px";
+  const char * add = "@keyframes a { from { text-decoration-inset: 10px } to { text-decoration-inset: 10px } }";
+  EXPECT_EQ(Sampled(add, "font-size: 16px; text-decoration-inset: auto; animation: a 10s linear both; animation-composition: add", {{"a", 5000.0}}).value("text-decoration-inset"), "11.28px")
+      << "the underlying auto is the length it stands for";
+  const char * same = "@keyframes a { from { text-decoration-inset: auto } to { text-decoration-inset: auto } }";
+  EXPECT_EQ(Sampled(same, "font-size: 40px; animation: a 10s linear both", {{"a", 3000.0}}).value("text-decoration-inset"), "auto");
+}
+
 TEST(CssAnimationSample, ADiscretePropertyFlipsAtTheMiddleOfTheSegment) {
   const char * kf = "@keyframes a { from { float: left } to { float: right } }";
   EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 4999.0}}).value("float"), "left");

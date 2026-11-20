@@ -590,3 +590,4 @@ inline-exact-text-is-written-in-six-decimals	cssom_inline.c	      css_exact_numb
 exact-scope-writes-six-decimals	css_serialize.c	  if (exact_numbers_depth) {\n    /* the shortest digits	  if (0 && exact_numbers_depth) {\n    /* the shortest digits	numbers
 exact-scope-rounds-a-percentage-that-becomes-a-number	css_property_canon.c	  if (css_exact_numbers_active()) {\n    max_dec = 0;	  if (0) {\n    max_dec = 0;	numbers
 exact-scope-is-not-the-threads	css_serialize.c	static _Thread_local unsigned exact_numbers_depth;	static unsigned exact_numbers_depth;	numbers
+text-decoration-inset-equal-pair-kept	css_property_canon.c	  R("text-decoration-inset", rule_pair, MODE_WHOLE),		canon

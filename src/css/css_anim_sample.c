@@ -744,6 +744,10 @@ typedef struct {
 static const keyword_value KEYWORD_VALUES[] = {
   {"letter-spacing", "normal", "0px"},
   {"font-style", "normal", "oblique 0deg"},
+  /* `auto` is "an inset amount" that the UA chooses (Text Decoration 4), and a length when it is combined with one (the pinned text-decoration-inset-auto page, csswg-drafts 13036): the amount the
+     only engine that implements it chooses, eight hundredths of the font size, and not less than one pixel (Firefox: 1px at 10px, 1.28px at 16px, 3.2px at 40px). It is taken in the context of
+     the element when the pair is combined, so a transition or a keyframed animation that has `auto` at an end follows the element's font size ("re-resolves the auto endpoint"). */
+  {"text-decoration-inset", "auto", "max(1px, 0.08em)"},
 };
 
 /// The functions of a filter list: a list of them, one function, or none (the empty list). False for anything else (a `url()` is a function, and is not padded: see filter_identity()).
@@ -878,13 +882,11 @@ static GTEXT_CSS_Status pad_filter_lists(sampler * s, const key * k, val * a, va
   return GTEXT_CSS_OK;
 }
 
-static GTEXT_CSS_Status prepare_pair(sampler * s, const key * k, val * a, val * b) {
+/// The keywords of KEYWORD_VALUES that stand for a number of the other end's type, replaced by it. Interpolation and the addition of an effect to the underlying value both need this.
+static GTEXT_CSS_Status replace_keywords(sampler * s, const key * k, val * a, val * b) {
   GTEXT_CSS_Property_Info pi;
   if (!k->id || !gtext_css_registry_property_info(s->reg, k->id, &pi)) {
     return GTEXT_CSS_OK;
-  }
-  if ((pi.name_length == 6 && memcmp(pi.name, "filter", 6) == 0) || (pi.name_length == 15 && memcmp(pi.name, "backdrop-filter", 15) == 0)) {
-    return pad_filter_lists(s, k, a, b);
   }
   for (size_t i = 0; i < sizeof KEYWORD_VALUES / sizeof *KEYWORD_VALUES; i++) {
     const keyword_value * kv = &KEYWORD_VALUES[i];
@@ -910,6 +912,17 @@ static GTEXT_CSS_Status prepare_pair(sampler * s, const key * k, val * a, val * 
     }
   }
   return GTEXT_CSS_OK;
+}
+
+static GTEXT_CSS_Status prepare_pair(sampler * s, const key * k, val * a, val * b) {
+  GTEXT_CSS_Property_Info pi;
+  if (!k->id || !gtext_css_registry_property_info(s->reg, k->id, &pi)) {
+    return GTEXT_CSS_OK;
+  }
+  if ((pi.name_length == 6 && memcmp(pi.name, "filter", 6) == 0) || (pi.name_length == 15 && memcmp(pi.name, "backdrop-filter", 15) == 0)) {
+    return pad_filter_lists(s, k, a, b);
+  }
+  return replace_keywords(s, k, a, b);
 }
 
 /// Whether "value addition" of the property's lists is list concatenation, and with which separator: of shadow lists (Web Animations 1, "Animation types": "Addition of two shadow lists ... is defined as list
@@ -1262,8 +1275,16 @@ static GTEXT_CSS_Status effect_value(sampler * s, entry * e, size_t key_index, c
     /* "If keyframe has a composite operation that is not replace, or no composite operation and the composite operation of this keyframe effect is not replace" */
     const int op = k->comp >= 0 ? k->comp : (int)e->effect.composite;
     if (k->frame >= 0 && op != (int)GTEXT_CSS_ANIM_COMPOSITE_REPLACE) {
-      val combined;
-      st = combine(s, ky, op == (int)GTEXT_CSS_ANIM_COMPOSITE_ADD ? CSS_BLEND_ADD : CSS_BLEND_ACCUMULATE, under, v, 0.0, &combined);
+      val combined, base;
+      /* the underlying value as a copy that the pair is made of: a keyword that means a number of the other end's type (`auto` of `text-decoration-inset`, which "adds to a length as a length") is one */
+      st = val_copy(s, under, &base);
+      if (st == GTEXT_CSS_OK) {
+        st = replace_keywords(s, ky, &base, v);
+        if (st == GTEXT_CSS_OK) {
+          st = combine(s, ky, op == (int)GTEXT_CSS_ANIM_COMPOSITE_ADD ? CSS_BLEND_ADD : CSS_BLEND_ACCUMULATE, &base, v, 0.0, &combined);
+        }
+        val_free(&s->al, &base);
+      }
       if (st == GTEXT_CSS_OK) {
         val_free(&s->al, v);
         *v = combined;

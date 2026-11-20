@@ -3206,6 +3206,7 @@ static const canon_row kRows[] = {
   R("stop-opacity", rule_alpha_percent, MODE_WHOLE),
   R("stroke-opacity", rule_alpha_percent, MODE_WHOLE),
   R("text-box-edge", rule_text_edge, MODE_WHOLE),
+  R("text-decoration-inset", rule_pair, MODE_WHOLE),   /* `<length-percentage>{1,2}`: the shortest form of two equal values is one (both engines: `1.28px 1.28px` is `1.28px`) */
   R("line-fit-edge", rule_text_edge, MODE_WHOLE),
   R("text-justify", rule_text_justify, MODE_WHOLE),
   R("transform", rule_transform, MODE_WHOLE),
