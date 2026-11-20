@@ -77,9 +77,30 @@ typedef struct {
   char ** names;                 ///< Custom properties, NUL-terminated.
   size_t * name_lengths;
   size_t nnames;
+  /* the record of the properties an animation applied (a style's `anim_applied`) also keeps, for each, the value the effects were composited over: in an after-change style, which has no
+     transitions, the value of the property "in the absence of animations", which the before-change style of the next style change event is made over (css_transitions_update_with()) */
+  GTEXT_CSS_Value_Set ** id_under;   ///< By longhand (parallel to `ids`): the typed value (retained), or NULL. NULL for a record of untimed properties.
+  char ** name_under;                ///< By custom property (parallel to `names`): the value text, NUL-terminated, or NULL.
+  size_t * name_under_lengths;
 } css_anim_untimed;
 
 void css_anim_untimed_free(const GTEXT_Allocator * alloc, css_anim_untimed * untimed);
+
+/// The value an animation of the element composited its effects over for a property (a longhand by `id`, or `id` 0 and a custom property by `name`) in a style, serialized as the declaration
+/// `property: <text>` would say it (released with gtext_css_serialize_buffer_free() and options whose allocator is `alloc`): `*text` NULL with GTEXT_CSS_OK when no animation applied the property.
+GTEXT_CSS_Status css_computed_anim_underlying(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id id, const char * name, size_t name_length, const GTEXT_Allocator * alloc, char ** text,
+    size_t * length);
+
+/// The before-change style of CSS Transitions 1 for a property of a running transition whose effect script replaced: "the computed values of all properties on the element as of the previous style change
+/// event, except with any styles derived from declarative animations ... updated to the current time". The caller makes the element's style with its animations at the time of the event and with
+/// `underlying` (the value of the property in the previous event's style without its animations) as the property's underlying value; `*out` is that style (one owner), or NULL for none.
+typedef GTEXT_CSS_Status (*css_before_change_fn)(void * user, GTEXT_CSS_Property_Id id, const char * name, size_t name_length, const char * underlying, size_t underlying_length,
+    GTEXT_CSS_Computed_Style ** out);
+
+/// gtext_css_transitions_update() with the before-change style of a replaced transition's property made by `before_change` (NULL: the value of the property in `before`, which has no
+/// animation of the current time).
+GTEXT_CSS_Status css_transitions_update_with(const GTEXT_CSS_Compute_Context * context, GTEXT_CSS_Transition_Set * set, const GTEXT_CSS_Computed_Style * before,
+    const GTEXT_CSS_Computed_Style * after, double time_ms, css_before_change_fn before_change, void * user, GTEXT_CSS_Transition_Update * out);
 
 /**
  * Sample the animations of one element. `base` is the block of the cascade's winners. If an effect applies, `*animated` is a new block (the caller's) that is `base` with the

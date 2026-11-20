@@ -904,6 +904,42 @@ bool gtext_css_computed_animation_applied(const GTEXT_CSS_Computed_Style * style
   return false;
 }
 
+GTEXT_CSS_Status css_computed_anim_underlying(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id id, const char * name, size_t name_length, const GTEXT_Allocator * alloc, char ** text,
+    size_t * length) {
+  *text = NULL;
+  *length = 0;
+  if (!style) {
+    return GTEXT_CSS_OK;
+  }
+  const css_anim_untimed * u = &style->anim_applied;
+  GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
+  so.allocator = alloc;
+  if (id) {
+    for (size_t i = 0; u->id_under && i < u->nids; i++) {
+      const GTEXT_CSS_Value * root = u->ids[i] == id && u->id_under[i] ? gtext_css_value_set_root(u->id_under[i]) : NULL;
+      if (root) {
+        return gtext_css_serialize_value_buffer(root, &so, text, length);
+      }
+    }
+    return GTEXT_CSS_OK;
+  }
+  for (size_t i = 0; u->name_under && i < u->nnames; i++) {
+    if (u->name_under[i] && u->name_lengths[i] == name_length && memcmp(u->names[i], name, name_length) == 0) {
+      /* a buffer the serializer's free releases: one made by the same allocator */
+      GTEXT_Allocator a = *(alloc ? alloc : gtext_allocator_default());
+      char * copy = gtext_allocator_malloc(&a, u->name_under_lengths[i] + 1);
+      if (!copy) {
+        return GTEXT_CSS_E_OOM;
+      }
+      memcpy(copy, u->name_under[i], u->name_under_lengths[i] + 1);
+      *text = copy;
+      *length = u->name_under_lengths[i];
+      return GTEXT_CSS_OK;
+    }
+  }
+  return GTEXT_CSS_OK;
+}
+
 bool gtext_css_computed_animation_untimed(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id property) {
   if (!style || !property) {
     return false;

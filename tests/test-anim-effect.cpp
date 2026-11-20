@@ -1744,3 +1744,153 @@ TEST(AnimEffectRelease, AReleasedEffectIsFreedWhenItsAnimationLetsGoOfIt) {
   ASSERT_EQ(gtext_anim_animation_set_effect_object(an, nullptr, {true, 0}), GTEXT_ANIM_OK);
   EXPECT_EQ(fa.live.size(), before) << "the binding holds it again: it is not freed under its new wrapper";
 }
+
+namespace {
+
+/// The start value of the running transition of `property` of an element, as its record has it ("" for none).
+std::string running_start(Ew & w, const char * selector, const char * property) {
+  const GTEXT_CSS_Transition_Set * set = nullptr;
+  double ms = 0;
+  EXPECT_EQ(gtext_cssom_transition_tracker_lookup(w.tracker, w.h(selector), nullptr, &set, &ms), GTEXT_CSS_OK);
+  GTEXT_CSS_Transition_Info info{};
+  for (size_t i = 0; set && gtext_css_transition_set_running_at(set, i, &info); i++) {
+    if (std::string(info.property_name.data, info.property_name.length) == property) {
+      return std::string(info.start_value.data, info.start_value.length);
+    }
+  }
+  return "";
+}
+
+/// The running transitions of an element as `property:start->end/duration`, in the order they were started.
+std::string running(Ew & w, const char * selector) {
+  const GTEXT_CSS_Transition_Set * set = nullptr;
+  double ms = 0;
+  EXPECT_EQ(gtext_cssom_transition_tracker_lookup(w.tracker, w.h(selector), nullptr, &set, &ms), GTEXT_CSS_OK);
+  GTEXT_CSS_Transition_Info info{};
+  std::string out;
+  for (size_t i = 0; set && gtext_css_transition_set_running_at(set, i, &info); i++) {
+    char d[32];
+    std::snprintf(d, sizeof d, "%.0f", info.end_time_ms - info.start_time_ms);
+    out += std::string(i ? " " : "") + std::string(info.property_name.data, info.property_name.length) + ":" + std::string(info.start_value.data, info.start_value.length) + "->" +
+           std::string(info.end_value.data, info.end_value.length) + "/" + d;
+  }
+  return out;
+}
+
+}  // namespace
+
+/* Transitions 1, "before-change style": "the computed values of all properties on the element as of the previous style change event, except with any styles derived from declarative animations such as CSS
+   Transitions, CSS Animations, and SMIL Animations updated to the current time". A transition whose keyframes script replaced reverses from the value its new keyframes have at the time of the event
+   (css-transitions/KeyframeEffect-setKeyframes.tentative.html, "replaced keyframes animating the same property"), not from the value of the previous event's style. */
+TEST(AnimEffectReplaced, AReversedTransitionWithReplacedKeyframesStartsFromTheirValueAtTheEvent) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "left: 0px");
+  w.flush("#t");
+  set_style(w, "#t", "left: 100px; transition: left 100s linear");
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  ASSERT_EQ(gtext_anim_animation_set_current_time(tr, {true, 50000}, {true, 0}), GTEXT_ANIM_OK);
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, tr, &e), GTEXT_ANIM_OK);
+  Arg a;
+  a.list("left", {"200px", "300px", "100px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "300px");
+  set_style(w, "#t", "left: 0px; transition: left 100s linear");
+  w.flush("#t");
+  EXPECT_EQ(running(w, "#t"), "left:300px->0px/50000") << "reversed, a half of the duration, from the value of the replaced keyframes at the event";
+}
+
+/* The same page, "replaced keyframes animating nothing on a property being controlled by another modified transition": the reversal of `left` starts from the value the effect script gave the `top`
+   transition has for `left` at the time of the event (two currentTime changes and a style change are one event: the times are those of the event, not of the previous one). */
+TEST(AnimEffectReplaced, AReversedTransitionStartsFromTheValueAnotherTransitionsEffectGivesItsProperty) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "left: 100px; top: 100px; transition: left 100s linear, top 100s linear");
+  w.flush("#t");
+  set_style(w, "#t", "left: 200px; top: 200px; transition: left 100s linear, top 100s linear");
+  w.flush("#t");
+  ASSERT_EQ(w.list("#t"), "T:left T:top");
+  GTEXT_Anim_Animation * left = css_animation(w, "#t", 0);
+  GTEXT_Anim_Animation * top = css_animation(w, "#t", 1);
+  GTEXT_Anim_Effect * el = nullptr;
+  GTEXT_Anim_Effect * et = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, left, &el), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, top, &et), GTEXT_ANIM_OK);
+  Arg none;
+  none.arg.kind = GTEXT_ANIM_KEYFRAMES_ARRAY;
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(el, none.get()), GTEXT_ANIM_OK);
+  Arg both;
+  both.frame({{"left", "100px"}, {"top", "100px"}}).frame({{"left", "400px"}, {"top", "200px"}});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(et, both.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "100px");
+  ASSERT_EQ(gtext_anim_animation_set_current_time(left, {true, 50000}, {true, 0}), GTEXT_ANIM_OK);
+  set_style(w, "#t", "left: 100px; top: 200px; transition: left 100s linear, top 100s linear");
+  ASSERT_EQ(gtext_anim_animation_set_current_time(top, {true, 60000}, {true, 0}), GTEXT_ANIM_OK);
+  w.flush("#t");
+  EXPECT_EQ(running(w, "#t"), "top:100px->200px/100000 left:280px->100px/50000") << "reversed with the duration of the left transition, from the value top's effect gives left at the event";
+  EXPECT_EQ(w.list("#t"), "T:top T:left") << "the reversal is of a later transition generation";
+}
+
+/* The same page, "replaced keyframes and composite 'add'": the effect is composited over the underlying value of the before-change style, once: the value of the computed style before the change. */
+TEST(AnimEffectReplaced, AReversedTransitionWithAddedKeyframesDoesNotCountTheEffectTwice) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "left: 100px; transition: left 100s linear");
+  w.flush("#t");
+  set_style(w, "#t", "left: 200px; transition: left 100s linear");
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, tr, &e), GTEXT_ANIM_OK);
+  Arg a;
+  a.frame({{"left", "-50px"}}, 0, "linear", GTEXT_ANIM_KF_COMPOSITE_ADD);
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_current_time(tr, {true, 50000}, {true, 0}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "175px");
+  set_style(w, "#t", "left: 100px; transition: left 100s linear");
+  w.flush("#t");
+  EXPECT_EQ(running_start(w, "#t", "left"), "175px") << "the before-change value, with the effect once over the 200px of the style";
+}
+
+/* The underlying value of the before-change style is the previous event's value without its animations: an animation of the element that added to the property then is composited at the event over that
+   value, and not over the value it made then (the after-change style has the animations of the element, so the previous event's style has the 10px the animation adds). */
+namespace {
+
+/// TheBeforeChangeStyleOfAReplacedTransitionIsMadeOverTheValueWithoutTheAnimations for one property: a longhand, or a registered custom property (whose record keeps a text).
+void before_change_without_animations(const char * property) {
+  const std::string p = property;
+  Ew w("<style>@property --x { syntax: '<length>'; inherits: false; initial-value: 0px }</style><div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", p + ": 100px; transition: " + p + " 100s linear");
+  w.flush("#t");
+  set_style(w, "#t", p + ": 200px; transition: " + p + " 100s linear");
+  w.flush("#t");
+  ASSERT_EQ(running(w, "#t"), p + ":100px->200px/100000");
+  /* a script animation that adds 10px to the property: the next event retargets the transition to the after-change value, which has it */
+  Arg add;
+  add.frame({{p, "10px"}}, NAN, "", GTEXT_ANIM_KF_COMPOSITE_ADD).frame({{p, "10px"}}, NAN, "", GTEXT_ANIM_KF_COMPOSITE_ADD);
+  GTEXT_Anim_Effect_Options o = duration(1000000);
+  ASSERT_NE(w.animate("#t", add, 0, nullptr, &o), nullptr);
+  w.frame();
+  w.flush("#t");
+  ASSERT_EQ(running(w, "#t"), p + ":100px->210px/100000");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, tr, &e), GTEXT_ANIM_OK);
+  Arg a;
+  a.list("top", {"0px", "10px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", property), "210px");
+  set_style(w, "#t", p + ": 100px; transition: " + p + " 100s linear");
+  w.flush("#t");
+  EXPECT_EQ(running(w, "#t"), p + ":210px->110px/100000") << "200px under the animation, and its 10px once";
+}
+
+}  // namespace
+
+TEST(AnimEffectReplaced, TheBeforeChangeStyleOfAReplacedTransitionIsMadeOverTheValueWithoutTheAnimations) {
+  before_change_without_animations("left");
+  before_change_without_animations("--x");
+}

@@ -1127,7 +1127,44 @@ typedef struct {
   list_t durations, delays, timings, behaviors;
   bool has_behavior;
   GTEXT_CSS_Transition_Update * res;
+  css_before_change_fn before_change;   ///< What makes the before-change style of a replaced transition's property (css_transitions_update_with()), or NULL.
+  void * before_change_user;
 } upd_t;
+
+/// "The current value of the property in the running transition" for a transition whose effect script replaced: the transition applies no value of its own, so it is the value of the property in the
+/// before-change style, "the computed values of all properties on the element as of the previous style change event, except with any styles derived from declarative animations such as CSS Transitions,
+/// CSS Animations, and SMIL Animations updated to the current time" (Transitions 1). That is the value the effects of the element have at the time of this event (the replaced effect, and the effect of
+/// any other transition that script gave the property to) composited over the property's value in the previous event's style without its animations, which the before-change style kept
+/// (css_computed_anim_underlying()), or is the value of that style when no animation applied the property. Without `before_change` it is the value of the property in `before`.
+static GTEXT_CSS_Status replaced_current(const upd_t * u, pkey k, const char * bt, size_t bl, char ** cur, size_t * cl) {
+  const GTEXT_Allocator * al = &u->w->alloc;
+  char * under = NULL;
+  size_t ul = 0;
+  GTEXT_CSS_Status st = u->before_change ? css_computed_anim_underlying(u->before, k.id, k.name, k.nlen, al, &under, &ul) : GTEXT_CSS_OK;
+  const char * base = under ? under : bt;
+  const size_t base_length = under ? ul : bl;
+  GTEXT_CSS_Computed_Style * bc = NULL;
+  if (st == GTEXT_CSS_OK && u->before_change) {
+    st = u->before_change(u->before_change_user, k.id, k.name, k.nlen, base, base_length, &bc);
+  }
+  *cur = NULL;
+  *cl = 0;
+  if (st == GTEXT_CSS_OK && bc && animation_applied(bc, k)) {
+    bool tainted = false;
+    st = value_text(bc, k, al, cur, cl, &tainted);
+  }
+  if (st == GTEXT_CSS_OK && !*cur) {
+    /* no effect applies a value to the property at this time: the value of the previous event's style without its animations */
+    *cur = dupn(al, base, base_length);
+    *cl = base_length;
+    st = *cur ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+  }
+  gtext_css_computed_free(bc);
+  GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
+  so.allocator = al;
+  gtext_css_serialize_buffer_free(&so, under);
+  return st;
+}
 
 /// "Starting of transitions" for one property of one style change event: `m` is the index of the matching `transition-property` item (-1 for none). The steps are the ones of CSS Transitions 1, each
 /// quoted where it is followed.
@@ -1229,11 +1266,9 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
     double old_time;
     const bool old_live = tr_time(&old, time_ms, &old_time);
     if (old.replaced && bt) {
-      /* the effect of the transition is script's: the current value is the value of the property in the before-change style, which has that effect (a replaced effect that animates nothing on the
-         property leaves the value the style gives it), and not what the record of the transition would have it be */
-      cur = dupn(al, bt, bl);
-      cl = bl;
-      st = cur ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+      /* the effect of the transition is script's: the current value is the value of the property in the before-change style, made with the effects at this time (a replaced effect that animates
+         nothing on the property leaves the value the style gives it), and not what the record of the transition would have it be */
+      st = replaced_current(u, k, bt, bl, &cur, &cl);
     }
     else {
       st = tr_current_at(context, after, &old, time_ms, al, &cur, &cl);
@@ -1305,6 +1340,11 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
 
 GTEXT_CSS_Status gtext_css_transitions_update(const GTEXT_CSS_Compute_Context * context, GTEXT_CSS_Transition_Set * set, const GTEXT_CSS_Computed_Style * before,
     const GTEXT_CSS_Computed_Style * after, double time_ms, GTEXT_CSS_Transition_Update * out) {
+  return css_transitions_update_with(context, set, before, after, time_ms, NULL, NULL, out);
+}
+
+GTEXT_CSS_Status css_transitions_update_with(const GTEXT_CSS_Compute_Context * context, GTEXT_CSS_Transition_Set * set, const GTEXT_CSS_Computed_Style * before,
+    const GTEXT_CSS_Computed_Style * after, double time_ms, css_before_change_fn before_change, void * user, GTEXT_CSS_Transition_Update * out) {
   GTEXT_CSS_Transition_Update none;
   memset(&none, 0, sizeof none);
   GTEXT_CSS_Transition_Update * res = out ? out : &none;
@@ -1360,7 +1400,7 @@ GTEXT_CSS_Status gtext_css_transitions_update(const GTEXT_CSS_Compute_Context * 
     }
   }
   const GTEXT_CSS_Flow flow = gtext_css_computed_flow(after);
-  upd_t u = {context, reg, before, after, time_ms, w, durations, delays, timings, behaviors, has_behavior, res};
+  upd_t u = {context, reg, before, after, time_ms, w, durations, delays, timings, behaviors, has_behavior, res, before_change, user};
   const size_t nprops = gtext_css_registry_property_count(reg);
   for (GTEXT_CSS_Property_Id id = 1; id <= nprops && st == GTEXT_CSS_OK; id++) {
     GTEXT_CSS_Property_Info pi;

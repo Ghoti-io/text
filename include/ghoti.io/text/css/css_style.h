@@ -194,6 +194,12 @@ typedef struct {
   GTEXT_CSS_Status (*script_effects)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Script_Effect ** effects, size_t * count);
   /** A request for the keyframes of one effect (see GTEXT_CSS_Keyframes_Probe), answered by the sampling of the element's style. NULL: none. */
   GTEXT_CSS_Keyframes_Probe * probe;
+  /** The underlying value of a property of the element or its pseudo-element (`pseudo`, or NULL for the element) that an effect animates, in place of the value of the cascade: a longhand by
+   *  `property`, or `property` 0 and a custom property by `name`. For a style that stands for another moment's cascade with the animations of this one: the before-change style of CSS Transitions 1
+   *  is the style of the previous style change event "with any styles derived from declarative animations ... updated to the current time". `*text` (valid until the callback is called again or
+   *  the computation returns) is the value as the declaration `property: <text>` would say it, or NULL for the value of the cascade. Any status but GTEXT_CSS_OK fails the style. NULL: none. */
+  GTEXT_CSS_Status (*underlying)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, GTEXT_CSS_Property_Id property, const char * name, size_t name_length,
+      const char ** text, size_t * length);
 } GTEXT_CSS_Style_Animation;
 
 /**

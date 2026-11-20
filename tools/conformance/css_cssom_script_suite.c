@@ -4231,8 +4231,9 @@ static char * ctl_op(world * w, const op * o, int * program_error, int * handled
     return dups("an Animation was touched in a run with no animation world");
   }
   /* what a page reads of an animation or does to it is of the animation after the style change events that the page's changes to the style have made: a browser brings the style of the document up to
-   * date first (the page of a CSS animation changes `animation-play-state` and asks for its `ready` promise in the next statement) */
-  {
+   * date first (the page of a CSS animation changes `animation-play-state` and asks for its `ready` promise in the next statement). Setting a timing member is not one of them: a change of the style,
+   * a seek and a second seek "form a single style change" (css-transitions/KeyframeEffect-setKeyframes.tentative.html, which both engines pass), so the event that follows sees both times. */
+  if (strcmp(name, "asetv") != 0) {
     char * recalc_failure = style_recalc(w);
     if (recalc_failure) {
       return recalc_failure;

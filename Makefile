@@ -2707,7 +2707,10 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
 CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=2428 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=5863 CSS_CSSOM_SCRIPT_MIN_PAGES=731 CSS_CSSOM_SCRIPT_MAX_DEFECTS=11 CSS_CSSOM_SCRIPT_MAX_LAYOUT=773 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+	CSS_CSSOM_SCRIPT_MIN_SCORED=5863 CSS_CSSOM_SCRIPT_MIN_PAGES=731 CSS_CSSOM_SCRIPT_MAX_DEFECTS=8 CSS_CSSOM_SCRIPT_MAX_LAYOUT=773 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+# What moved with the before-change style of a transition whose effect script replaced: the ceiling of defects goes DOWN from 11 to 8. KeyframeEffect-setKeyframes #3, #6 and #7 of css-transitions pass:
+# the reversal starts from the value the effects have at the time of the style change event, composited over the previous event's value without its animations, and the runner no longer brings the
+# style up to date before a seek (a change of the style and two seeks are one style change event). The eight that stay are the shadow-tree ones of before.
 # What moved with the transform lists, the replacement of effects and the whole-document update (CSS-PLAN.md C5e32): the ceiling of defects goes DOWN from 42 to 11. Twenty transform tests
 # (CSS Transforms 1 and 2 interpolate functions of one primitive and the rest through matrices), two of Document.getAnimations() (the runner did not update the style of the whole document at a read of a
 # page that animates, from its first test on; they were never ::marker defects), two of getKeyframes() of a CSS animation, and seven of setKeyframes() and effect = ... on the effect of a CSS transition

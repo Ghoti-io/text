@@ -125,6 +125,17 @@ struct css_core {
   bool starting_apply;                 ///< The style being computed is a starting style (gtext_cssom_document_starting_style()): the rules under `@starting-style` take part in its cascade.
   GTEXT_CSS_Keyframes_Probe * kf_probe;   ///< The request for the keyframes of an effect that the style of the element being computed is asked to answer (css_document_keyframes_probe()), or NULL.
   bool no_transitions;                 ///< The styles being computed are the after-change styles (gtext_cssom_document_after_change_style()): the layout's transitions are not given to them.
+  /** The before-change style being made for one property of one element or pseudo-element (the tracker's, at a style change event that reverses or retargets a transition whose effect script replaced):
+   *  that property's underlying value is `text`, and not the cascade's. NULL otherwise. */
+  const struct css_before_change_request {
+    const void * element;
+    bool pseudo;                       ///< The style is of a pseudo-element of `element` (the one asked for), not of the element.
+    GTEXT_CSS_Property_Id id;          ///< A longhand, or 0 for the custom property `name`.
+    const char * name;
+    size_t name_length;
+    const char * text;
+    size_t length;
+  } * before_change;
   unsigned in_finalizer;               ///< Inside a finalizer: nesting depth.
   unsigned computing;                  ///< Computed-style reads running (cssom_computed.c): the caller's tree and layout callbacks run inside them.
   bool computed_teardown_pending;      ///< The document handle was released during such a read: the computed state goes when the read ends.

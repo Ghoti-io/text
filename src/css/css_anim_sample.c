@@ -1249,17 +1249,74 @@ static GTEXT_CSS_Status effect_value(sampler * s, entry * e, size_t key_index, c
 
 /* ---- the sampler ------------------------------------------------------------------------------------------------------------------------------------ */
 
+static GTEXT_CSS_Status untimed_add(sampler * s, css_anim_untimed * u, const key * k);
+
 void css_anim_untimed_free(const GTEXT_Allocator * al, css_anim_untimed * u) {
   if (!u) {
     return;
   }
   gtext_allocator_free(al, u->ids);
+  for (size_t i = 0; u->id_under && i < u->nids; i++) {
+    gtext_css_value_set_free(u->id_under[i]);
+  }
+  gtext_allocator_free(al, u->id_under);
   for (size_t i = 0; i < u->nnames; i++) {
     gtext_allocator_free(al, u->names[i]);
+    if (u->name_under) {
+      gtext_allocator_free(al, u->name_under[i]);
+    }
   }
   gtext_allocator_free(al, u->names);
   gtext_allocator_free(al, u->name_lengths);
+  gtext_allocator_free(al, u->name_under);
+  gtext_allocator_free(al, u->name_under_lengths);
   memset(u, 0, sizeof *u);
+}
+
+/// Add a property an effect applied to the record of a style, with the value the effects were composited over (`under`). Each key of a sampling is added once.
+static GTEXT_CSS_Status applied_add(sampler * s, css_anim_untimed * u, const key * k, const val * under) {
+  const size_t nids = u->nids, nnames = u->nnames;
+  GTEXT_CSS_Status st = untimed_add(s, u, k);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (u->nids > nids) {
+    GTEXT_CSS_Value_Set ** bigger = gtext_allocator_realloc(&s->al, u->id_under, u->nids * sizeof *bigger);
+    if (!bigger) {
+      u->nids--;   /* the key is taken back: the two lists stay the same length */
+      return GTEXT_CSS_E_OOM;
+    }
+    u->id_under = bigger;
+    for (size_t i = nids; i < u->nids; i++) {
+      bigger[i] = NULL;
+    }
+    bigger[u->nids - 1] = under->set ? gtext_css_value_set_retain(under->set) : NULL;
+  }
+  else if (u->nnames > nnames) {
+    char ** texts = gtext_allocator_realloc(&s->al, u->name_under, u->nnames * sizeof *texts);
+    if (texts) {
+      u->name_under = texts;
+      texts[u->nnames - 1] = NULL;
+    }
+    size_t * lens = texts ? gtext_allocator_realloc(&s->al, u->name_under_lengths, u->nnames * sizeof *lens) : NULL;
+    if (lens) {
+      u->name_under_lengths = lens;
+      lens[u->nnames - 1] = 0;
+    }
+    char * copy = lens && under->text ? gtext_allocator_malloc(&s->al, under->length + 1) : NULL;
+    if (!lens || (under->text && !copy)) {
+      u->nnames--;   /* the key is taken back */
+      gtext_allocator_free(&s->al, u->names[u->nnames]);
+      return GTEXT_CSS_E_OOM;
+    }
+    if (copy) {
+      memcpy(copy, under->text, under->length);
+      copy[under->length] = '\0';
+      texts[u->nnames - 1] = copy;
+      lens[u->nnames - 1] = under->length;
+    }
+  }
+  return GTEXT_CSS_OK;
 }
 
 static GTEXT_CSS_Status untimed_add(sampler * s, css_anim_untimed * u, const key * k) {
@@ -1873,7 +1930,19 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     val under, cur;
     bool present = false;
     st = val_of_style(&s, s.base_style, ky, &under, &present);
+    if (st == GTEXT_CSS_OK && an && an->size >= offsetof(GTEXT_CSS_Style_Animation, underlying) + sizeof an->underlying && an->underlying) {
+      /* the caller's underlying value, for a style that stands for another moment's base (the before-change style of a style change event) */
+      const char * ut = NULL;
+      size_t ul = 0;
+      st = an->underlying(an->user, element, options->pseudo, ky->id, ky->id ? NULL : ky->name, ky->id ? 0 : ky->name_length, &ut, &ul);
+      if (st == GTEXT_CSS_OK && ut) {
+        val_free(&s.al, &under);
+        st = val_of_text(&s, ky, ut, ul, &under);
+        present = st == GTEXT_CSS_OK && (val_root(&under) || !ky->id);
+      }
+    }
     if (st != GTEXT_CSS_OK) {
+      val_free(&s.al, &under);
       break;
     }
     if (!present && ky->id) {
@@ -1927,7 +1996,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
         }
       }
       if (st == GTEXT_CSS_OK && applied_out) {
-        st = untimed_add(&s, applied_out, ky);
+        st = applied_add(&s, applied_out, ky, &under);
       }
       napplied++;
     }

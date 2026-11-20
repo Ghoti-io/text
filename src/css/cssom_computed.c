@@ -670,6 +670,21 @@ static GTEXT_CSS_Status script_effects(void * user, GTEXT_CSS_Element_Handle ele
   return core->script.effects(core->script.user, element, key, kl, effects, count);
 }
 
+/// The underlying value of the property a before-change style is made for (css_core::before_change), for the sampler of that style (css_style.h).
+static GTEXT_CSS_Status before_change_underlying(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, GTEXT_CSS_Property_Id property, const char * name,
+    size_t name_length, const char ** text, size_t * length) {
+  const css_core * core = user;
+  const struct css_before_change_request * r = core->before_change;
+  *text = NULL;
+  *length = 0;
+  if (r && r->element == element && r->pseudo == (pseudo != NULL) && r->id == property &&
+      (property || (r->name_length == name_length && memcmp(r->name, name, name_length) == 0))) {
+    *text = r->text;
+    *length = r->length;
+  }
+  return GTEXT_CSS_OK;
+}
+
 static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTEXT_CSS_Rule_Index * index, const void * element, const GTEXT_CSS_Computed_Style * parent,
     const GTEXT_CSS_Selector_List * pseudo, bool highlight, const GTEXT_CSS_Computed_Style * highlight_parent, GTEXT_CSS_Computed_Style ** out) {
   GTEXT_CSS_Style_Options so = gtext_css_style_options_default();
@@ -698,6 +713,7 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
     anim.current_time = animation_time;
     anim.script_effects = core->script.effects ? script_effects : NULL;
     anim.probe = core->kf_probe;
+    anim.underlying = core->before_change && core->before_change->element == element && core->before_change->pseudo == (pseudo != NULL) ? before_change_underlying : NULL;
     so.animation = &anim;
   }
   /* the running transitions of the element the caller's layout keeps, at its time (the after-change styles are made without them) */
@@ -1830,6 +1846,28 @@ static GTEXT_CSS_Status tracker_unrender(GTEXT_CSSOM_Transition_Tracker * t, con
 }
 
 /// One style change event of one element or pseudo-element: update its set against the style of the previous event, and keep this one.
+/// The element (or pseudo-element) a style change event is for, for the before-change style of a property whose transition script replaced the effect of.
+typedef struct {
+  GTEXT_CSSOM_Transition_Tracker * t;
+  const void * element;
+  const char * pseudo;   ///< "" for the element.
+  size_t pseudo_length;
+} tracker_bc;
+
+/// The before-change style of the event for one property (css_before_change_fn): the style of the element as it is shown at the time of the event (its animations, the effects script gave its
+/// transitions, the running transitions) with `underlying` as the property's value under its animations, which is the previous event's.
+static GTEXT_CSS_Status tracker_before_change(void * user, GTEXT_CSS_Property_Id id, const char * name, size_t name_length, const char * underlying, size_t underlying_length,
+    GTEXT_CSS_Computed_Style ** out) {
+  const tracker_bc * bc = user;
+  css_core * core = css_document_core(bc->t->document);
+  const struct css_before_change_request r = {bc->element, bc->pseudo_length != 0, id, name, name_length, underlying, underlying_length};
+  const struct css_before_change_request * was = core->before_change;
+  core->before_change = &r;
+  const GTEXT_CSS_Status st = css_document_effect_style(bc->t->document, bc->element, bc->pseudo_length ? bc->pseudo : NULL, bc->pseudo_length, out);
+  core->before_change = was;
+  return st;
+}
+
 static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const void * element, const char * key, size_t key_length, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style * after) {
   tracker_entry * e = NULL;
@@ -1859,7 +1897,8 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
       return st;
     }
   }
-  st = gtext_css_transitions_update(after->cc, e->set, before, after, t->time_ms, NULL);
+  tracker_bc bc = {t, element, pseudo, pseudo_length};
+  st = css_transitions_update_with(after->cc, e->set, before, after, t->time_ms, tracker_before_change, &bc, NULL);
   gtext_css_computed_free(starting);
   if (st != GTEXT_CSS_OK) {
     return st;
