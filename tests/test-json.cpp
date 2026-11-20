@@ -8913,7 +8913,7 @@ TEST(BoundsChecking, ArrayAccessOutOfBounds) {
     EXPECT_EQ(value->type, GTEXT_JSON_ARRAY);
 
     size_t count = gtext_json_array_size(value);
-    EXPECT_EQ(count, 3);
+    EXPECT_EQ(count, 3U);
 
     // Access valid indices (first, middle, last)
     const GTEXT_JSON_Value * elem0 = gtext_json_array_get(value, 0);
@@ -8945,7 +8945,7 @@ TEST(BoundsChecking, ObjectAccessOutOfBounds) {
     EXPECT_EQ(value->type, GTEXT_JSON_OBJECT);
 
     size_t count = gtext_json_object_size(value);
-    EXPECT_EQ(count, 2);
+    EXPECT_EQ(count, 2U);
 
     // Access valid key
     const GTEXT_JSON_Value * val1 = gtext_json_object_get(value, "key1", 4);
@@ -9002,7 +9002,7 @@ TEST(BoundsChecking, ArrayIterationBounds) {
     ASSERT_NE(value, nullptr);
 
     size_t count = gtext_json_array_size(value);
-    EXPECT_EQ(count, 5);
+    EXPECT_EQ(count, 5U);
 
     // Iterate through valid indices and verify access works
     for (size_t i = 0; i < count; ++i) {
