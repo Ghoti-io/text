@@ -223,6 +223,15 @@ TEST(CssShorthandExpand, OneBoxSetsTheOriginAndTheClip) {
   EXPECT_NE(m.find("mask-clip=no-clip"), std::string::npos) << m;
 }
 
+TEST(CssShorthandExpand, ViewTimelineSetsItsInsetToo) {
+  // Scroll-driven Animations 1: "This property is a shorthand for setting view-timeline-name, view-timeline-axis, and view-timeline-inset in a single declaration" (the pinned data lists two longhands:
+  // tools/css/consolidate.tsv adds the third); css/scroll-animations/view-timeline-shorthand.html
+  EXPECT_EQ(items_of(Block(R(), "view-timeline: --abc y")), "view-timeline-name=--abc; view-timeline-axis=y; view-timeline-inset=auto");
+  EXPECT_EQ(items_of(Block(R(), "view-timeline: --abc 1px 2px")), "view-timeline-name=--abc; view-timeline-axis=block; view-timeline-inset=1px 2px");
+  EXPECT_EQ(items_of(Block(R(), "view-timeline: --abc 1px inline")), "view-timeline-name=--abc; view-timeline-axis=inline; view-timeline-inset=1px");
+  EXPECT_EQ(items_of(Block(R(), "view-timeline: --abc y, --def")), "view-timeline-name=--abc, --def; view-timeline-axis=y, block; view-timeline-inset=auto, auto");
+}
+
 TEST(CssShorthandExpand, ALayerListReadsTheCommasOfALonghandThatIsAListItself) {
   // `animation-range` is `[ <'animation-range-start'> <'animation-range-end'>? ]#` and its start is a list: the commas still separate layers
   EXPECT_EQ(items_of(Block(R(), "animation-range: entry, exit")), "animation-range-start=entry, exit; animation-range-end=entry, exit");
@@ -566,6 +575,13 @@ TEST(CssShorthandBlock, ALayerListWritesEachLayerAndKeepsTheColorForTheLast) {
   EXPECT_EQ(through("animation: anim paused both reverse, 4 1s -3s cubic-bezier(0, -2, 1, 3)"),
       "animation: reverse both paused anim, 1s cubic-bezier(0, -2, 1, 3) -3s 4;")
       << "the name last, and the timeline (one value for all the layers) not written";
+  // the name of a timeline is not optional: `none` is written when the axis or the inset follows (`inline` alone is no name)
+  EXPECT_EQ(through("scroll-timeline: none inline"), "scroll-timeline: none inline;");
+  EXPECT_EQ(through("scroll-timeline: none block"), "scroll-timeline: none;");
+  EXPECT_EQ(through("view-timeline: none inline"), "view-timeline: none inline;");
+  EXPECT_EQ(through("view-timeline: --abcd block 1px 1px"), "view-timeline: --abcd 1px;");
+  EXPECT_EQ(through("view-timeline: --abcd 1px 2px inline"), "view-timeline: --abcd inline 1px 2px;");
+  EXPECT_EQ(through("view-timeline: --abcd auto auto block"), "view-timeline: --abcd;");
   EXPECT_EQ(through("animation-delay: 20s, 10s"), "animation-delay: 20s, 10s;");
   EXPECT_EQ(through("animation-range: entry 0% entry 100%"), "animation-range: entry;");
   EXPECT_EQ(through("animation-range: entry 0% exit 0%"), "animation-range: entry exit 0%;");

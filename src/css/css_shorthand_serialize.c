@@ -1237,6 +1237,9 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
   /* a position is its two offsets: the horizontal alone would mean the vertical is `center` */
   const bool pair_layers = nm(c, sh, "background-position") && nh == 2;
   const bool range_layers = nm(c, sh, "animation-range") && nh == 2;
+  /* Scroll-driven Animations 1: `[ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#` and `[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#`: the name
+   * is not optional, so a layer whose name is `none` writes it when the axis or the inset follows (`none inline`: `inline` alone is no name) */
+  const bool name_first = nm(c, sh, "scroll-timeline") || nm(c, sh, "view-timeline");
   for (size_t li = 0; ok && li < layers; li++) {
     tbuf lb;
     tb_init(&lb, &c->alloc);
@@ -1387,7 +1390,7 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
           tb_free(&tmp);
         }
       }
-      if (is_init && !(follows && need_s1)) {
+      if (is_init && !(follows && need_s1) && !(name_first && h == 0)) {
         continue;
       }
       if (any) {

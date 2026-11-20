@@ -705,6 +705,81 @@ static bool rule_pair(cb * out, const sp * t, size_t n) {
   return false;
 }
 
+/* Scroll-driven Animations 1, `animation-timeline`: `scroll( [ <scroller> || <axis> ]? )` and `view( [ <axis> || <'view-timeline-inset'> ]? )`. The shortest form is the one that is written
+ * (css/scroll-animations animation-timeline-parsing.html, both engines): the default `nearest` and `block` are left out, the scroller comes before the axis, and the insets of `view()` are one
+ * length when the two are equal, nothing when both are `auto`. A text that is not one of the two functions is left alone. */
+static bool rule_timeline_fn(cb * out, const sp * t, size_t n) {
+  if (n != 1 || t[0].n < 7 || t[0].p[t[0].n - 1] != ')') {
+    return false;
+  }
+  const bool is_scroll = t[0].n >= 8 && memcmp(t[0].p, "scroll(", 7) == 0;
+  const bool is_view = memcmp(t[0].p, "view(", 5) == 0;
+  if (!is_scroll && !is_view) {
+    return false;
+  }
+  const size_t open = is_scroll ? 7 : 5;
+  spv args = {out->a, NULL, 0, 0, false, &out->fail};
+  top_split(&args, t[0].p + open, t[0].n - open - 1, ' ');
+  bool done = false;
+  if (!args.fail) {
+    sp scroller = {NULL, 0}, axis = {NULL, 0}, ins[2] = {{NULL, 0}, {NULL, 0}};
+    size_t n_ins = 0;
+    bool ok = true;
+    for (size_t i = 0; i < args.n && ok; i++) {
+      const sp a = args.v[i];
+      if (eq(a, "block") || eq(a, "inline") || eq(a, "x") || eq(a, "y")) {
+        ok = !axis.p;
+        axis = a;
+      }
+      else if (is_scroll && (eq(a, "root") || eq(a, "nearest") || eq(a, "self"))) {
+        ok = !scroller.p;
+        scroller = a;
+      }
+      else if (is_view && n_ins < 2) {
+        ins[n_ins++] = a;
+      }
+      else {
+        ok = false;
+      }
+    }
+    if (ok) {
+      cb_puts(out, is_scroll ? "scroll(" : "view(");
+      bool first = true;
+      if (scroller.p && !eq(scroller, "nearest")) {
+        put_sp(out, scroller);
+        first = false;
+      }
+      if (axis.p && !eq(axis, "block")) {
+        if (!first) {
+          cb_putc(out, ' ');
+        }
+        put_sp(out, axis);
+        first = false;
+      }
+      if (n_ins) {
+        const sp s = ins[0], e = n_ins == 2 ? ins[1] : ins[0];
+        if (!(sp_eq(s, e) && eq(s, "auto"))) {
+          if (!first) {
+            cb_putc(out, ' ');
+          }
+          put_sp(out, s);
+          if (!sp_eq(s, e)) {
+            cb_putc(out, ' ');
+            put_sp(out, e);
+          }
+        }
+      }
+      cb_putc(out, ')');
+      done = true;
+    }
+  }
+  if (args.fail) {
+    out->fail = true;
+  }
+  gtext_allocator_free(out->a, args.v);
+  return done;
+}
+
 /* The radius of one corner: `<length-percentage [0,∞]>{1,2}` is the horizontal and the vertical radius ("border-top-left-radius: <border-radius>" with "<slash-separated-border-radius-syntax>
  * = <length-percentage [0,∞]> [ / <length-percentage [0,∞]> ]?"), so the slash form of one corner is the same two lengths with no slash, and two equal lengths are one:
  * css/css-borders/corner-shape/corner-top-left-valid.html asks `10px / 5px` of corner-top-left to be written `10px 5px` and `10px / 10px` `10px`. */
@@ -3147,6 +3222,7 @@ static const canon_row kRows[] = {
   R("color-interpolation-filters", NULL, 0),
   T("clip", rule_clip_rect_commas),
   T("font-palette", rule_palette_mix),
+  R("animation-timeline", rule_timeline_fn, MODE_ITEMS),
   R("clip-path", rule_shape_default_box, MODE_WHOLE),
   R("color-scheme", rule_color_scheme, MODE_WHOLE),
   R("content", rule_content, MODE_WHOLE),
@@ -3210,6 +3286,7 @@ static const canon_row kRows[] = {
   R("line-fit-edge", rule_text_edge, MODE_WHOLE),
   R("text-justify", rule_text_justify, MODE_WHOLE),
   R("transform", rule_transform, MODE_WHOLE),
+  R("view-timeline-inset", rule_pair, MODE_ITEMS),   /* `[ [ auto | <length-percentage> ]{1,2} ]#`: the second value of a pair is the first when it is left out, so an equal pair is one value */
   R("transform-origin", rule_transform_origin, MODE_WHOLE),
   R("transition-timing-function", rule_steps, MODE_ITEMS),
   R("translate", rule_translate, MODE_WHOLE),
