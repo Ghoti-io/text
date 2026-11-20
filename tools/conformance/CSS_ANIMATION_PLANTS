@@ -186,7 +186,7 @@ release-drops-an-animation-that-runs	script.c	  if (s.play_state != GTEXT_ANIM_P
 release-keeps-an-animation-that-was-replaced	script.c	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE || s.replace_state == GTEXT_ANIM_REPLACE_REMOVED) {	  if (s.play_state == GTEXT_ANIM_PLAY_IDLE) {	animeffect
 release-drops-an-animation-that-owes-notes	script.c	  if (gtext_anim_animation_note_count(a) || gtext_anim_animation_event_count(a)) {\n    return false;\n  }	  if (0) {\n    return false;\n  }	animeffect
 release-effect-of-a-held-animation-dropped	effect.c	  if (!effect->animation) {\n    effect_discard(w, effect);   /* nothing holds it: it is dropped now */\n  }	  effect_discard(w, effect);	animeffect
-world-control-has-no-effect-to-replace	world.c	  (void)gtext_anim_world_effect_of(world, a, &view);	  (void)view;	animeffect
+world-control-has-no-effect-to-replace	world.c	  st = gtext_anim_world_effect_of(world, a, &view);\n  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  *out = a;	  (void)view;\n  *out = a;	animeffect
 replaced-transition-effect-in-the-after-change-style	script.c	  if (c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION && anim_world_core(w)->no_transitions) {	  if (0 && anim_world_core(w)->no_transitions) {	animeffect
 transform-2d-recomposition-rotates-before-the-matrix	css_anim_transform.c	  const double c0x = cs * d->m[0] + sn * d->m[2], c0y = cs * d->m[1] + sn * d->m[3];	  const double c0x = cs * d->m[0] - sn * d->m[2], c0y = sn * d->m[0] + cs * d->m[2];	interp
 transform-quaternion-w-negative	css_anim_transform.c	  if (qa[3] < 0.0) {	  if (0 && qa[3] < 0.0) {	interp
@@ -203,3 +203,5 @@ sample-callers-underlying-ignored	css_anim_sample.c	      if (st == GTEXT_CSS_OK
 before-change-style-without-the-callers-underlying	cssom_computed.c	    anim.underlying = core->before_change && core->before_change->element == element	    anim.underlying = 0 && core->before_change && core->before_change->element == element	animeffect
 before-change-style-of-the-after-change-moment	cssom_computed.c	  const GTEXT_CSS_Status st = css_document_effect_style(bc->t->document, bc->element,	  const GTEXT_CSS_Status st = gtext_cssom_document_after_change_style(bc->t->document, bc->element,	animeffect
 before-change-underlying-of-a-custom-property-not-recorded	css_anim_sample.c	      texts[u->nnames - 1] = copy;	      gtext_allocator_free(&s->al, copy);	animeffect
+world-control-ignores-a-failed-effect	world.c	  st = gtext_anim_world_effect_of(world, a, &view);\n  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  *out = a;	  (void)gtext_anim_world_effect_of(world, a, &view);\n  *out = a;	animeffect
+world-control-found-without-its-effect	world.c	      if (kind != GTEXT_ANIM_KIND_SCRIPT && !gtext_anim_animation_effect(a)) {	      if (0) {	animeffect

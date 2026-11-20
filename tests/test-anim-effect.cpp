@@ -1894,3 +1894,49 @@ TEST(AnimEffectReplaced, TheBeforeChangeStyleOfAReplacedTransitionIsMadeOverTheV
   before_change_without_animations("left");
   before_change_without_animations("--x");
 }
+
+/* gtext_anim_world_control() made with the world's allocator failing at each allocation in turn: a call that fails says so and gives out nothing, and the next call gives the Animation with the effect of the
+   style, which `animation.effect = null` must find (an Animation given out without it would make that assignment a no-op). */
+TEST(AnimEffectOom, TheAnimationOfACssAnimationOrTransitionIsGivenOutWithItsEffect) {
+  const std::string page = "<style>@keyframes k { from { left: 0px } to { left: 100px } } #a { position: relative; animation: k 100s linear }"
+                           " #t { left: 0px; position: relative; transition: left 100s linear } #t.go { left: 100px }</style><div id=a></div><div id=t></div>";
+  size_t failures = 0;
+  for (const char * selector : {"#a", "#t"}) {
+    for (size_t n = 1; n < 200; n++) {
+      FaultAllocator fa;
+      Ew w(page, &fa.alloc);
+      w.at(0);
+      w.flush("#a");
+      w.flush("#t");
+      ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+      w.flush("#t");
+      GTEXT_Anim_List * l = nullptr;
+      ASSERT_EQ(gtext_anim_world_get_animations(w.world, w.h(selector), nullptr, 0, false, &l), GTEXT_ANIM_OK);
+      GTEXT_Anim_Info info{};
+      ASSERT_TRUE(gtext_anim_list_at(l, 0, &info));
+      gtext_anim_list_free(l);
+      fa.arm(n);
+      GTEXT_Anim_Animation * an = nullptr;
+      const GTEXT_Anim_Status st = gtext_anim_world_control(w.world, info.kind, info.id, &an);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (st == GTEXT_ANIM_OK) {
+        EXPECT_NE(gtext_anim_animation_effect(an), nullptr) << selector << " " << n << ": given out without its effect";
+      }
+      else {
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << selector << " " << n;
+        EXPECT_EQ(an, nullptr);
+        GTEXT_Anim_Animation * again = nullptr;
+        ASSERT_EQ(gtext_anim_world_control(w.world, info.kind, info.id, &again), GTEXT_ANIM_OK) << selector << " " << n;
+        EXPECT_NE(gtext_anim_animation_effect(again), nullptr) << selector << " " << n << ": the next call makes the effect";
+        ASSERT_EQ(gtext_anim_animation_set_effect_object(again, nullptr, {true, 0}), GTEXT_ANIM_OK);
+        EXPECT_EQ(gtext_anim_animation_effect(again), nullptr);
+        failures++;
+      }
+      if (!failed) {
+        break;
+      }
+    }
+  }
+  EXPECT_GT(failures, 4u);
+}

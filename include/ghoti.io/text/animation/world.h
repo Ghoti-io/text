@@ -144,7 +144,8 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_world_update(GTEXT_Anim_World * world, GT
  * pointer is returned for the same kind and id, even after the animation was cancelled or the transition completed.
  *
  * Every call that changes it takes the tracker's time: pass gtext_anim_world_time() as `now`, and call gtext_anim_world_touch() after it, so that a style computed before is not served after.
- * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (no such animation: a transition is held while it is running, and an id of a transition that left the set is not found); GTEXT_ANIM_OOM.
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (no such animation: a transition is held while it is running, and an id of a transition that left the set is not found); GTEXT_ANIM_OOM (`*out` is NULL; the
+ *   Animation may have been made and bound to the animation, without its effect: the next call makes the effect and returns the same Animation).
  */
 GTEXT_API GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_Kind kind, uint64_t id, GTEXT_Anim_Animation ** out);
 

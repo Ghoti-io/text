@@ -616,7 +616,16 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   }
   for (size_t i = 0; i < world->ncontrols; i++) {
     if (world->controls[i].id == id && world->controls[i].kind == kind) {
-      *out = world->controls[i].animation;
+      GTEXT_Anim_Animation * a = world->controls[i].animation;
+      if (kind != GTEXT_ANIM_KIND_SCRIPT && !gtext_anim_animation_effect(a)) {
+        /* a call that made the control and not its effect (out of memory) is finished by this one: an Animation the binding is given has the effect of the style (or none, once script set it so) */
+        GTEXT_Anim_Effect * view = NULL;
+        const GTEXT_Anim_Status st = gtext_anim_world_effect_of(world, a, &view);
+        if (st != GTEXT_ANIM_OK) {
+          return st;
+        }
+      }
+      *out = a;
       world->controls[i].released = false;   /* the binding holds the Animation again (a new wrapper): it is not released any more */
       return GTEXT_ANIM_OK;
     }
@@ -671,9 +680,14 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   c->element = element;
   c->pseudo = copy;
   c->pseudo_length = plen;
-  /* the effect of the style is made now, so that an Animation script holds has an effect to replace: `animation.effect = null` on a CSS animation that nothing has read the effect of must find one */
+  /* the effect of the style is made now, so that an Animation script holds has an effect to replace: `animation.effect = null` on a CSS animation that nothing has read the effect of must find one.
+     The record of the tracker holds the Animation from the bind on and cannot be told to let go of it, so a failure here keeps the control: the call fails, and the next call for the animation makes the
+     effect (the loop above) before it gives the Animation out. */
   GTEXT_Anim_Effect * view = NULL;
-  (void)gtext_anim_world_effect_of(world, a, &view);
+  st = gtext_anim_world_effect_of(world, a, &view);
+  if (st != GTEXT_ANIM_OK) {
+    return st;
+  }
   *out = a;
   return GTEXT_ANIM_OK;
 }
