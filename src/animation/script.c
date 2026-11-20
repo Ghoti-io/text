@@ -363,6 +363,29 @@ GTEXT_Anim_Status gtext_anim_world_animation_new(GTEXT_Anim_World * w, GTEXT_Ani
   return GTEXT_ANIM_OK;
 }
 
+GTEXT_Anim_Status gtext_anim_world_attach_timeline(GTEXT_Anim_World * w, GTEXT_Anim_Animation * a, const GTEXT_Anim_Timeline * timeline, const GTEXT_Anim_Range_Offset * start,
+    const GTEXT_Anim_Range_Offset * end) {
+  if (!w || !a) {
+    return GTEXT_ANIM_INVALID;
+  }
+  const GTEXT_Anim_Status st = gtext_anim_animation_attach_timeline(a, timeline, start, end, anim_world_now(w));
+  if (st == GTEXT_ANIM_OK) {
+    anim_world_touch(w);
+  }
+  return st;
+}
+
+GTEXT_Anim_Status gtext_anim_world_detach_timeline(GTEXT_Anim_World * w, GTEXT_Anim_Animation * a, GTEXT_Anim_Timeline_Kind kind) {
+  if (!w || !a) {
+    return GTEXT_ANIM_INVALID;
+  }
+  const GTEXT_Anim_Status st = gtext_anim_animation_detach_timeline(a, kind, anim_world_now(w));
+  if (st == GTEXT_ANIM_OK) {
+    anim_world_touch(w);
+  }
+  return st;
+}
+
 GTEXT_Anim_Status gtext_anim_world_animate(GTEXT_Anim_World * w, const void * target, const GTEXT_Anim_Keyframes_Argument * keyframes, const GTEXT_Anim_Effect_Options * options,
     GTEXT_Anim_Effect ** effect, uint64_t * id, GTEXT_Anim_Animation ** out) {
   if (!w || !out || !id || !target) {
@@ -378,6 +401,10 @@ GTEXT_Anim_Status gtext_anim_world_animate(GTEXT_Anim_World * w, const void * ta
   }
   GTEXT_Anim_Animation * a = NULL;
   st = gtext_anim_world_animation_new(w, e, GTEXT_ANIM_TIMELINE_DOCUMENT, id, &a);
+  if (st == GTEXT_ANIM_OK && options && options->timeline) {
+    /* "the timeline of options": the animation is on a scroll or view timeline, over the range the options give (Web Animations 2, `KeyframeAnimationOptions`) */
+    st = gtext_anim_world_attach_timeline(w, a, options->timeline, options->has_range_start ? &options->range_start : NULL, options->has_range_end ? &options->range_end : NULL);
+  }
   if (st == GTEXT_ANIM_OK) {
     /* "Run the procedure to play an animation for animation with the auto-rewind flag set to true" */
     st = gtext_anim_animation_reserve(a);

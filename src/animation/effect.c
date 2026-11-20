@@ -1256,6 +1256,13 @@ static GTEXT_Anim_Status effect_computed_timing(const GTEXT_Anim_Effect * e, GTE
   }
   GTEXT_Anim_Effect_Timing t;
   (void)gtext_anim_effect_get_timing(e, &t, NULL);
+  if (e->animation) {
+    /* the timing the animation plays with: normalized to the attachment range under a progress-based timeline (Web Animations 2) */
+    GTEXT_Anim_Effect_Timing used;
+    if (gtext_anim_animation_used_timing(e->animation, &used) == GTEXT_ANIM_OK) {
+      t = used;
+    }
+  }
   GTEXT_Anim_Time local = {false, 0.0};
   double rate = 1.0;
   if (e->animation) {

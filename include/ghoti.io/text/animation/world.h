@@ -168,6 +168,18 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_world_animation_new(GTEXT_Anim_World * wo
 GTEXT_API GTEXT_Anim_Status gtext_anim_world_animate(GTEXT_Anim_World * world, const void * target, const GTEXT_Anim_Keyframes_Argument * keyframes, const GTEXT_Anim_Effect_Options * options,
     GTEXT_Anim_Effect ** effect, uint64_t * id, GTEXT_Anim_Animation ** out);
 
+/**
+ * @brief `animation.timeline = timeline` for a scroll or view timeline, and `new Animation(effect, timeline)` followed by it: attach an animation of this world to a progress-based timeline over an attachment
+ * range (gtext_anim_animation_attach_timeline()). The timeline is the host's value; it must outlive the animation or be detached first, and the host updates its geometry before each frame
+ * (gtext_anim_world_update() then aligns the start times and runs the pending tasks). Call it for an animation of gtext_anim_world_animation_new(), gtext_anim_world_animate() or gtext_anim_world_control().
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_world_attach_timeline(GTEXT_Anim_World * world, GTEXT_Anim_Animation * animation, const GTEXT_Anim_Timeline * timeline, const GTEXT_Anim_Range_Offset * start,
+    const GTEXT_Anim_Range_Offset * end);
+
+/** @brief `animation.timeline = document.timeline` (`kind` DOCUMENT) or `null` (NONE) for an animation attached to a progress-based timeline. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_world_detach_timeline(GTEXT_Anim_World * world, GTEXT_Anim_Animation * animation, GTEXT_Anim_Timeline_Kind kind);
+
 /** @brief The inline style declarations `commitStyles()` writes: the longhands an animation's effect targets, with their computed values. Opaque; release with gtext_anim_style_values_free(). */
 typedef struct GTEXT_Anim_Style_Values GTEXT_Anim_Style_Values;
 

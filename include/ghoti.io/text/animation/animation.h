@@ -46,6 +46,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/animation/events.h>
+#include <ghoti.io/text/animation/timeline.h>
 #include <ghoti.io/text/animation/timing.h>
 #include <ghoti.io/text/macros.h>
 #include <stdbool.h>
@@ -172,6 +173,38 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_animation_auto_align(GTEXT_Anim_Animation
 
 /** @brief Set or clear the "auto align start time" flag: for an owner that makes the animation of a CSS animation on a progress-based timeline, which has an auto-aligned start time from the moment it is made. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID. */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_auto_align(GTEXT_Anim_Animation * animation, bool auto_align);
+
+/** @brief The current time of the timeline an animation reads: that of the scroll or view timeline it is attached to, `document_now` for a document timeline, unresolved for none. What every procedure of the animation reads as `now` for a timeline it is attached to. */
+GTEXT_API GTEXT_Anim_Time gtext_anim_animation_clock(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Time document_now);
+
+/**
+ * @brief Attach the animation to a scroll or view timeline (`new Animation(effect, timeline)`, `animation.timeline = timeline`, `animation-timeline`) with an attachment range (`animation-range`), then
+ * "set the timeline of the animation" (gtext_anim_animation_set_timeline_at()).
+ *
+ * The timeline is the host's value: the animation keeps its address (not a copy), reads its current time for every procedure from then on (the `now` its callers pass is ignored) and has the attachment range
+ * of its offsets on it. The same address again changes the range only ("If new timeline is the same object as old timeline, abort"). The host updates the timeline's geometry for each frame and calls
+ * gtext_anim_animation_timeline_updated(). The timeline must outlive the animation or be detached first.
+ * @param start,end The offsets of `rangeStart` and `rangeEnd` (NULL is `normal`). @param document_now The current time of the document timeline, for an animation that leaves it.
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_attach_timeline(GTEXT_Anim_Animation * animation, const GTEXT_Anim_Timeline * timeline, const GTEXT_Anim_Range_Offset * start,
+    const GTEXT_Anim_Range_Offset * end, GTEXT_Anim_Time document_now);
+
+/** @brief Move the animation from its scroll or view timeline to the document timeline or to none (`kind`), keeping its progress. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (`kind` is another); GTEXT_ANIM_OOM. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_detach_timeline(GTEXT_Anim_Animation * animation, GTEXT_Anim_Timeline_Kind kind, GTEXT_Anim_Time document_now);
+
+/**
+ * @brief The host has updated the attached timeline's geometry (a frame's "update their current time and associated ranges"): the attachment range is resolved again from the offsets, the effect end follows it,
+ * the start time is aligned if the animation has an auto-aligned one, and the finished state is updated. A no-op for an animation that is not attached to a progress-based timeline. The pending play and pause
+ * tasks are run by gtext_anim_animation_run_pending() after it, as for any animation.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_timeline_updated(GTEXT_Anim_Animation * animation);
+
+/** @brief `rangeStart` and `rangeEnd` as the offsets they were set to. @return false for an animation that is not attached to a progress-based timeline (`rangeStart` is then `normal`). */
+GTEXT_API bool gtext_anim_animation_range_offsets(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Range_Offset * start, GTEXT_Anim_Range_Offset * end);
+
+/** @brief Set `rangeStart` and/or `rangeEnd` (NULL leaves one as it is) of an animation attached to a progress-based timeline, and resolve the range again. @return GTEXT_ANIM_OK; GTEXT_ANIM_OOM. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_range_offsets(GTEXT_Anim_Animation * animation, const GTEXT_Anim_Range_Offset * start, const GTEXT_Anim_Range_Offset * end);
 
 /** @brief The timing the animation plays its effect with: for a progress-based timeline the normalized timing of gtext_anim_timing_normalize() for the attachment range, else the specified one. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (no effect). */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_used_timing(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Effect_Timing * out);

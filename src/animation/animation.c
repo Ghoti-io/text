@@ -27,6 +27,7 @@
 
 #include "animation_internal.h"
 #include "../css/css_readings.h"
+#include <ghoti.io/text/animation/timeline.h>
 
 #include <float.h>
 #include <stdlib.h>
@@ -45,6 +46,8 @@ struct GTEXT_Anim_Animation {
   GTEXT_Anim_Effect_Timing timing;    ///< The timing as it was specified (`getTiming()`); the effect of a progress-based timeline is a normalized one (used_timing()).
   double effect_end;                  ///< The end time of the timing the animation uses (the normalized one under a progress-based timeline): "associated effect end".
   bool auto_align;                    ///< Web Animations 2, "auto align start time": the start time is the start (or the end) of the attachment range, set when the timeline updates.
+  const GTEXT_Anim_Timeline * progress; ///< The scroll or view timeline the animation is attached to (host-owned, borrowed), or NULL: a progress-based animation with none takes the `now` its caller gives.
+  GTEXT_Anim_Range_Offset range_start_offset, range_end_offset; ///< `rangeStart` and `rangeEnd`: where the attachment range starts and ends (normal by default).
   double range_start, range_end;      ///< The attachment range on a progress-based timeline, in the timeline's percent (0 and 100 unless the animation is attached to a range).
   GTEXT_Anim_Time hold, start, previous_current;
   GTEXT_Anim_Time idle_from;          ///< The current time the animation had when script last made it idle (`cancel()`, or a timeline it lost): the moment CSS Animations 2 and CSS Transitions 2 measure a cancellation at.
@@ -112,6 +115,12 @@ static void refresh_end(GTEXT_Anim_Animation * a) {
   else if (used_timing(a, &t) == GTEXT_ANIM_OK && gtext_anim_computed_timing(&t, UNRESOLVED_TIME, 1.0, false, &c) == GTEXT_ANIM_OK) {
     a->effect_end = c.end_time;
   }
+}
+
+/* The time an animation reads its timeline at: the timeline it is attached to says (its geometry is the host's, updated once for each frame), whatever the caller passed; an animation on another kind of
+ * timeline, or on a progress-based one that has no object, reads the time it was given. */
+static GTEXT_Anim_Time clock_now(const GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
+  return (a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS && a->progress) ? gtext_anim_timeline_time(a->progress) : now;
 }
 
 static double effective_rate(const GTEXT_Anim_Animation * a) {
@@ -558,6 +567,7 @@ static GTEXT_Anim_Status do_update_playback_rate(GTEXT_Anim_Animation * a, doubl
 
 GTEXT_Anim_Status gtext_anim_animation_css_pause(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   return do_pause(a, now);
 }
 
@@ -588,6 +598,8 @@ GTEXT_Anim_Status gtext_anim_animation_new(const GTEXT_Allocator * allocator, GT
   a->rate = 1.0;
   a->range_start = 0.0;
   a->range_end = 100.0;
+  a->range_start_offset.normal = true;
+  a->range_end_offset.normal = true;
   a->hold = UNRESOLVED;
   a->start = UNRESOLVED;
   a->previous_current = UNRESOLVED;
@@ -675,6 +687,7 @@ GTEXT_Anim_Status gtext_anim_animation_set_timeline(GTEXT_Anim_Animation * a, GT
 
 GTEXT_Anim_Status gtext_anim_animation_set_attachment_range(GTEXT_Anim_Animation * a, double start, double end, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (!(start == start) || !(end == end) || start > DBL_MAX || end > DBL_MAX || start < -DBL_MAX || end < -DBL_MAX || end < start) {
     return GTEXT_ANIM_INVALID;
   }
@@ -687,6 +700,7 @@ GTEXT_Anim_Status gtext_anim_animation_set_attachment_range(GTEXT_Anim_Animation
 
 GTEXT_Anim_Status gtext_anim_animation_auto_align(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   /* "Calculating an auto-aligned start time" (Web Animations 2, "Auto-aligning the start time"): every abort is a no-op */
   if (!a->auto_align || !active(a, now)) {
     return GTEXT_ANIM_OK;
@@ -707,6 +721,110 @@ GTEXT_Anim_Status gtext_anim_animation_set_auto_align(GTEXT_Anim_Animation * a, 
     return GTEXT_ANIM_INVALID;
   }
   a->auto_align = auto_align;
+  return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Time gtext_anim_animation_clock(const GTEXT_Anim_Animation * a, GTEXT_Anim_Time document_now) {
+  if (!a || a->timeline == GTEXT_ANIM_TIMELINE_NONE) {
+    return UNRESOLVED;
+  }
+  if (a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS) {
+    return a->progress ? gtext_anim_timeline_time(a->progress) : UNRESOLVED;
+  }
+  return document_now;
+}
+
+/* The attachment range an animation's offsets give on its timeline, in the timeline's percent; the whole timeline for a timeline that is inactive (the range is read again when it is not). */
+static void range_from_offsets(GTEXT_Anim_Animation * a) {
+  double s, e;
+  if (a->progress && gtext_anim_timeline_attachment_range(a->progress, &a->range_start_offset, &a->range_end_offset, &s, &e)) {
+    a->range_start = s;
+    a->range_end = e;
+  }
+}
+
+GTEXT_Anim_Status gtext_anim_animation_attach_timeline(GTEXT_Anim_Animation * a, const GTEXT_Anim_Timeline * timeline, const GTEXT_Anim_Range_Offset * start, const GTEXT_Anim_Range_Offset * end,
+    GTEXT_Anim_Time document_now) {
+  ENTER(a);
+  if (!timeline || (timeline->kind != GTEXT_ANIM_TIMELINE_SCROLL && timeline->kind != GTEXT_ANIM_TIMELINE_VIEW)) {
+    return GTEXT_ANIM_INVALID;
+  }
+  const GTEXT_Anim_Time old_now = gtext_anim_animation_clock(a, document_now);
+  const bool same = a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS && a->progress == timeline;
+  const GTEXT_Anim_Range_Offset normal = {true, GTEXT_ANIM_RANGE_ENTIRE, 0.0, 0.0};
+  a->range_start_offset = start ? *start : normal;
+  a->range_end_offset = end ? *end : normal;
+  a->progress = timeline;
+  range_from_offsets(a);
+  if (same) {
+    refresh_end(a);
+    update_finished(a, gtext_anim_timeline_time(timeline), false, false);
+    return GTEXT_ANIM_OK;
+  }
+  return gtext_anim_animation_set_timeline_at(a, GTEXT_ANIM_TIMELINE_PROGRESS, false, old_now, gtext_anim_timeline_time(timeline));
+}
+
+GTEXT_Anim_Status gtext_anim_animation_detach_timeline(GTEXT_Anim_Animation * a, GTEXT_Anim_Timeline_Kind kind, GTEXT_Anim_Time document_now) {
+  ENTER(a);
+  if (kind != GTEXT_ANIM_TIMELINE_NONE && kind != GTEXT_ANIM_TIMELINE_DOCUMENT) {
+    return GTEXT_ANIM_INVALID;
+  }
+  const GTEXT_Anim_Time old_now = gtext_anim_animation_clock(a, document_now);
+  const bool was = a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS;
+  GTEXT_Anim_Status st = gtext_anim_animation_set_timeline_at(a, kind, false, old_now, kind == GTEXT_ANIM_TIMELINE_DOCUMENT ? document_now : UNRESOLVED);
+  if (st == GTEXT_ANIM_OK && was) {
+    a->progress = NULL;
+    a->range_start = 0.0;
+    a->range_end = 100.0;
+  }
+  return st;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_timeline_updated(GTEXT_Anim_Animation * a) {
+  ENTER(a);
+  if (a->timeline != GTEXT_ANIM_TIMELINE_PROGRESS || !a->progress) {
+    return GTEXT_ANIM_OK;
+  }
+  const GTEXT_Anim_Time now = gtext_anim_timeline_time(a->progress);
+  range_from_offsets(a);
+  refresh_end(a);
+  /* the order of "Frame Calculation Details": the timelines update, then the start time of each attached animation is aligned */
+  if (a->auto_align && now.resolved) {
+    const GTEXT_Anim_Play_State state = play_state(a, now);
+    if (state != GTEXT_ANIM_PLAY_IDLE && !(state == GTEXT_ANIM_PLAY_PAUSED && a->hold.resolved)) {
+      a->start = at(effective_rate(a) >= 0 ? a->range_start : a->range_end);
+      apply_pending_rate(a);
+      a->hold = UNRESOLVED;
+    }
+  }
+  update_finished(a, now, false, false);
+  return GTEXT_ANIM_OK;
+}
+
+bool gtext_anim_animation_range_offsets(const GTEXT_Anim_Animation * a, GTEXT_Anim_Range_Offset * start, GTEXT_Anim_Range_Offset * end) {
+  if (!a || a->timeline != GTEXT_ANIM_TIMELINE_PROGRESS || !a->progress) {
+    return false;
+  }
+  if (start) {
+    *start = a->range_start_offset;
+  }
+  if (end) {
+    *end = a->range_end_offset;
+  }
+  return true;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_set_range_offsets(GTEXT_Anim_Animation * a, const GTEXT_Anim_Range_Offset * start, const GTEXT_Anim_Range_Offset * end) {
+  ENTER(a);
+  if (start) {
+    a->range_start_offset = *start;
+  }
+  if (end) {
+    a->range_end_offset = *end;
+  }
+  if (a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS && a->progress) {
+    return gtext_anim_animation_timeline_updated(a);
+  }
   return GTEXT_ANIM_OK;
 }
 
@@ -735,6 +853,7 @@ bool gtext_anim_animation_idle_from(const GTEXT_Anim_Animation * a, GTEXT_Anim_T
 
 GTEXT_Anim_Status gtext_anim_animation_set_effect(GTEXT_Anim_Animation * a, const GTEXT_Anim_Effect_Timing * timing, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (timing) {
     GTEXT_Anim_Status st = gtext_anim_timing_validate(timing);
     if (st != GTEXT_ANIM_OK) {
@@ -774,6 +893,7 @@ void anim_effect_put(GTEXT_Anim_Animation * a, GTEXT_Anim_Effect * effect) {
 
 GTEXT_Anim_Status gtext_anim_animation_update_effect_timing(GTEXT_Anim_Animation * a, const GTEXT_Anim_Optional_Timing * input, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (!input || !a->has_effect) {
     return GTEXT_ANIM_INVALID;
   }
@@ -798,6 +918,7 @@ GTEXT_Anim_Status gtext_anim_animation_state(const GTEXT_Anim_Animation * a, GTE
     return GTEXT_ANIM_INVALID;
   }
   memset(out, 0, sizeof *out);
+  now = clock_now(a, now);
   out->current_time = current_time(a, now, true);
   out->start_time = a->start;
   out->hold_time = a->hold;
@@ -839,11 +960,13 @@ GTEXT_Anim_Status gtext_anim_animation_state(const GTEXT_Anim_Animation * a, GTE
 
 GTEXT_Anim_Status gtext_anim_animation_set_current_time(GTEXT_Anim_Animation * a, GTEXT_Anim_Time seek, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   return do_set_current_time(a, seek, now);
 }
 
 GTEXT_Anim_Status gtext_anim_animation_set_start_time(GTEXT_Anim_Animation * a, GTEXT_Anim_Time start, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   const bool was_paused = play_state(a, now) == GTEXT_ANIM_PLAY_PAUSED;
   /* "Set the start time" */
   if (!active(a, now) && start.resolved) {
@@ -874,6 +997,7 @@ GTEXT_Anim_Status gtext_anim_animation_set_start_time(GTEXT_Anim_Animation * a, 
 
 GTEXT_Anim_Status gtext_anim_animation_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   const GTEXT_Anim_Status st = do_play(a, now, true);
   a->play_state_override = a->play_state_override || st == GTEXT_ANIM_OK;
   return st;
@@ -881,11 +1005,13 @@ GTEXT_Anim_Status gtext_anim_animation_play(GTEXT_Anim_Animation * a, GTEXT_Anim
 
 GTEXT_Anim_Status gtext_anim_animation_play_from(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   return do_play(a, now, false);
 }
 
 GTEXT_Anim_Status gtext_anim_animation_restore(GTEXT_Anim_Animation * a, const GTEXT_Anim_Restore * state, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (!state || (state->pending_play && state->pending_pause)) {
     return GTEXT_ANIM_INVALID;
   }
@@ -903,6 +1029,7 @@ GTEXT_Anim_Status gtext_anim_animation_restore(GTEXT_Anim_Animation * a, const G
 
 GTEXT_Anim_Status gtext_anim_animation_pause(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   const GTEXT_Anim_Status st = do_pause(a, now);
   a->play_state_override = a->play_state_override || st == GTEXT_ANIM_OK;
   return st;
@@ -910,17 +1037,20 @@ GTEXT_Anim_Status gtext_anim_animation_pause(GTEXT_Anim_Animation * a, GTEXT_Ani
 
 GTEXT_Anim_Status gtext_anim_animation_finish(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   return do_finish(a, now);
 }
 
 GTEXT_Anim_Status gtext_anim_animation_cancel(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   do_cancel(a, now);
   return GTEXT_ANIM_OK;
 }
 
 GTEXT_Anim_Status gtext_anim_animation_reverse(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   /* "Reverse an animation" */
   if (!active(a, now)) {
     return GTEXT_ANIM_INVALID_STATE;
@@ -944,6 +1074,7 @@ GTEXT_Anim_Status gtext_anim_animation_reverse(GTEXT_Anim_Animation * a, GTEXT_A
 
 GTEXT_Anim_Status gtext_anim_animation_set_playback_rate(GTEXT_Anim_Animation * a, double rate, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (!(rate == rate) || rate > DBL_MAX || rate < -DBL_MAX) {
     return GTEXT_ANIM_TYPE_ERROR;
   }
@@ -953,6 +1084,7 @@ GTEXT_Anim_Status gtext_anim_animation_set_playback_rate(GTEXT_Anim_Animation * 
 
 GTEXT_Anim_Status gtext_anim_animation_update_playback_rate(GTEXT_Anim_Animation * a, double rate, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (!(rate == rate) || rate > DBL_MAX || rate < -DBL_MAX) {
     return GTEXT_ANIM_TYPE_ERROR;
   }
@@ -969,6 +1101,7 @@ GTEXT_Anim_Status gtext_anim_animation_persist(GTEXT_Anim_Animation * a) {
 
 GTEXT_Anim_Status gtext_anim_animation_remove_replaced(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, bool * removed) {
   ENTER(a);
+  now = clock_now(a, now);
   if (removed) {
     *removed = false;
   }
@@ -996,6 +1129,7 @@ GTEXT_Anim_Status gtext_anim_animation_remove_replaced(GTEXT_Anim_Animation * a,
 
 GTEXT_Anim_Status gtext_anim_animation_run_pending(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if ((!a->pending_play && !a->pending_pause) || !active(a, now)) {
     return GTEXT_ANIM_OK;
   }
@@ -1040,6 +1174,7 @@ GTEXT_Anim_Status gtext_anim_animation_run_pending(GTEXT_Anim_Animation * a, GTE
 
 GTEXT_Anim_Status gtext_anim_animation_checkpoint(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   if (a->finish_microtask) {
     a->finish_microtask = false;
     finish_notification_steps(a, now);
@@ -1049,6 +1184,7 @@ GTEXT_Anim_Status gtext_anim_animation_checkpoint(GTEXT_Anim_Animation * a, GTEX
 
 GTEXT_Anim_Status gtext_anim_animation_update_finished(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
+  now = clock_now(a, now);
   update_finished(a, now, false, false);
   return GTEXT_ANIM_OK;
 }

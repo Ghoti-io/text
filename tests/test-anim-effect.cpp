@@ -2284,3 +2284,118 @@ TEST(AnimEffectReplaced, APseudoElementWithArgumentsIsItsOwnTarget) {
   EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(down)").d, "top"), "7px");
   EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(up)").d, "top"), "auto");
 }
+
+/* ---- script animations on scroll and view timelines (Web Animations 2, `timeline` of KeyframeAnimationOptions; Scroll-driven Animations 1) ---- */
+
+namespace {
+
+GTEXT_Anim_Timeline scroll_timeline(double offset) {
+  GTEXT_Anim_Timeline t{};
+  t.kind = GTEXT_ANIM_TIMELINE_SCROLL;
+  t.geometry.scroller.scrollable = true;
+  t.geometry.scroller.scroll_offset = offset;
+  t.geometry.scroller.scrollable_size = 500;
+  t.geometry.scroller.container_size = 100;
+  return t;
+}
+
+}  // namespace
+
+TEST(AnimEffectScroll, AnAnimationOnAScrollTimelineFollowsTheScrollOffsetNotTheClock) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = scroll_timeline(0);
+  Arg a;
+  a.list("opacity", {"0", "1"});
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  o.timing.present |= GTEXT_ANIM_TIMING_FILL;
+  o.timing.values.fill = GTEXT_ANIM_FILL_BOTH;
+  o.timeline = &tl;
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  ASSERT_NE(an, nullptr);
+  GTEXT_Anim_Animation_State s;
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 0}, &s), GTEXT_ANIM_OK);
+  EXPECT_EQ(s.timeline, GTEXT_ANIM_TIMELINE_PROGRESS);
+  EXPECT_TRUE(s.pending) << "play() is pending until the start time is aligned";
+  EXPECT_FALSE(s.start_time.resolved);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 0}, &s), GTEXT_ANIM_OK);
+  EXPECT_FALSE(s.pending);
+  EXPECT_EQ(s.start_time.ms, 0.0);
+  EXPECT_EQ(w.v("#a", "opacity"), "0");
+  /* the host scrolls: 100 px of 400 is 25%, and the clock moves on without changing a thing */
+  tl.geometry.scroller.scroll_offset = 100;
+  w.at(5000);
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.25");
+  tl.geometry.scroller.scroll_offset = 300;
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.75");
+  tl.geometry.scroller.scroll_offset = 400;
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 5000}, &s), GTEXT_ANIM_OK);
+  EXPECT_EQ(s.play_state, GTEXT_ANIM_PLAY_FINISHED);
+  EXPECT_EQ(w.v("#a", "opacity"), "1");
+  EXPECT_EQ(w.list("#a"), "S:0") << "getAnimations() lists it";
+}
+
+TEST(AnimEffectScroll, TheAttachmentRangeOfAnAnimationNarrowsItsEffect) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = scroll_timeline(0);
+  Arg a;
+  a.list("opacity", {"0", "1"});
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  o.timing.present |= GTEXT_ANIM_TIMING_FILL;
+  o.timing.values.fill = GTEXT_ANIM_FILL_BOTH;
+  o.timeline = &tl;
+  o.has_range_start = true;
+  o.range_start.name = GTEXT_ANIM_RANGE_ENTIRE;
+  o.range_start.percent = 20;
+  o.has_range_end = true;
+  o.range_end.name = GTEXT_ANIM_RANGE_ENTIRE;
+  o.range_end.percent = 80;
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0");
+  tl.geometry.scroller.scroll_offset = 200;   /* 50%: the middle of the range */
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.5");
+  tl.geometry.scroller.scroll_offset = 400;
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "1") << "the end of the range, with a fill";
+  GTEXT_Anim_Range_Offset rs, re;
+  ASSERT_TRUE(gtext_anim_animation_range_offsets(an, &rs, &re));
+  EXPECT_EQ(rs.percent, 20);
+  EXPECT_EQ(re.percent, 80);
+}
+
+TEST(AnimEffectScroll, AnInactiveTimelineLeavesTheEffectUnresolvedUntilItHasRange) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = scroll_timeline(0);
+  tl.geometry.scroller.scrollable_size = 100;   /* nothing to scroll: inactive */
+  Arg a;
+  a.list("opacity", {"0", "1"});
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  o.timeline = &tl;
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  w.frame();
+  GTEXT_Anim_Animation_State s;
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 0}, &s), GTEXT_ANIM_OK);
+  EXPECT_TRUE(s.pending) << "the animation is not ready while the timeline is inactive";
+  EXPECT_FALSE(s.current_time.resolved);
+  EXPECT_EQ(w.v("#a", "opacity"), "0.25") << "no effect applies";
+  tl.geometry.scroller.scrollable_size = 500;
+  tl.geometry.scroller.scroll_offset = 200;
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_state(an, {true, 0}, &s), GTEXT_ANIM_OK);
+  EXPECT_FALSE(s.pending);
+  EXPECT_EQ(s.current_time.ms, 50.0);
+  GTEXT_Anim_Effect * effect = gtext_anim_animation_effect(an);
+  GTEXT_Anim_Computed_Timing c;
+  ASSERT_EQ(gtext_anim_effect_get_computed_timing(effect, {true, 0}, &c), GTEXT_ANIM_OK);
+  EXPECT_DOUBLE_EQ(c.timing.duration, 100) << "getComputedTiming() is in the timeline's percent";
+  EXPECT_DOUBLE_EQ(c.progress, 0.5);
+  EXPECT_EQ(w.v("#a", "opacity"), "0.5");
+}

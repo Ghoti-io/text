@@ -171,6 +171,11 @@ typedef struct {
   GTEXT_Anim_Iteration_Composite iteration_composite;
   bool has_pseudo;                        ///< The `pseudoElement` member exists (it may be `null`: `pseudo.data` NULL).
   GTEXT_Anim_Text pseudo;
+  const GTEXT_Anim_Timeline * timeline;   ///< `KeyframeAnimationOptions.timeline` of `animate()` (Web Animations 2): a scroll or view timeline the animation is attached to, or NULL for the document timeline. Ignored by `KeyframeEffect`.
+  bool has_range_start;                   ///< `KeyframeAnimationOptions.rangeStart` exists (`animate()`; ignored without a `timeline`).
+  GTEXT_Anim_Range_Offset range_start;
+  bool has_range_end;                     ///< `rangeEnd` exists.
+  GTEXT_Anim_Range_Offset range_end;
 } GTEXT_Anim_Effect_Options;
 
 /** @brief A list of keyframes: the keyframes of an effect as `getKeyframes()` returns them, or what the keyframes argument made. Opaque; release with gtext_anim_keyframes_free(). */

@@ -504,6 +504,8 @@ GTEXT_Anim_Status gtext_anim_world_update(GTEXT_Anim_World * world, GTEXT_Anim_E
     bool any = false;
     for (size_t i = 0; i < world->ncontrols; i++) {
       if (world->controls[i].kind == GTEXT_ANIM_KIND_SCRIPT) {
+        /* "Frame Calculation Details": the timelines update, then the start time of each animation attached to one is aligned, before the pending tasks run */
+        (void)gtext_anim_animation_timeline_updated(world->controls[i].animation);
         (void)gtext_anim_animation_run_pending(world->controls[i].animation, now);
         (void)gtext_anim_animation_update_finished(world->controls[i].animation, now);
         any = true;
