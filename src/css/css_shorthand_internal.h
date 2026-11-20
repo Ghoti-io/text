@@ -70,6 +70,13 @@ bool css_exact_text(tbuf * b, const GTEXT_CSS_Value * v);
 /// A number written exactly (at least 64 bytes of `out`); returns the length.
 size_t css_exact_number(double v, char * out);
 
+/// An exact scope: while one is open on the calling thread, css_cssom_number() writes the shortest digits that read back to the same value (no limit of six decimals; an exponent for a value
+/// below 1e-6 or from 1e21), and the canonical rewriting of a percentage as a number (css_property_canon.c) rounds nothing. It is the text a value is *kept* in (the cascade's reading of
+/// an element's inline declaration, cssom_inline.c) and not the text CSSOM shows (`cssText`, the `style` attribute), which is of six decimals. Scopes nest; every enter has a leave.
+GTEXT_INTERNAL_API void css_exact_numbers_enter(void);
+GTEXT_INTERNAL_API void css_exact_numbers_leave(void);
+GTEXT_INTERNAL_API bool css_exact_numbers_active(void);
+
 /// The class row of a property in the generated table (css_compute.c), following an override to the property of the same name in the pin.
 const css_tbl_compute * css_compute_row(const GTEXT_CSS_Registry * registry, GTEXT_CSS_Property_Id id, GTEXT_CSS_Property_Id * generated_id);
 

@@ -763,6 +763,14 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
       so.transitions = &tr;
     }
   }
+  if (!pseudo) {
+    /* the element's own declaration object keeps the numbers the page gave; the attribute has at most six decimals of them (css_inline_cascade_text()) */
+    const GTEXT_CSS_Status is = css_inline_cascade_text(core, element, &so.style_attribute_text, &so.style_attribute_text_length);
+    if (is != GTEXT_CSS_OK) {
+      css_computed_note_failure(core, is, "style", 5, 0);
+      return is;
+    }
+  }
   cs->anim_failed = false;
   GTEXT_CSS_Compute_Result res;
   memset(&res, 0, sizeof res);

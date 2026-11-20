@@ -584,3 +584,9 @@ transition-taint-not-marked-on-the-current-value-declaration	css_anim_sample.c	 
 transition-taint-not-read-when-a-custom-value-is-computed	css_substitute.c	!sc->fn && e->kind == EK_ELEMENT && css_block_item_tainted(st->block, e->item)	false	transition
 transition-taint-of-an-interpolation-needs-both-ends	css_transition.c	  return t->start_tainted || t->end_tainted;\n}\n\nbool gtext_css_transition_current_tainted	  return t->start_tainted && t->end_tainted;\n}\n\nbool gtext_css_transition_current_tainted	transition
 transition-taint-of-a-value-is-not-read	css_transition.c	    *tainted = gtext_css_custom_value_tainted(cv);\n		transition
+transition-timing-function-has-only-the-six-decimals	css_transition.c	        st = gtext_css_serialize_value_buffer(&timings.items[mi % timings.n], &so2, &texact, &lte);	        st = GTEXT_CSS_OK;	transition
+inline-declaration-is-computed-from-the-attribute-text	cssom_computed.c	    const GTEXT_CSS_Status is = css_inline_cascade_text(core, element, &so.style_attribute_text, &so.style_attribute_text_length);	    const GTEXT_CSS_Status is = GTEXT_CSS_OK;	transition
+inline-exact-text-is-written-in-six-decimals	cssom_inline.c	      css_exact_numbers_enter();\n      st = css_block_text(d->block, &exact);	      st = css_block_text(d->block, &exact);	transition
+exact-scope-writes-six-decimals	css_serialize.c	  if (exact_numbers_depth) {\n    /* the shortest digits	  if (0 && exact_numbers_depth) {\n    /* the shortest digits	numbers
+exact-scope-rounds-a-percentage-that-becomes-a-number	css_property_canon.c	  if (css_exact_numbers_active()) {\n    max_dec = 0;	  if (0) {\n    max_dec = 0;	numbers
+exact-scope-is-not-the-threads	css_serialize.c	static _Thread_local unsigned exact_numbers_depth;	static unsigned exact_numbers_depth;	numbers

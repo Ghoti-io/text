@@ -42,6 +42,7 @@
 
 #include "css_property_canon.h"
 #include "css_internal.h"
+#include "css_shorthand_internal.h"
 
 #include <ghoti.io/text/css/css_serialize.h>
 
@@ -339,6 +340,9 @@ static bool dec_exceeds(const dec * d, unsigned limit) {
  * what the serializer writes back. False, with nothing written, when the digits are more than the fixed buffer holds: the caller then
  * leaves the value as it is rather than lose a sign or a fraction. */
 static bool dec_put(cb * b, const dec * d, int shift, int max_dec) {
+  if (css_exact_numbers_active()) {
+    max_dec = 0;   /* an exact scope (css_internal.h) writes the number with every digit it has: nothing is rounded to the six decimals CSSOM shows */
+  }
   char digits[512];
   size_t nd = 0, point;
   if (d->ip.n + d->fp.n + (size_t)shift + 4 > sizeof digits) {

@@ -56,6 +56,7 @@ static void decl_destroy(css_obj * o) {
     css_computed_forget(d);
   }
   gtext_allocator_free(&a, d->remembered);
+  gtext_allocator_free(&a, d->exact);
   gtext_css_block_free(d->block);
   css_typed_free(d);
   gtext_allocator_free(&a, d);

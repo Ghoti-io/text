@@ -23,3 +23,4 @@ sheetmixin	test-css-sheet-mixin.cpp
 mixinscope	test-cssom-mixin-scope.cpp
 animworld	test-anim-world.cpp
 animcss	test-anim-css.cpp
+numbers	test-css-numbers.cpp

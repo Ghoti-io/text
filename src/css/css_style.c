@@ -523,7 +523,14 @@ static GTEXT_CSS_Status fill_candidates(build * b, GTEXT_CSS_Element_Handle elem
   if (st == GTEXT_CSS_OK && (options->sources & GTEXT_CSS_STYLE_STYLE_ATTRIBUTE)) {
     GTEXT_CSS_String value = {NULL, 0};
     bool found = false;
-    st = read_attribute(b, iface, element, "style", 5, &value, &found);
+    if (options->style_attribute_text) {
+      value.data = options->style_attribute_text;
+      value.length = options->style_attribute_text_length;
+      found = true;
+    }
+    else {
+      st = read_attribute(b, iface, element, "style", 5, &value, &found);
+    }
     if (st == GTEXT_CSS_OK && found) {
       GTEXT_CSS_Cascade_Entry keys;
       memset(&keys, 0, sizeof keys);

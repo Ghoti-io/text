@@ -272,6 +272,13 @@ typedef struct {
   bool highlight;
   /** With `highlight`: the style of the same highlight pseudo-element of the parent element, or NULL for the root element. It must come from the same context. */
   const GTEXT_CSS_Computed_Style * highlight_parent;
+  /** The text the call reads as the element's `style` attribute in place of the attribute (GTEXT_CSS_STYLE_STYLE_ATTRIBUTE still has to be set), or NULL for the attribute itself. It is
+   *  for a caller that holds the declaration the attribute stands for in a form that keeps more than the attribute's text does (CSSOM writes a number into the attribute with at most six
+   *  decimals; the declaration object keeps the number): the text is the same declarations, written with every digit. The declarations' offsets, for the diagnostics, are of this text.
+   *  Not copied; it must outlive the call. Appended after the fields above. */
+  const char * style_attribute_text;
+  /** The length of `style_attribute_text`. */
+  size_t style_attribute_text_length;
 } GTEXT_CSS_Style_Options;
 
 /** @brief The defaults, spelled out: both attribute sources, every attribute-only spelling, no quirks. */

@@ -326,6 +326,13 @@ struct GTEXT_CSSOM_Decl {
   bool validated;                      ///< Validated at least once.
   uint64_t validated_epoch, validated_tree;
   bool stale;                          ///< gtext_cssom_inline_style_attribute_changed() was called.
+  /* what the cascade reads in place of the attribute (css_inline_cascade_text()): the block's text with every digit of every number, kept for the block and the version it was made for; none when the
+     attribute's text, which has at most six decimals, says the same */
+  char * exact;
+  size_t exact_length;
+  const GTEXT_CSS_Declaration_Block * exact_block;
+  uint64_t exact_version;
+  bool exact_made;
   /* the block of a typed rule (cssom_typed.c): a keyframe, a page or margin rule, a font-face, a position-try ... The declarations that are properties are in `block`; the
      descriptors that are not are in `descs`, after them in every listing. Every mutation is made on a copy and accepted only if the rule, read again from the text it makes,
      still holds what was set. */
@@ -347,6 +354,13 @@ GTEXT_CSS_Status css_decl_block_from_declarations(css_core * core, const GTEXT_C
 
 /// Validate an element-owned declaration against its attribute (the start of every call that reads or edits it); a no-op for the others.
 GTEXT_CSS_Status css_decl_validate(GTEXT_CSSOM_Decl * decl);
+
+/// What the cascade reads as an element's `style` attribute when the element has a declaration object (css_style.h, GTEXT_CSS_Style_Options::style_attribute_text). CSSOM writes the attribute
+/// with at most six decimals, and a browser keeps the number the page gave: the declaration object does too, and a style computed from the attribute's text alone loses it (a timing function
+/// of `cubic-bezier(0, 1.8333333333333333, 1, 1.8333333333333333)` is another curve at six decimals, and a width that was snapped to a pixel lands a millionth below it). `*text` is the
+/// block's text with every digit (owned by the declaration; valid until its next change), or NULL when the element has no declaration object or the attribute's text says the same.
+/// The declaration is validated first, so that an attribute changed behind its back is read again.
+GTEXT_CSS_Status css_inline_cascade_text(css_core * core, const void * element, const char ** text, size_t * length);
 
 /// Parse a declaration list into a new block (the `cssText` setter, the reload of an attribute). `work` is the declarations looked at.
 GTEXT_CSS_Status css_decl_parse_block(css_core * core, const char * text, size_t length, bool quirks, GTEXT_CSS_Declaration_Block ** out);

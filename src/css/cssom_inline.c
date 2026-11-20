@@ -24,7 +24,9 @@
  * Element-owned declarations (css_cssom_decl.h): the document's weak map from an element to its declaration, the validation of a declaration against the
  * element's `style` attribute by content, and the write-back.
  *
- * The attribute is the declaration's only storage. The declaration remembers the exact string it last parsed or wrote, and each call that reads or edits it
+ * The attribute is the declaration's only storage of text, and the text has at most six decimals of a number (CSSOM). The block the declaration holds keeps the number it was given, as a browser
+ * does, and the style of the element is computed from the block's text with every digit when that differs (css_inline_cascade_text()), so that the attribute is what CSSOM shows and the style is
+ * what the page set. The declaration remembers the exact string it last parsed or wrote, and each call that reads or edits it
  * validates once: by the attribute's version when the binding has one, by nothing when the caller's tree has not moved since, else by comparing the attribute
  * with the remembered string (length, then bytes) and parsing it again when it differs. The write-back updates the remembered string, so a declaration never
  * parses its own write. The costs are counters (css_cssom_core.h).
@@ -257,6 +259,61 @@ GTEXT_CSS_Status css_decl_validate(GTEXT_CSSOM_Decl * d) {
   d->block = block;
   d->version++;
   remember_commit(d, copy, length, present);
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status css_inline_cascade_text(css_core * core, const void * element, const char ** text, size_t * length) {
+  *text = NULL;
+  *length = 0;
+  const size_t at = map_find(core, element);
+  if (at == SIZE_MAX) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSSOM_Decl * d = core->inline_map[at].decl;
+  if (d->detached) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSS_Status st = css_decl_validate(d);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (!d->exact_made || d->exact_block != d->block || d->exact_version != d->version) {
+    /* the block's text as CSSOM writes it (what the attribute holds after a write) and with every digit: when the two are one text the attribute says all there is */
+    tbuf lossy, exact;
+    tb_init(&lossy, &core->alloc);
+    tb_init(&exact, &core->alloc);
+    st = css_block_text(d->block, &lossy);
+    if (st == GTEXT_CSS_OK) {
+      css_exact_numbers_enter();
+      st = css_block_text(d->block, &exact);
+      css_exact_numbers_leave();
+    }
+    if (st == GTEXT_CSS_OK && (lossy.oom || exact.oom)) {
+      st = GTEXT_CSS_E_OOM;
+    }
+    if (st != GTEXT_CSS_OK) {
+      tb_free(&lossy);
+      tb_free(&exact);
+      return st;
+    }
+    gtext_allocator_free(&core->alloc, d->exact);
+    d->exact = NULL;
+    d->exact_length = 0;
+    if (exact.len != lossy.len || (exact.len && memcmp(exact.data, lossy.data, exact.len) != 0)) {
+      d->exact = tb_take(&exact, &d->exact_length);
+      if (!d->exact) {
+        tb_free(&lossy);
+        return GTEXT_CSS_E_OOM;
+      }
+    }
+    tb_free(&lossy);
+    tb_free(&exact);
+    d->exact_made = true;
+    d->exact_block = d->block;
+    d->exact_version = d->version;
+  }
+  *text = d->exact;
+  *length = d->exact_length;
   return GTEXT_CSS_OK;
 }
 

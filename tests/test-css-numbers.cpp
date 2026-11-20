@@ -38,12 +38,14 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 
 #include <ghoti.io/text/css.h>
 
+#include "css_compute_test_support.h"
 #include "css_test_support.h"
 
 using namespace css_test;
@@ -660,6 +662,62 @@ TEST(CssNumbers, CssomPercentagesAndDimensionsAndTheSpellingsItHasToChoose) {
   EXPECT_EQ(cssom_written(inf), inf) << "parse and write again";
   // A second serialization of the written text reads back as the same number to six decimals.
   EXPECT_EQ(cssom_written(cssom_written("0.1234565")), cssom_written("0.1234565"));
+}
+
+/* An exact scope (css_exact_numbers_enter()) is for the text a value is *kept* in: the shortest digits that read back, whatever their number, with an exponent where the value is very large or very
+   small. Outside it CSSOM's six decimals stand; the scope nests, belongs to its thread, and a leave with no enter changes nothing. */
+/* the library's internal functions, which the header that declares them cannot be included here for (it is not C++) */
+extern "C" {
+GTEXT_INTERNAL_API size_t css_cssom_number(double v, bool integer, char * out);
+GTEXT_INTERNAL_API void css_exact_numbers_enter(void);
+GTEXT_INTERNAL_API void css_exact_numbers_leave(void);
+GTEXT_INTERNAL_API bool css_exact_numbers_active(void);
+}
+
+std::string cssom_number(double v) {
+  char out[330];
+  return std::string(out, css_cssom_number(v, false, out));
+}
+
+TEST(CssNumbers, AnExactScopeWritesEveryDigitTheValueHas) {
+  const double b = 11.0 / 6.0;
+  EXPECT_EQ(cssom_number(b), "1.833333");
+  EXPECT_FALSE(css_exact_numbers_active());
+  css_exact_numbers_enter();
+  EXPECT_TRUE(css_exact_numbers_active());
+  EXPECT_EQ(cssom_number(b), "1.8333333333333333");
+  EXPECT_EQ(cssom_number(0.0000004), "4e-7") << "a value CSSOM writes as 0";
+  EXPECT_EQ(cssom_number(-1.5), "-1.5");
+  EXPECT_EQ(cssom_number(100.0), "100");
+  EXPECT_EQ(cssom_number(5e22), "5e22");
+  EXPECT_EQ(cssom_number(1.5e22), "1.5e22");
+  EXPECT_EQ(cssom_number(HUGE_VAL), cssom_number(3.4028234663852886e38)) << "the limit of a number holds in a scope too";
+  css_exact_numbers_enter();
+  css_exact_numbers_leave();
+  EXPECT_TRUE(css_exact_numbers_active()) << "scopes nest";
+  bool other = true;
+  std::string there;
+  std::thread([&] {
+    other = css_exact_numbers_active();
+    there = cssom_number(b);
+  }).join();
+  EXPECT_FALSE(other) << "the scope is the thread's";
+  EXPECT_EQ(there, "1.833333");
+  css_exact_numbers_leave();
+  EXPECT_FALSE(css_exact_numbers_active());
+  css_exact_numbers_leave();
+  EXPECT_FALSE(css_exact_numbers_active()) << "a leave with no enter changes nothing";
+  EXPECT_EQ(cssom_number(b), "1.833333");
+}
+
+/* The canonical rewriting of a percentage as a number (an `<alpha-value>` written as one is a number) rounds to the six decimals CSSOM shows, and in an exact scope rounds nothing. */
+TEST(CssNumbers, AnExactScopeRoundsNoPercentageThatBecomesANumber) {
+  cmp::Block block(cmp::R(), "opacity: 12.34567891%");
+  EXPECT_EQ(block.css(), "opacity: 0.123457;");
+  css_exact_numbers_enter();
+  EXPECT_EQ(block.css(), "opacity: 0.1234567891;");
+  css_exact_numbers_leave();
+  EXPECT_EQ(block.css(), "opacity: 0.123457;");
 }
 
 } // namespace

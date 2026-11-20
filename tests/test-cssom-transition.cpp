@@ -1012,4 +1012,33 @@ TEST(CssomTransitionPseudo, AFlushOfTheLowestElementIsTheFlushOfTheChainFromTheT
   EXPECT_EQ(low.width("#c", nullptr, "color"), "rgb(25, 0, 0)");
 }
 
+/* CSSOM writes a number into the `style` attribute with at most six decimals; the declaration object keeps the number it was given, as a browser does, and the style an element is computed with
+   is the declaration's and not the attribute's text. The timing function `cubic-bezier(0, b, 1, b)` with b = 11/6 (the interpolation harness's easing for a progress of 1.5 at the middle) is a
+   progress of 0.75 b + 0.125 there: exactly 1.5 for the number as given, 1.49999975 for the number at six decimals, and a width snapped to a pixel lands a millionth below it. The attribute is what
+   CSSOM says it is (six decimals) in both. */
+TEST(CssomTransition, AnInlineDeclarationKeepsTheNumbersItWasGivenForTheStyleItIsComputedWith) {
+  Tr t(page("#t { width: 10px }"));
+  GTEXT_Markup_Node * e = t.m.el("#t");
+  ASSERT_NE(e, nullptr);
+  const GTEXT_CSSOM_Attribute_Binding binding = gtext_cssom_markup_inline_binding();
+  GTEXT_CSSOM_Decl * made = nullptr;
+  ASSERT_EQ(gtext_cssom_inline_style(t.m.doc->d, e, &binding, &made), GTEXT_CSS_OK);
+  Decl owner(made);
+  GTEXT_CSSOM_Decl * const d = made;
+  t.at(0);
+  t.flush("#t");
+  ASSERT_EQ(set(d, "transition-duration", "100s").st, GTEXT_CSS_OK);
+  ASSERT_EQ(set(d, "transition-delay", "-50s").st, GTEXT_CSS_OK);
+  ASSERT_EQ(set(d, "transition-property", "width").st, GTEXT_CSS_OK);
+  ASSERT_EQ(set(d, "transition-timing-function", "cubic-bezier(0, 1.8333333333333333, 1, 1.8333333333333333)").st, GTEXT_CSS_OK);
+  t.flush("#t");
+  ASSERT_EQ(set(d, "width", "80px").st, GTEXT_CSS_OK);
+  t.flush("#t");
+  EXPECT_EQ(t.width("#t"), "115px") << "10px + 70px * 1.5: the number was not rounded to six decimals on its way to the style";
+  EXPECT_EQ(get(d, "transition-timing-function"), "cubic-bezier(0, 1.833333, 1, 1.833333)") << "what CSSOM shows is of six decimals";
+  GTEXT_Markup_Attribute attr;
+  ASSERT_TRUE(gtext_markup_element_get_attribute(e, nullptr, "style", &attr));
+  EXPECT_NE(std::string(attr.value, attr.value_length).find("cubic-bezier(0, 1.833333, 1, 1.833333)"), std::string::npos) << "and so is the attribute";
+}
+
 } // namespace

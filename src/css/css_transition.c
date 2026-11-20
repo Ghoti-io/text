@@ -34,6 +34,7 @@
 #include "css_anim_internal.h"
 #include "css_compute_internal.h"
 #include "css_creg.h"
+#include "css_shorthand_internal.h"
 #include "css_substitute_internal.h"
 
 /* ---- the set -------------------------------------------------------------------------------------------------------------------------------------- */
@@ -47,7 +48,8 @@ typedef struct {
   char * start; size_t ls;
   char * end; size_t le;
   char * rasv; size_t lr;     ///< the reversing-adjusted start value
-  char * timing; size_t lt;   ///< the matching timing function, serialized
+  char * timing; size_t lt;   ///< the matching timing function, serialized as CSSOM shows it (at most six decimals of a number)
+  char * texact; size_t lte;  ///< the same with every digit of every number, which is what the progress is computed from; NULL when it is the same text (the page gave at most six decimals)
   double start_time, end_time, rsf;
   bool allow_discrete;
   char * pname; size_t lpn;   ///< the expanded transition property name (owned)
@@ -120,6 +122,15 @@ static char * dupn(const GTEXT_Allocator * a, const char * s, size_t n) {
   return d;
 }
 
+/// The timing function the progress is computed from: the text with every digit when the page gave more than CSSOM shows, else the text that is shown.
+static const char * tr_timing_text(const tr_t * t) {
+  return t->texact ? t->texact : t->timing;
+}
+
+static size_t tr_timing_length(const tr_t * t) {
+  return t->texact ? t->lte : t->lt;
+}
+
 static void tr_free(const GTEXT_Allocator * a, tr_t * t) {
   gtext_allocator_free((GTEXT_Allocator *)a, t->cname);
   gtext_allocator_free((GTEXT_Allocator *)a, t->pname);
@@ -127,6 +138,7 @@ static void tr_free(const GTEXT_Allocator * a, tr_t * t) {
   gtext_allocator_free((GTEXT_Allocator *)a, t->end);
   gtext_allocator_free((GTEXT_Allocator *)a, t->rasv);
   gtext_allocator_free((GTEXT_Allocator *)a, t->timing);
+  gtext_allocator_free((GTEXT_Allocator *)a, t->texact);
   memset(t, 0, sizeof *t);
 }
 
@@ -311,9 +323,10 @@ static GTEXT_CSS_Status set_copy(const GTEXT_CSS_Transition_Set * src, GTEXT_CSS
     b->end = dupn(&c->alloc, a->end, a->le);
     b->rasv = dupn(&c->alloc, a->rasv, a->lr);
     b->timing = dupn(&c->alloc, a->timing, a->lt);
+    b->texact = a->texact ? dupn(&c->alloc, a->texact, a->lte) : NULL;
     b->pname = dupn(&c->alloc, a->pname, a->lpn);
     c->nrun = i + 1;
-    if ((a->lcn && !b->cname) || !b->start || !b->end || !b->rasv || !b->timing || !b->pname) {
+    if ((a->lcn && !b->cname) || !b->start || !b->end || !b->rasv || !b->timing || (a->texact && !b->texact) || !b->pname) {
       gtext_css_transition_set_free(c);
       return GTEXT_CSS_E_OOM;
     }
@@ -700,7 +713,7 @@ static GTEXT_CSS_Status tr_current(const GTEXT_CSS_Compute_Context * cc, const G
     return *text ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
   GTEXT_CSS_Easing * easing = NULL;
-  GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(cc), a, t->timing, t->lt, &easing);
+  GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(cc), a, tr_timing_text(t), tr_timing_length(t), &easing);
   if (st != GTEXT_CSS_OK) {
     return st;
   }
@@ -1106,7 +1119,7 @@ static GTEXT_CSS_Status transitionable(const GTEXT_CSS_Compute_Context * cc, con
 
 /// One transition: started from `start` (a copy is made) to `end`, with the matching timing item.
 static GTEXT_CSS_Status make_tr(GTEXT_CSS_Transition_Set * w, const GTEXT_CSS_Registry * reg, pkey key, const char * start, size_t ls, const char * end, size_t le, const char * rasv,
-    size_t lr, const char * timing, size_t lt, double event_time, double start_time, double end_time, double rsf, bool allow_discrete, bool start_tainted, bool end_tainted) {
+    size_t lr, const char * timing, size_t lt, const char * texact, size_t lte, double event_time, double start_time, double end_time, double rsf, bool allow_discrete, bool start_tainted, bool end_tainted) {
   tr_t t;
   memset(&t, 0, sizeof t);
   t.start_tainted = start_tainted;
@@ -1138,12 +1151,14 @@ static GTEXT_CSS_Status make_tr(GTEXT_CSS_Transition_Set * w, const GTEXT_CSS_Re
   t.lr = lr;
   t.timing = dupn(&w->alloc, timing, lt);
   t.lt = lt;
+  t.texact = texact ? dupn(&w->alloc, texact, lte) : NULL;
+  t.lte = texact ? lte : 0;
   t.start_time = start_time;
   t.end_time = end_time;
   t.rsf = rsf;
   t.allow_discrete = allow_discrete;
   GTEXT_CSS_Status st = GTEXT_CSS_OK;
-  if ((!key.id && !t.cname) || !t.start || !t.end || !t.rasv || !t.timing || !t.pname) {
+  if ((!key.id && !t.cname) || !t.start || !t.end || !t.rasv || !t.timing || (texact && !t.texact) || !t.pname) {
     st = GTEXT_CSS_E_OOM;
   }
   else {
@@ -1272,6 +1287,8 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
   bool allow_discrete = false;
   char * timing = NULL;
   size_t lt = 0;
+  char * texact = NULL;
+  size_t lte = 0;
   if (st == GTEXT_CSS_OK && m >= 0) {
     const size_t mi = (size_t)m;
     if (!time_of(&durations.items[mi % durations.n], &dur) || !time_of(&delays.items[mi % delays.n], &delay)) {
@@ -1282,6 +1299,17 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
       GTEXT_CSS_Serialize_Options so2 = gtext_css_serialize_options_default();
       so2.allocator = al;
       st = gtext_css_serialize_value_buffer(&timings.items[mi % timings.n], &so2, &timing, &lt);
+      if (st == GTEXT_CSS_OK) {
+        /* what the progress is computed from is the number the page gave: the same function written with every digit (a number of seven decimals is not the curve of its six-decimal text) */
+        css_exact_numbers_enter();
+        st = gtext_css_serialize_value_buffer(&timings.items[mi % timings.n], &so2, &texact, &lte);
+        css_exact_numbers_leave();
+        if (st == GTEXT_CSS_OK && lte == lt && memcmp(texact, timing, lt) == 0) {
+          gtext_css_serialize_buffer_free(&so2, texact);
+          texact = NULL;
+          lte = 0;
+        }
+      }
     }
   }
   /* "Define the combined duration of the transition as the sum of max(matching transition duration, 0s) and the matching transition delay." */
@@ -1300,7 +1328,7 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
       di = (size_t)-1;
       res->forgotten++;
     }
-    st = make_tr(w, reg, k, bt, bl, at, atl, bt, bl, timing, lt, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, bt_tainted, at_tainted);
+    st = make_tr(w, reg, k, bt, bl, at, atl, bt, bl, timing, lt, texact, lte, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, bt_tainted, at_tainted);
     if (st == GTEXT_CSS_OK) {
       res->started++;
       started_here = true;
@@ -1355,7 +1383,7 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
            [0, 1], of the sum of: the output of the timing function of the old transition at the time of the style change event, times the reversing shortening factor of the old
            transition; and 1 minus the reversing shortening factor of the old transition." */
         GTEXT_CSS_Easing * e = NULL;
-        st = css_easing_from_text(reg, al, old.timing, old.lt, &e);
+        st = css_easing_from_text(reg, al, tr_timing_text(&old), tr_timing_length(&old), &e);
         if (st == GTEXT_CSS_OK) {
           double progress = 0;
           if (!old_live || old_time >= old.end_time) {
@@ -1376,7 +1404,7 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
           }
           else {
             const size_t lr = old.le;
-            st = make_tr(w, reg, k, cur, cl, at, atl, rasv, lr, timing, lt, time_ms, start_time, start_time + d0 * rsf, rsf, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);
+            st = make_tr(w, reg, k, cur, cl, at, atl, rasv, lr, timing, lt, texact, lte, time_ms, start_time, start_time + d0 * rsf, rsf, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);
             gtext_allocator_free(al, rasv);
             if (st == GTEXT_CSS_OK) {
               /* the new entry is last; the old one is removed (its index has not moved) */
@@ -1388,7 +1416,7 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
         }
       }
       else {
-        st = make_tr(w, reg, k, cur, cl, at, atl, cur, cl, timing, lt, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);
+        st = make_tr(w, reg, k, cur, cl, at, atl, cur, cl, timing, lt, texact, lte, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);
         if (st == GTEXT_CSS_OK) {
           st = run_leave(w, ri, time_ms, true);
           res->cancelled++;
@@ -1401,6 +1429,7 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
   gtext_css_serialize_buffer_free(&so, at);
   gtext_css_serialize_buffer_free(&so, cur);
   gtext_css_serialize_buffer_free(&so, timing);
+  gtext_css_serialize_buffer_free(&so, texact);
   return st;
 }
 
@@ -2063,7 +2092,7 @@ GTEXT_CSS_Status gtext_css_transition_set_animation_at(const GTEXT_CSS_Compute_C
   if (t->m) {
     /* the timing model's answer at the Animation's current time and playback rate (an idle Animation has no local time: no phase, no progress) */
     GTEXT_CSS_Easing * easing = NULL;
-    const GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(context), &set->alloc, t->timing, t->lt, &easing);
+    const GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(context), &set->alloc, tr_timing_text(t), tr_timing_length(t), &easing);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -2093,7 +2122,7 @@ GTEXT_CSS_Status gtext_css_transition_set_animation_at(const GTEXT_CSS_Compute_C
       input = (local - t->delay) / duration;
     }
     GTEXT_CSS_Easing * easing = NULL;
-    GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(context), &set->alloc, t->timing, t->lt, &easing);
+    GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(context), &set->alloc, tr_timing_text(t), tr_timing_length(t), &easing);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
