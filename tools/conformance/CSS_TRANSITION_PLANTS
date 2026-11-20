@@ -8,7 +8,7 @@ short-lists-not-repeated	css_transition.c	durations.items[mi % durations.n]	dura
 shorthand-name-matches-nothing	css_transition.c	if ((ni.flags & GTEXT_CSS_PROP_SHORTHAND) && covers(r, named, p, 0)) {	if (0 && covers(r, named, p, 0)) {	transition
 flow-relative-property-transitions-on-its-own	css_transition.c	if (gtext_css_logical_member(reg, id, &lm) == GTEXT_CSS_OK && lm.logical) {\n      continue;	if (0) {\n      continue;	transition
 flow-relative-name-matches-nothing	css_transition.c	if (gtext_css_logical_member(r, named, &lm) == GTEXT_CSS_OK && lm.logical && gtext_css_logical_map(r, named, flow, &physical) == GTEXT_CSS_OK && physical) {	if (0) {	transition
-completion-after-the-end-time-only	css_transition.c	if (tr_time(&w->run[i], time_ms, &over_at) && w->run[i].end_time <= over_at) {	if (tr_time(&w->run[i], time_ms, &over_at) && w->run[i].end_time < over_at) {	transition
+completion-after-the-end-time-only	css_transition.c	  return tr_time(t, now, &over_at) && t->end_time <= over_at;	  return tr_time(t, now, &over_at) && t->end_time < over_at;	transition
 no-match-keeps-the-running-transition	css_transition.c	if (st == GTEXT_CSS_OK && m < 0) {	if (0 && m < 0) {	transition
 reversing-factor-not-clamped	css_transition.c	const double rsf = clamp01(sum < 0 ? -sum : sum);	const double rsf = clamp01(sum);	transition
 reversal-not-recognized	css_transition.c	else if (same(old.rasv, old.lr, at, atl)) {	else if (0) {	transition
@@ -63,7 +63,7 @@ join-frame-readies-a-style-task-at-the-frame	css_transition.c	t->css_task && ms.
 join-script-cancel-owes-no-transitioncancel	css_transition.c	        n = from != GTEXT_CSS_TRANSITION_PHASE_IDLE && from != GTEXT_CSS_TRANSITION_PHASE_AFTER ? 1 : 0;	        n = 0;	animworld
 join-snapshot-ignores-the-animations-current-time	css_transition.c	    out->current_time_ms = out->animation.current_time.resolved ? out->animation.current_time.ms : 0.0;	    out->current_time_ms = time_ms - event_time;	animworld
 join-reversal-ignores-the-seek	css_transition.c	const bool old_live = tr_time(&old, time_ms, &old_time);	const bool old_live = (old_time = time_ms, true);	animworld
-join-completion-ignores-the-animations-time	css_transition.c	tr_time(&w->run[i], time_ms, &over_at) && w->run[i].end_time <= over_at	w->run[i].end_time <= time_ms	animworld
+join-completion-ignores-the-animations-time	css_transition.c	tr_time(t, now, &over_at) && t->end_time <= over_at	t->end_time <= now	animworld
 join-scheduled-time-ignores-the-rate	css_transition.c	  *inv = ms->playback_rate != 0.0 ? 1.0 / ms->playback_rate : 0.0;	  *inv = 1.0;	animworld
 join-detach-forgets-the-held-time	css_transition.c	const double moved = (time_ms - ms.current_time.ms) - tr_event_time(t);	const double moved = 0.0;	animworld
 join-bind-forgets-the-pending-task	css_transition.c	    r.pending_play = true;	    r.pending_play = false;	animworld

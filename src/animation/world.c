@@ -276,13 +276,24 @@ static GTEXT_Anim_Status collect(GTEXT_Anim_World * world, const void * element,
       t.duration_auto = false;
       t.duration = ta.duration_ms;
       GTEXT_CSS_Easing * easing = NULL;
-      const GTEXT_CSS_Registry * registry = gtext_css_compute_context_registry(ctx);
-      const GTEXT_Anim_Status es = gtext_anim_easing_parse(registry, ta.easing.data, ta.easing.length, &world->alloc, &easing);
-      if (es != GTEXT_ANIM_OK) {
-        result = es == GTEXT_ANIM_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;
-        break;
+      if (ta.replaced) {
+        /* the effect script gave the transition: its timing whole (none for no effect: a transition with no effect is not relevant), with the effect's own easing */
+        t = ta.has_effect ? ta.effect_timing : t;
+        if (!ta.has_effect) {
+          t.delay = 0.0;
+          t.duration = 0.0;
+          t.fill = GTEXT_ANIM_FILL_NONE;
+        }
       }
-      t.easing = easing;
+      else {
+        const GTEXT_CSS_Registry * registry = gtext_css_compute_context_registry(ctx);
+        const GTEXT_Anim_Status es = gtext_anim_easing_parse(registry, ta.easing.data, ta.easing.length, &world->alloc, &easing);
+        if (es != GTEXT_ANIM_OK) {
+          result = es == GTEXT_ANIM_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;
+          break;
+        }
+        t.easing = easing;
+      }
       const GTEXT_Anim_Time current = {ta.current_time_resolved, ta.current_time_resolved ? ta.current_time_ms : 0.0};
       (void)gtext_anim_computed_timing(&t, current, ta.adopted ? ta.animation.playback_rate : 1.0, false, &r->info.computed);
       t.easing = NULL;

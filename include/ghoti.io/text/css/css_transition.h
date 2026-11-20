@@ -327,6 +327,11 @@ typedef struct {
   bool current_time_resolved;               ///< `current_time_ms` and `local_time_ms` are a number: false for a transition whose Animation is idle (`currentTime` is null, `phase` is `idle` and `has_progress` false).
   bool adopted;                             ///< An Animation holds the transition (gtext_css_transition_set_bind()): the fields above are its, and `animation` is its state.
   GTEXT_Anim_Animation_State animation;     ///< The state of the Animation when `adopted`: the playback rate, the replace state, the generations and states of `ready` and `finished`.
+  /** Script replaced the effect of the Animation (gtext_css_transition_set_replace()): the timing, the phase and the progress above are those of the effect the Animation holds ("the corresponding
+   *  properties of the transition's associated effect", Transitions 2), which `effect_timing` has in full; `easing` stays the transition's. */
+  bool replaced;
+  bool has_effect;                          ///< With `replaced`: the Animation has an associated effect (false: script set it to null, and the timing above is that of no effect).
+  GTEXT_Anim_Effect_Timing effect_timing;   ///< With `replaced` and `has_effect`: the effect's timing (its easing is the effect's, valid while the effect is).
 } GTEXT_CSS_Transition_Animation;
 
 /**

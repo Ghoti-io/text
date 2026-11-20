@@ -71,6 +71,7 @@ typedef struct {
   GTEXT_CSS_Property_Id prop;
   uint64_t id, generation;
   double start_time, end_time, delay;
+  double active, end_delay;   ///< the active duration and the end delay of the effect the events follow (with `delay`: tr_event_timing())
   double elapsed;             ///< a cancellation: the active time at the moment, in ms
   double left_at;             ///< the time it left the running set (a cancellation's scheduled event time)
   GTEXT_CSS_Transition_Phase phase;   ///< the phase the last frame saw it in
@@ -458,9 +459,54 @@ static bool tr_time(const tr_t * t, double now, double * time) {
   return true;
 }
 
-/// "The active time of the animation ... calculated using a fill mode of both", in ms, at a local time.
+/// The timing the phases and the events of a transition follow: "references to the start delay, active duration, current iteration, iteration start, and iteration duration of a transition should be
+/// understood to refer to the corresponding properties of the transition's associated effect" (Transitions 2, "Event dispatch"). That is the record's timing until script replaces the effect, and then the
+/// timing of the effect the Animation holds (a new effect's own, or what `updateTiming()` made of it). `*has_effect` is false for an Animation whose effect script set to null, which has none: its timing
+/// is then one of no duration and no fill, whose phase is the one "If the transition has no associated effect" gives (before at a current time below 0, after from 0 on; a frame runs a pending task before
+/// it asks, so the phase is never the pending one), with an interval start and end of 0.
+static GTEXT_Anim_Effect_Timing tr_event_timing(const tr_t * t, bool * has_effect) {
+  *has_effect = true;
+  GTEXT_Anim_Effect_Timing tm;
+  if (t->replaced && t->m) {
+    if (gtext_anim_animation_get_timing(t->m, &tm) == GTEXT_ANIM_OK) {
+      return tm;
+    }
+    *has_effect = false;
+    tm = gtext_anim_timing_default();
+    tm.duration_auto = false;
+    tm.duration = 0;
+    return tm;
+  }
+  return tr_timing(t);
+}
+
+/// The start delay, the active duration and the end delay of a timing.
+static void timing_spans(const GTEXT_Anim_Effect_Timing * tm, double * delay, double * active, double * end_delay) {
+  GTEXT_Anim_Computed_Timing ct;
+  *delay = tm->delay;
+  *end_delay = tm->end_delay;
+  *active = gtext_anim_computed_timing(tm, (GTEXT_Anim_Time){true, 0.0}, 1.0, false, &ct) == GTEXT_ANIM_OK ? ct.active_duration : 0.0;
+}
+
+/// Whether a running transition has completed at a time: its end time is past ("Running transitions complete at a time that is equal to or after their end time"), on the clock of the Animation that
+/// holds it; once script replaced its effect, the end is that effect's (the Animation finished it: a longer effect keeps the transition running, a shorter one or none ends it). An Animation that is idle
+/// has no time, and does not complete.
+static bool tr_over(const tr_t * t, double now) {
+  if (t->replaced && t->m) {
+    const GTEXT_Anim_Animation_State s = m_state(t, now);
+    return s.current_time.resolved && s.current_time.ms >= s.effect_end;
+  }
+  double over_at;
+  return tr_time(t, now, &over_at) && t->end_time <= over_at;
+}
+
+/// "The active time of the animation ... calculated using a fill mode of both", in ms, at a local time (0 with no associated effect).
 static double tr_active_both(const tr_t * t, GTEXT_Anim_Time local, double rate) {
-  GTEXT_Anim_Effect_Timing tm = tr_timing(t);
+  bool has_effect;
+  GTEXT_Anim_Effect_Timing tm = tr_event_timing(t, &has_effect);
+  if (!has_effect) {
+    return 0.0;
+  }
   tm.fill = GTEXT_ANIM_FILL_BOTH;
   GTEXT_Anim_Computed_Timing ct;
   if (gtext_anim_computed_timing(&tm, local, rate, false, &ct) != GTEXT_ANIM_OK || !ct.in_effect) {
@@ -567,6 +613,14 @@ static GTEXT_CSS_Status run_leave(GTEXT_CSS_Transition_Set * s, size_t i, double
     g->start_time = t->start_time;
     g->end_time = t->end_time;
     g->delay = t->delay;
+    g->active = t->end_time - t->start_time;
+    g->end_delay = 0.0;
+    if (t->replaced && t->m) {
+      /* the events it owes are those of the effect script gave it (held: the times are the Animation's) */
+      bool has_effect;
+      const GTEXT_Anim_Effect_Timing tm = tr_event_timing(t, &has_effect);
+      timing_spans(&tm, &g->delay, &g->active, &g->end_delay);
+    }
     g->phase = t->phase;
     g->cancelled = cancelled;
     g->held = t->m != NULL;
@@ -1370,8 +1424,7 @@ GTEXT_CSS_Status css_transitions_update_with(const GTEXT_CSS_Compute_Context * c
   /* "Running transitions complete at a time that is equal to or after their end time, but prior to the first style change event whose time is equal to or after their end time. When a
      transition completes, implementations must move all transitions that complete at that time from the set of running transitions to the set of completed transitions" */
   for (size_t i = 0; i < w->nrun && st == GTEXT_CSS_OK;) {
-    double over_at;
-    if (tr_time(&w->run[i], time_ms, &over_at) && w->run[i].end_time <= over_at) {   /* an Animation that is idle has no time, and does not complete */
+    if (tr_over(&w->run[i], time_ms)) {
       const pkey rk = {w->run[i].prop, w->run[i].cname, w->run[i].lcn};
       const size_t d = done_find(w, rk);
       if (d != (size_t)-1) {
@@ -1571,14 +1624,23 @@ void gtext_css_transition_set_frame_bound(const GTEXT_CSS_Transition_Set * set, 
 }
 
 /// The events of one transition moving from one phase to another (Transitions 2, "Event dispatch", the table), with the elapsed times in ms: "interval start" is `max(min(-start delay, active
-/// duration), 0)` and "interval end" is `max(min(associated effect end - start delay, active duration), 0)`. Returns how many (0 to 3).
-static size_t phase_events(GTEXT_CSS_Transition_Phase from, GTEXT_CSS_Transition_Phase to, double delay, double duration, GTEXT_CSS_Transition_Event_Type type[3], double elapsed[3],
-    double ideal[3]) {
+/// duration), 0)` and "interval end" is `max(min(associated effect end - start delay, active duration), 0)`, where the associated effect end is `max(start delay + active duration + end delay, 0)`.
+/// `duration` is the active duration. Returns how many (0 to 3).
+static size_t phase_events(GTEXT_CSS_Transition_Phase from, GTEXT_CSS_Transition_Phase to, double delay, double duration, double end_delay, GTEXT_CSS_Transition_Event_Type type[3],
+    double elapsed[3], double ideal[3]) {
   const double s0 = -delay < duration ? -delay : duration;
   const double istart = s0 <= 0 ? 0.0 : s0;
-  /* "max(min(associated effect end - start delay, active duration), 0)": the effect ends at the start delay plus the active duration (and no end delay), so it is the active duration; written so
-     that no rounding of the sum can make it differ */
-  const double iend = duration <= 0 ? 0.0 : duration;
+  double iend;
+  if (end_delay == 0.0 && delay + duration >= 0.0) {
+    /* the effect ends at the start delay plus the active duration, so it is the active duration; written so that no rounding of the sum can make it differ */
+    iend = duration <= 0 ? 0.0 : duration;
+  }
+  else {
+    const double sum = delay + duration + end_delay;
+    const double effect_end = sum > 0 ? sum : 0.0;
+    const double e0 = effect_end - delay < duration ? effect_end - delay : duration;
+    iend = e0 <= 0 ? 0.0 : e0;
+  }
   const GTEXT_CSS_Transition_Event_Type R = GTEXT_CSS_TRANSITION_EVENT_RUN, S = GTEXT_CSS_TRANSITION_EVENT_START, E = GTEXT_CSS_TRANSITION_EVENT_END;
   /* The scheduled event time, relative to the start time of the animation (the style change event that made the transition): "when the event would ideally have been dispatched were animations
      updated at an infinitely high frequency" (Web Animations 1, "Animation events"). The text this library is given does not say the time of each event of a transition (Transitions 2 gives the
@@ -1761,7 +1823,6 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
   double elapsed[3], ideal[3];
   for (size_t i = 0; i < set->ngone; i++) {
     gone_t * g = &set->gone[i];
-    const double duration = g->end_time - g->start_time;
     size_t n;
     if (g->cancelled) {
       type[0] = GTEXT_CSS_TRANSITION_EVENT_CANCEL;
@@ -1770,7 +1831,7 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
       n = 1;
     }
     else {
-      n = phase_events(g->phase, GTEXT_CSS_TRANSITION_PHASE_AFTER, g->delay, duration, type, elapsed, ideal);
+      n = phase_events(g->phase, GTEXT_CSS_TRANSITION_PHASE_AFTER, g->delay, g->active, g->end_delay, type, elapsed, ideal);
     }
     double sched[3];
     if (g->held) {
@@ -1798,6 +1859,8 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
         (void)gtext_anim_animation_update_finished(t->m, (GTEXT_Anim_Time){true, time_ms});
         ms = m_state(t, time_ms);
       }
+      bool has_effect;
+      const GTEXT_Anim_Effect_Timing etm = tr_event_timing(t, &has_effect);
       GTEXT_CSS_Transition_Phase to;
       if (!ms.current_time.resolved) {
         /* Transitions 2, "Event dispatch": "If the transition has an unresolved current time, the transition phase is idle" (an Animation that script cancelled) */
@@ -1813,9 +1876,8 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
       else {
         /* the phase of the effect at the Animation's current time and rate (Web Animations 1, "Animation effect phases and states": the boundaries of the active interval are the other phase's when the
            animation plays backwards), by the timing model, as the snapshot says it */
-        GTEXT_Anim_Effect_Timing tm = tr_timing(t);
         GTEXT_Anim_Computed_Timing ct;
-        (void)gtext_anim_computed_timing(&tm, ms.current_time, ms.playback_rate, false, &ct);
+        (void)gtext_anim_computed_timing(&etm, ms.current_time, ms.playback_rate, false, &ct);
         to = ct.phase == GTEXT_ANIM_PHASE_BEFORE ? GTEXT_CSS_TRANSITION_PHASE_BEFORE : ct.phase == GTEXT_ANIM_PHASE_ACTIVE ? GTEXT_CSS_TRANSITION_PHASE_ACTIVE : GTEXT_CSS_TRANSITION_PHASE_AFTER;
       }
       const GTEXT_CSS_Transition_Phase from = t->phase;
@@ -1828,7 +1890,9 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
         ideal[0] = -1.0;
       }
       else {
-        n = phase_events(from, to, t->delay, t->end_time - t->start_time, type, elapsed, ideal);
+        double ed, ea, ee;
+        timing_spans(&etm, &ed, &ea, &ee);
+        n = phase_events(from, to, ed, ea, ee, type, elapsed, ideal);
         t->active_both = tr_active_both(t, ms.current_time, ms.playback_rate);
       }
       double base, inv;
@@ -1842,7 +1906,7 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
       continue;
     }
     const GTEXT_CSS_Transition_Phase to = ready ? phase_at(t->start_time, t->end_time, time_ms) : (t->phase == GTEXT_CSS_TRANSITION_PHASE_IDLE ? GTEXT_CSS_TRANSITION_PHASE_BEFORE : t->phase);
-    const size_t n = phase_events(t->phase, to, t->delay, t->end_time - t->start_time, type, elapsed, ideal);
+    const size_t n = phase_events(t->phase, to, t->delay, t->end_time - t->start_time, 0.0, type, elapsed, ideal);
     sched_fill(n, ideal, t->start_time - t->delay, 1.0, true, time_ms, sched);
     events_add(events, t->id, t->generation, t->prop, t->pname, t->lpn, n, type, elapsed, sched);
     t->phase = to;
@@ -1947,6 +2011,39 @@ GTEXT_CSS_Status gtext_css_transition_set_animation_at(const GTEXT_CSS_Compute_C
   out->start_value = (GTEXT_CSS_String){t->start, t->ls};
   out->end_value = (GTEXT_CSS_String){t->end, t->le};
   const double local = out->current_time_ms;
+  if (t->m && t->replaced) {
+    /* the timing is the effect's that script gave the transition (or no effect's), and so are the phase and the progress at the Animation's current time and playback rate */
+    bool has_effect;
+    const GTEXT_Anim_Effect_Timing tm = tr_event_timing(t, &has_effect);
+    out->replaced = true;
+    out->has_effect = has_effect;
+    if (has_effect) {
+      out->effect_timing = tm;
+    }
+    GTEXT_Anim_Computed_Timing ct;
+    if (gtext_anim_computed_timing(&tm, out->animation.current_time, out->animation.playback_rate, false, &ct) != GTEXT_ANIM_OK) {
+      return GTEXT_CSS_E_INVALID;
+    }
+    out->delay_ms = tm.delay;
+    out->end_delay_ms = tm.end_delay;
+    out->duration_ms = tm.duration;
+    out->active_duration_ms = ct.active_duration;
+    out->end_time_ms = ct.end_time;
+    if (!out->animation.current_time.resolved) {
+      out->phase = GTEXT_CSS_TRANSITION_PHASE_IDLE;
+    }
+    else if (!has_effect) {
+      out->phase = out->animation.current_time.ms < 0 ? GTEXT_CSS_TRANSITION_PHASE_BEFORE : GTEXT_CSS_TRANSITION_PHASE_AFTER;
+    }
+    else {
+      out->phase = ct.phase == GTEXT_ANIM_PHASE_BEFORE ? GTEXT_CSS_TRANSITION_PHASE_BEFORE : ct.phase == GTEXT_ANIM_PHASE_ACTIVE ? GTEXT_CSS_TRANSITION_PHASE_ACTIVE : GTEXT_CSS_TRANSITION_PHASE_AFTER;
+    }
+    out->play_state = out->animation.play_state == GTEXT_ANIM_PLAY_IDLE ? GTEXT_CSS_TRANSITION_PLAY_IDLE : out->animation.play_state == GTEXT_ANIM_PLAY_PAUSED ? GTEXT_CSS_TRANSITION_PLAY_PAUSED :
+        out->animation.play_state == GTEXT_ANIM_PLAY_FINISHED ? GTEXT_CSS_TRANSITION_PLAY_FINISHED : GTEXT_CSS_TRANSITION_PLAY_RUNNING;
+    out->has_progress = has_effect && ct.has_progress;
+    out->progress = out->has_progress ? ct.progress : 0.0;
+    return GTEXT_CSS_OK;
+  }
   if (t->m) {
     /* the timing model's answer at the Animation's current time and playback rate (an idle Animation has no local time: no phase, no progress) */
     GTEXT_CSS_Easing * easing = NULL;

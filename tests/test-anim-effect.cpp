@@ -1190,6 +1190,22 @@ GTEXT_Anim_Animation * css_animation(Ew & w, const char * selector, size_t index
   return an;
 }
 
+/// `transitionProperty` of the transition an Animation holds (the CSSTransition object), whether or not getAnimations() has it ("" for none).
+std::string transition_property(Ew & w, GTEXT_Anim_Animation * an) {
+  for (size_t c = 0; c < gtext_anim_world_control_count(w.world); c++) {
+    GTEXT_Anim_Kind kind;
+    uint64_t id = 0;
+    GTEXT_Anim_Animation * a = nullptr;
+    if (gtext_anim_world_control_at(w.world, c, &kind, &id, &a) && a == an) {
+      bool found = false;
+      GTEXT_Anim_Info info{};
+      EXPECT_EQ(gtext_anim_world_find(w.world, kind, id, &found, &info), GTEXT_ANIM_OK);
+      return found ? std::string(info.name.data, info.name.length) : "";
+    }
+  }
+  return "";
+}
+
 void set_style(Ew & w, const char * selector, const std::string & text) {
   ASSERT_EQ(gtext_markup_element_set_attribute(w.m.el(selector), nullptr, nullptr, "style", text.data(), text.size()), GTEXT_MARKUP_OK);
 }
@@ -1309,7 +1325,8 @@ TEST(AnimEffectReplaced, TheEffectOfATransitionCanBeReplacedAndTheTransitionStay
   /* a null effect: no value of its own, and the transition is finished */
   ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 50000}), GTEXT_ANIM_OK);
   EXPECT_EQ(w.v("#t", "left"), "100px") << "style is updated: the end value";
-  EXPECT_EQ(w.list("#t"), "T:left");
+  EXPECT_EQ(w.list("#t"), "") << "\"An animation is relevant if its associated effect is relevant\": with none, getAnimations() does not have it";
+  EXPECT_EQ(transition_property(w, tr), "left") << "it still reports the original transition property";
 }
 
 /* "On an error no animation was made": animate() that fails for lack of memory leaves no animation of the world behind, whichever allocation it was. */
@@ -1649,7 +1666,9 @@ TEST(AnimEffectReplaced, ANullEffectOnAFreshCssAnimationOrTransitionIsNotANoOp) 
   EXPECT_EQ(st.play_state, GTEXT_ANIM_PLAY_FINISHED);
   ASSERT_EQ(gtext_anim_animation_state(tr, {true, 50000}, &st), GTEXT_ANIM_OK);
   EXPECT_EQ(st.play_state, GTEXT_ANIM_PLAY_FINISHED);
-  EXPECT_EQ(w.list("#t"), "T:left") << "a transition with no effect still returns the original transitionProperty";
+  EXPECT_EQ(transition_property(w, tr), "left") << "a transition with no effect still returns the original transitionProperty";
+  EXPECT_EQ(w.list("#t"), "") << "and is not relevant: it has no effect";
+  EXPECT_EQ(w.list("#a"), "") << "nor is the CSS animation";
 }
 
 /* "The after-change style ... excluding any styles from CSS Transitions": the effect of a transition is the transition's, whoever made it, so a style change event does not see the replaced effect in the style it
@@ -1985,4 +2004,134 @@ TEST(AnimEffectReplaced, ReplacedEffectsOfTransitionsAreStackedInTheCompositeOrd
   d.list("margin-left", {"40px", "40px"});
   ASSERT_EQ(gtext_anim_effect_set_keyframes(e2, d.get()), GTEXT_ANIM_OK);
   EXPECT_EQ(w.v("#u", "margin-left"), "30px") << "the later generation's effect (left's) is above top's";
+}
+
+namespace {
+
+/// One frame of the world as text: `type:name:elapsed` for each transition event.
+std::string transition_events(Ew & w) {
+  static const char * const names[] = {"animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel", "finish", "cancel", "remove"};
+  GTEXT_Anim_Events * ev = nullptr;
+  EXPECT_EQ(gtext_anim_world_update(w.world, &ev), GTEXT_ANIM_OK);
+  std::string out;
+  for (size_t i = 0; i < gtext_anim_events_count(ev); i++) {
+    GTEXT_Anim_Event e{};
+    EXPECT_TRUE(gtext_anim_events_at(ev, i, &e));
+    if (e.type < GTEXT_ANIM_EVENT_TRANSITIONRUN || e.type > GTEXT_ANIM_EVENT_TRANSITIONCANCEL) {
+      continue;
+    }
+    char buf[32];
+    std::snprintf(buf, sizeof buf, ":%g", e.elapsed_time);
+    out += std::string(out.empty() ? "" : " ") + names[e.type] + buf;
+  }
+  gtext_anim_events_free(ev);
+  return out;
+}
+
+}  // namespace
+
+/* Transitions 2, "Event dispatch": "references to the start delay, active duration, current iteration, iteration start, and iteration duration of a transition should be understood to refer to the corresponding
+   properties of the transition's associated effect" (css-transitions/event-dispatch.tentative.html, "negative end delay"): an effect script gives a transition decides its phases and the interval end. */
+TEST(AnimEffectReplaced, TheEventsOfATransitionFollowTheTimingOfTheEffectScriptGaveIt) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "margin-left: 0px; transition: margin-left 100s 100s");
+  w.flush("#t");
+  set_style(w, "#t", "margin-left: 100px; transition: margin-left 100s 100s");
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  EXPECT_EQ(transition_events(w), "transitionrun:0");
+  Arg a;
+  a.list("margin-left", {"0px", "100px"});
+  GTEXT_Anim_Effect_Options o = duration(100000);
+  o.timing.present |= GTEXT_ANIM_TIMING_END_DELAY;
+  o.timing.values.end_delay = -50000;
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#t"), a.get(), &o, &e), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, e, {true, 0}), GTEXT_ANIM_OK);
+  w.at(16);
+  EXPECT_EQ(transition_events(w), "transitionstart:0") << "the effect has no delay: it is active where the transition's 100s delay had it before its start";
+  ASSERT_EQ(gtext_anim_animation_finish(tr, {true, 16}), GTEXT_ANIM_OK);
+  w.at(32);
+  EXPECT_EQ(transition_events(w), "transitionend:50") << "the interval end: the effect ends 50s in, before its active duration does";
+}
+
+/* The same page, "Cancel the transition after clearing the target effect" and "Set null target effect after canceling the transition": a transition with no associated effect is in the phase after once it has a
+   current time (a transitionend), and owes nothing when it is cancelled from there; one that was cancelled first owes nothing when its effect goes. */
+TEST(AnimEffectReplaced, ATransitionWithoutAnEffectIsAfterAndOwesNoCancel) {
+  for (bool cancel_first : {false, true}) {
+    Ew w("<div id=t></div>");
+    w.at(0);
+    set_style(w, "#t", "margin-left: 0px; transition: margin-left 100s");
+    w.flush("#t");
+    set_style(w, "#t", "margin-left: 100px; transition: margin-left 100s");
+    w.flush("#t");
+    GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+    EXPECT_EQ(transition_events(w), "transitionrun:0 transitionstart:0");
+    w.at(16);
+    if (cancel_first) {
+      ASSERT_EQ(gtext_anim_animation_cancel(tr, {true, 16}), GTEXT_ANIM_OK);
+      EXPECT_EQ(transition_events(w), "transitioncancel:0");
+      ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 16}), GTEXT_ANIM_OK);
+      w.at(32);
+      EXPECT_EQ(transition_events(w), "") << "idle, with no effect: nothing";
+      w.at(48);
+      EXPECT_EQ(transition_events(w), "");
+      continue;
+    }
+    ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 16}), GTEXT_ANIM_OK);
+    EXPECT_EQ(transition_events(w), "transitionend:0") << "no effect: the phase after, with an interval end of 0";
+    ASSERT_EQ(gtext_anim_animation_cancel(tr, {true, 16}), GTEXT_ANIM_OK);
+    w.at(32);
+    EXPECT_EQ(transition_events(w), "") << "after -> idle owes nothing";
+    w.at(48);
+    EXPECT_EQ(transition_events(w), "");
+  }
+}
+
+/* A transition whose effect script made longer (two iterations of the transition's duration) runs until that effect ends: it does not complete at the end time of the transition (the next style change event
+   leaves it running, and getAnimations() has it, as the effect's whole timing says it is relevant). */
+TEST(AnimEffectReplaced, ATransitionRunsUntilTheEffectScriptGaveItEnds) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "margin-left: 0px; transition: margin-left 10s linear");
+  w.flush("#t");
+  set_style(w, "#t", "margin-left: 100px; transition: margin-left 10s linear");
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  EXPECT_EQ(transition_events(w), "transitionrun:0 transitionstart:0");
+  Arg a;
+  a.list("margin-left", {"0px", "200px"});
+  GTEXT_Anim_Effect_Options o = duration(10000);
+  o.timing.present |= GTEXT_ANIM_TIMING_ITERATIONS;
+  o.timing.values.iterations = 2;
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#t"), a.get(), &o, &e), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, e, {true, 0}), GTEXT_ANIM_OK);
+  w.at(15000);
+  w.flush("#t");
+  EXPECT_EQ(transition_events(w), "") << "still active: no transitionend at the 10s the transition had";
+  EXPECT_EQ(w.list("#t"), "T:margin-left");
+  EXPECT_EQ(w.v("#t", "margin-left"), "100px") << "half of the second iteration";
+  w.at(20000);
+  w.flush("#t");
+  EXPECT_EQ(transition_events(w), "transitionend:20");
+  EXPECT_EQ(w.list("#t"), "") << "completed with its effect";
+}
+
+/* "If the transition has no associated effect" comes before "If the transition has a pending play task": a transition made pending by the style change event whose effect script sets to null before the first
+   frame is in the phase after at that frame (its current time is held at 0), not pending. */
+TEST(AnimEffectReplaced, APendingTransitionWithoutAnEffectIsAfterAtTheFirstFrame) {
+  Ew w("<div id=t></div>");
+  w.at(0);
+  set_style(w, "#t", "margin-left: 0px; transition: margin-left 100s");
+  w.flush("#t");
+  set_style(w, "#t", "margin-left: 100px; transition: margin-left 100s");
+  w.flush("#t");
+  GTEXT_Anim_Animation * tr = css_animation(w, "#t");
+  GTEXT_Anim_Animation_State st;
+  ASSERT_EQ(gtext_anim_animation_state(tr, {true, 0}, &st), GTEXT_ANIM_OK);
+  ASSERT_TRUE(st.pending);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 0}), GTEXT_ANIM_OK);
+  EXPECT_EQ(transition_events(w), "transitionrun:0 transitionstart:0 transitionend:0");
 }
