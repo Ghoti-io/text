@@ -121,6 +121,11 @@ typedef struct {
   GTEXT_Anim_Promise_State ready;       ///< The state of the current ready promise.
   uint32_t finished_generation;         ///< The generation of the current finished promise.
   GTEXT_Anim_Promise_State finished;    ///< The state of the current finished promise.
+  bool auto_align;                      ///< Web Animations 2, "auto align start time": the start time is the start (the end for a negative rate) of the attachment range, set by gtext_anim_animation_auto_align().
+  double range_start;                   ///< The start of the attachment range on a progress-based timeline, in that timeline's percent (0 by default).
+  double range_end;                     ///< Its end (100 by default).
+  bool has_overall_progress;            ///< `overallProgress` is not `null`.
+  double overall_progress;              ///< Web Animations 2, "Calculating the overall progress of an animation": the current time over the associated effect end, from 0 to 1.
   bool play_state_override;             ///< Script has played or paused it (or reversed it, or set its start time, so that it moved to or from paused): the CSS animation it holds no longer follows `animation-play-state` (CSS Animations 2, "Animations").
 } GTEXT_Anim_Animation_State;
 
@@ -133,8 +138,46 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_animation_new(const GTEXT_Allocator * all
 /** @brief Release an animation; NULL is ignored. */
 GTEXT_API void gtext_anim_animation_free(GTEXT_Anim_Animation * animation);
 
-/** @brief "Set the timeline of an animation" (to `kind`). @return GTEXT_ANIM_OK; GTEXT_ANIM_NOT_SUPPORTED (to or from a progress-based timeline from another kind); GTEXT_ANIM_INVALID. */
+/**
+ * @brief Web Animations 2, "Setting the timeline of an animation" (to `kind`), for the timelines of one kind that are the same object (no change) or are not (a scroll timeline for another).
+ *
+ * The procedure reads the current time of the timeline the animation leaves and of the one it gets, so both are given. A move to a progress-based timeline (the animation then has an auto-aligned
+ * start time: "Set auto align start time to true", a start time and a hold time that are unresolved, a pending play task for an animation that was finished or running, and for a paused one a hold
+ * time of the previous progress times the effect end) and a move from one (the previous progress times the effect end is the new current time) preserve the progress, not the time. The effect end is
+ * in the unit of the timeline it is on: percent for a progress-based one.
+ * @param same_object Whether the new timeline is the object the animation has (the procedure then ends: "If new timeline is the same object as old timeline, abort"); for a change of kind it is false.
+ * @param old_now The current time of the old timeline (unresolved for none and for an inactive one). @param new_now The current time of the new one.
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM (nothing changed).
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_timeline_at(GTEXT_Anim_Animation * animation, GTEXT_Anim_Timeline_Kind kind, bool same_object, GTEXT_Anim_Time old_now, GTEXT_Anim_Time new_now);
+
+/** @brief "Set the timeline of an animation" (to `kind`; the timeline it has, if of the same kind, is the same object): gtext_anim_animation_set_timeline_at() with one time for both timelines. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM. */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_timeline(GTEXT_Anim_Animation * animation, GTEXT_Anim_Timeline_Kind kind, GTEXT_Anim_Time now);
+
+/**
+ * @brief Attach the animation to a range of its progress-based timeline (`animation-range`): the start and the end of the range as percentages of the timeline (timeline.h: gtext_anim_timeline_attachment_range()),
+ * 0 and 100 for the whole timeline. The effect fills the range: its normalized timing is made for a duration of `end - start` (gtext_anim_timing_normalize()), and the auto-aligned start time is the start (the end
+ * for a negative playback rate) of the range. The range is kept for any timeline, and read for a progress-based one.
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (not finite numbers, or an end before the start); GTEXT_ANIM_OOM.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_attachment_range(GTEXT_Anim_Animation * animation, double start, double end, GTEXT_Anim_Time now);
+
+/**
+ * @brief "Calculating an auto-aligned start time", for the host that has updated its timelines ("update their current time ... the start time of any attached animation is conditionally updated"): when the
+ * animation has an auto-aligned start time, an active timeline and is not idle (or paused with a hold time), its start time becomes the start of its attachment range (the end for a negative effective playback
+ * rate), the pending playback rate is applied, and the hold time is cleared. Every other case is a no-op. The finished state is updated after it.
+ * @param now The current time of the timeline, after its update. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_auto_align(GTEXT_Anim_Animation * animation, GTEXT_Anim_Time now);
+
+/** @brief Set or clear the "auto align start time" flag: for an owner that makes the animation of a CSS animation on a progress-based timeline, which has an auto-aligned start time from the moment it is made. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_auto_align(GTEXT_Anim_Animation * animation, bool auto_align);
+
+/** @brief The timing the animation plays its effect with: for a progress-based timeline the normalized timing of gtext_anim_timing_normalize() for the attachment range, else the specified one. @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (no effect). */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_used_timing(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Effect_Timing * out);
+
+/** @brief "Validating a CSSNumberish time": a time that is a percentage is valid on a progress-based timeline only, and a duration on any other. @param is_percent Whether the value is a `CSSNumericValue` with percent units. @return GTEXT_ANIM_OK; GTEXT_ANIM_TYPE_ERROR; GTEXT_ANIM_INVALID. */
+GTEXT_API GTEXT_Anim_Status gtext_anim_animation_validate_time(const GTEXT_Anim_Animation * animation, bool is_percent);
 
 /**
  * @brief "Set the associated effect of an animation": the timing of the new effect, or NULL for none. The easing of the timing is not owned and must outlive the animation.

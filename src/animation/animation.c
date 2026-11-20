@@ -26,6 +26,7 @@
 #include <ghoti.io/text/animation/animation.h>
 
 #include "animation_internal.h"
+#include "../css/css_readings.h"
 
 #include <float.h>
 #include <stdlib.h>
@@ -41,8 +42,10 @@ struct GTEXT_Anim_Animation {
   GTEXT_Anim_Timeline_Kind timeline;
   bool has_effect;
   GTEXT_Anim_Effect * effect_obj;     ///< The keyframe effect object the animation holds (effect.h), or NULL: borrowed; the effect's `animation` is this one.
-  GTEXT_Anim_Effect_Timing timing;
-  double effect_end;
+  GTEXT_Anim_Effect_Timing timing;    ///< The timing as it was specified (`getTiming()`); the effect of a progress-based timeline is a normalized one (used_timing()).
+  double effect_end;                  ///< The end time of the timing the animation uses (the normalized one under a progress-based timeline): "associated effect end".
+  bool auto_align;                    ///< Web Animations 2, "auto align start time": the start time is the start (or the end) of the attachment range, set when the timeline updates.
+  double range_start, range_end;      ///< The attachment range on a progress-based timeline, in the timeline's percent (0 and 100 unless the animation is attached to a range).
   GTEXT_Anim_Time hold, start, previous_current;
   GTEXT_Anim_Time idle_from;          ///< The current time the animation had when script last made it idle (`cancel()`, or a timeline it lost): the moment CSS Animations 2 and CSS Transitions 2 measure a cancellation at.
   double rate;
@@ -63,6 +66,7 @@ struct GTEXT_Anim_Animation {
 };
 
 static const GTEXT_Anim_Time UNRESOLVED = {false, 0.0};
+#define UNRESOLVED_TIME UNRESOLVED
 
 /* An infinite effect end, without <math.h>. */
 static bool is_infinite(double x) {
@@ -86,6 +90,28 @@ static GTEXT_Anim_Time timeline_time(const GTEXT_Anim_Animation * a, GTEXT_Anim_
 
 static bool finite_timeline(const GTEXT_Anim_Animation * a) {
   return a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS;
+}
+
+/* The timing an animation's effect is played with: "normalize specified timing" (Web Animations 2, "Animations") fills the attachment range of a progress-based timeline with the specified timing, and the
+ * specified timing is used as it is under any other. */
+static GTEXT_Anim_Status used_timing(const GTEXT_Anim_Animation * a, GTEXT_Anim_Effect_Timing * out) {
+  if (finite_timeline(a)) {
+    return gtext_anim_timing_normalize(&a->timing, a->range_end - a->range_start, out);
+  }
+  *out = a->timing;
+  return GTEXT_ANIM_OK;
+}
+
+/* The end time of the used timing, again: after the timing, the timeline or the range changed. */
+static void refresh_end(GTEXT_Anim_Animation * a) {
+  GTEXT_Anim_Effect_Timing t;
+  GTEXT_Anim_Computed_Timing c;
+  if (!a->has_effect) {
+    a->effect_end = 0.0;
+  }
+  else if (used_timing(a, &t) == GTEXT_ANIM_OK && gtext_anim_computed_timing(&t, UNRESOLVED_TIME, 1.0, false, &c) == GTEXT_ANIM_OK) {
+    a->effect_end = c.end_time;
+  }
 }
 
 static double effective_rate(const GTEXT_Anim_Animation * a) {
@@ -288,6 +314,7 @@ static GTEXT_Anim_Status silently_set_current_time(GTEXT_Anim_Animation * a, GTE
   if (!seek.resolved) {
     return current_time(a, now, true).resolved ? GTEXT_ANIM_TYPE_ERROR : GTEXT_ANIM_OK;
   }
+  a->auto_align = false;   /* "Set auto align start time to false" */
   if (a->hold.resolved || !a->start.resolved || !active(a, now) || a->rate == 0.0) {
     a->hold = seek;
   } else {
@@ -325,7 +352,11 @@ static GTEXT_Anim_Status do_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, 
   const GTEXT_Anim_Time cur = current_time(a, now, true);
   const double r = effective_rate(a);
   const double end = effect_end(a);
-  if (auto_rewind) {
+  /* Web Animations 2, "Playing an animation": "Let enable seek be true if the auto-rewind flag is true and has finite timeline is false": an animation on a progress-based timeline is not seeked, its start
+   * time is aligned with its attachment range when the timeline updates (auto_align()) */
+  const bool has_finite = finite_timeline(a);
+  const bool enable_seek = auto_rewind && !has_finite;
+  if (enable_seek) {
     if (r >= 0 && (!cur.resolved || cur.ms < 0 || cur.ms >= end)) {
       seek = at(0.0);
     } else if (r < 0 && (!cur.resolved || cur.ms <= 0 || cur.ms > end)) {
@@ -335,20 +366,19 @@ static GTEXT_Anim_Status do_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, 
       seek = at(end);
     }
   }
-  if (!seek.resolved && !a->start.resolved && !cur.resolved) {
+  if (!has_finite && !seek.resolved && !a->start.resolved && !cur.resolved) {
     seek = at(0.0);
   }
   if (reserve_room(a) != GTEXT_ANIM_OK) {
     return GTEXT_ANIM_OOM;
   }
   if (seek.resolved) {
-    if (finite_timeline(a)) {
-      a->start = seek;
-      a->hold = UNRESOLVED;
-      apply_pending_rate(a);
-    } else {
-      a->hold = seek;
-    }
+    a->hold = seek;
+  }
+  if (has_finite && auto_rewind) {
+    /* "Set the flag auto align start time to true. Set the animation's hold time to previous current time." */
+    a->auto_align = true;
+    a->hold = cur;
   }
   if (a->hold.resolved) {
     a->start = UNRESOLVED;
@@ -358,7 +388,7 @@ static GTEXT_Anim_Status do_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, 
     a->pending_pause = false;
     has_pending_ready_promise = true;
   }
-  if (!a->hold.resolved && !seek.resolved && !aborted_pause && !a->has_pending_rate) {
+  if (!a->hold.resolved && !seek.resolved && !aborted_pause && !a->has_pending_rate && !(GTEXT_CSS_READING_PLAY_ON_FINITE_ALWAYS_SCHEDULES && has_finite && auto_rewind)) {
     return GTEXT_ANIM_OK;
   }
   if (!has_pending_ready_promise) {
@@ -375,7 +405,10 @@ static GTEXT_Anim_Status do_pause(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now)
     return GTEXT_ANIM_OK;
   }
   GTEXT_Anim_Time seek = UNRESOLVED;
-  if (!current_time(a, now, true).resolved) {
+  /* Web Animations 2, "Pausing an animation": the seek is only for an animation that has no finite timeline; one that has, and has no current time, aligns its start time with the attachment range */
+  const bool has_finite = finite_timeline(a);
+  const bool no_time = !current_time(a, now, true).resolved;
+  if (no_time && !has_finite) {
     if (a->rate >= 0) {
       seek = at(0.0);
     } else if (is_infinite(effect_end(a))) {
@@ -388,11 +421,10 @@ static GTEXT_Anim_Status do_pause(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now)
     return GTEXT_ANIM_OOM;
   }
   if (seek.resolved) {
-    if (finite_timeline(a)) {
-      a->start = seek;
-    } else {
-      a->hold = seek;
-    }
+    a->hold = seek;
+  }
+  if (has_finite && no_time) {
+    a->auto_align = true;
   }
   bool has_pending_ready_promise = false;
   if (a->pending_play) {
@@ -440,6 +472,7 @@ static void do_cancel(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   }
   a->hold = UNRESOLVED;
   a->start = UNRESOLVED;
+  a->auto_align = false;
 }
 
 /* "Finish an animation". */
@@ -553,6 +586,8 @@ GTEXT_Anim_Status gtext_anim_animation_new(const GTEXT_Allocator * allocator, GT
   a->alloc = al;
   a->timeline = timeline;
   a->rate = 1.0;
+  a->range_start = 0.0;
+  a->range_end = 100.0;
   a->hold = UNRESOLVED;
   a->start = UNRESOLVED;
   a->previous_current = UNRESOLVED;
@@ -576,27 +611,118 @@ void gtext_anim_animation_free(GTEXT_Anim_Animation * animation) {
   gtext_allocator_free(&al, animation);
 }
 
-GTEXT_Anim_Status gtext_anim_animation_set_timeline(GTEXT_Anim_Animation * a, GTEXT_Anim_Timeline_Kind kind, GTEXT_Anim_Time now) {
+/* Schedule a pending play task, as "play an animation" does where it has no ready promise of its own to keep: the task that is waiting stays, and a new ready promise is made for one that is not. */
+static void schedule_play_task(GTEXT_Anim_Animation * a) {
+  if (!a->pending_play && !a->pending_pause) {
+    new_ready_promise(a, GTEXT_ANIM_PROMISE_PENDING);
+  }
+  a->pending_pause = false;
+  a->pending_play = true;
+}
+
+/* Web Animations 2, "Setting the timeline of an animation". `old_now` is the current time of the timeline the animation is leaving, `new_now` that of the one it gets. */
+GTEXT_Anim_Status gtext_anim_animation_set_timeline_at(GTEXT_Anim_Animation * a, GTEXT_Anim_Timeline_Kind kind, bool same_object, GTEXT_Anim_Time old_now, GTEXT_Anim_Time new_now) {
   ENTER(a);
   if (kind != GTEXT_ANIM_TIMELINE_NONE && kind != GTEXT_ANIM_TIMELINE_DOCUMENT && kind != GTEXT_ANIM_TIMELINE_PROGRESS) {
     return GTEXT_ANIM_INVALID;
   }
-  if (kind == a->timeline) {
+  if (same_object && kind == a->timeline) {
     return GTEXT_ANIM_OK;
   }
-  if (kind == GTEXT_ANIM_TIMELINE_PROGRESS || a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS) {
-    return GTEXT_ANIM_NOT_SUPPORTED;
+  const GTEXT_Anim_Play_State previous_state = play_state(a, old_now);
+  const GTEXT_Anim_Time previous_time = current_time(a, old_now, true);
+  /* "Set previous progress": unresolved, zero for an end time of zero, else the current time over the end time */
+  GTEXT_Anim_Time previous_progress = UNRESOLVED;
+  if (previous_time.resolved) {
+    previous_progress = at(effect_end(a) == 0.0 ? 0.0 : previous_time.ms / effect_end(a));
   }
-  if (kind == GTEXT_ANIM_TIMELINE_NONE && play_state(a, now) != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {
+  const bool from_finite = finite_timeline(a);
+  if (kind == GTEXT_ANIM_TIMELINE_NONE && previous_state != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {
     /* an animation that loses its timeline while it plays has no current time any more: it is idle, from the time it had */
-    a->idle_from = current_time(a, now, true);
+    a->idle_from = previous_time;
   }
   a->timeline = kind;
+  refresh_end(a);   /* the end time of the effect is in the unit of the timeline it is on now */
+  const bool to_finite = finite_timeline(a);
+  if (to_finite) {
+    apply_pending_rate(a);
+    a->auto_align = true;
+    a->start = UNRESOLVED;
+    a->hold = UNRESOLVED;
+    if (previous_state == GTEXT_ANIM_PLAY_FINISHED || previous_state == GTEXT_ANIM_PLAY_RUNNING) {
+      schedule_play_task(a);
+    }
+    if (previous_state == GTEXT_ANIM_PLAY_PAUSED && previous_progress.resolved) {
+      a->hold = at(previous_progress.ms * effect_end(a));
+    }
+  }
+  else if (from_finite && previous_progress.resolved) {
+    (void)do_set_current_time(a, at(previous_progress.ms * effect_end(a)), new_now);
+  }
   if (a->start.resolved) {
     a->hold = UNRESOLVED;
   }
+  update_finished(a, new_now, false, false);
+  return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_set_timeline(GTEXT_Anim_Animation * a, GTEXT_Anim_Timeline_Kind kind, GTEXT_Anim_Time now) {
+  if (!a) {
+    return GTEXT_ANIM_INVALID;
+  }
+  return gtext_anim_animation_set_timeline_at(a, kind, true, now, now);
+}
+
+GTEXT_Anim_Status gtext_anim_animation_set_attachment_range(GTEXT_Anim_Animation * a, double start, double end, GTEXT_Anim_Time now) {
+  ENTER(a);
+  if (!(start == start) || !(end == end) || start > DBL_MAX || end > DBL_MAX || start < -DBL_MAX || end < -DBL_MAX || end < start) {
+    return GTEXT_ANIM_INVALID;
+  }
+  a->range_start = start;
+  a->range_end = end;
+  refresh_end(a);
   update_finished(a, now, false, false);
   return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_auto_align(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
+  ENTER(a);
+  /* "Calculating an auto-aligned start time" (Web Animations 2, "Auto-aligning the start time"): every abort is a no-op */
+  if (!a->auto_align || !active(a, now)) {
+    return GTEXT_ANIM_OK;
+  }
+  const GTEXT_Anim_Play_State state = play_state(a, now);
+  if (state == GTEXT_ANIM_PLAY_IDLE || (state == GTEXT_ANIM_PLAY_PAUSED && a->hold.resolved)) {
+    return GTEXT_ANIM_OK;
+  }
+  a->start = at(effective_rate(a) >= 0 ? a->range_start : a->range_end);
+  apply_pending_rate(a);
+  a->hold = UNRESOLVED;
+  update_finished(a, now, false, false);
+  return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_set_auto_align(GTEXT_Anim_Animation * a, bool auto_align) {
+  if (!a) {
+    return GTEXT_ANIM_INVALID;
+  }
+  a->auto_align = auto_align;
+  return GTEXT_ANIM_OK;
+}
+
+GTEXT_Anim_Status gtext_anim_animation_used_timing(const GTEXT_Anim_Animation * a, GTEXT_Anim_Effect_Timing * out) {
+  if (!a || !out || !a->has_effect) {
+    return GTEXT_ANIM_INVALID;
+  }
+  return used_timing(a, out);
+}
+
+GTEXT_Anim_Status gtext_anim_animation_validate_time(const GTEXT_Anim_Animation * a, bool is_percent) {
+  if (!a) {
+    return GTEXT_ANIM_INVALID;
+  }
+  /* "Validating a CSSNumberish time": a progress-based timeline takes percentages, any other timeline takes durations */
+  return is_percent == finite_timeline(a) ? GTEXT_ANIM_OK : GTEXT_ANIM_TYPE_ERROR;
 }
 
 bool gtext_anim_animation_idle_from(const GTEXT_Anim_Animation * a, GTEXT_Anim_Time * out) {
@@ -620,8 +746,8 @@ GTEXT_Anim_Status gtext_anim_animation_set_effect(GTEXT_Anim_Animation * a, cons
       return st;
     }
     a->timing = *timing;
-    a->effect_end = c.end_time;
     a->has_effect = true;
+    refresh_end(a);
   } else {
     a->has_effect = false;
     a->effect_end = 0.0;
@@ -662,7 +788,7 @@ GTEXT_Anim_Status gtext_anim_animation_update_effect_timing(GTEXT_Anim_Animation
     return st;
   }
   a->timing = next;
-  a->effect_end = c.end_time;
+  refresh_end(a);
   update_finished(a, now, false, false);
   return GTEXT_ANIM_OK;
 }
@@ -692,6 +818,22 @@ GTEXT_Anim_Status gtext_anim_animation_state(const GTEXT_Anim_Animation * a, GTE
   out->finished_generation = a->finished_generation;
   out->finished = a->finished;
   out->play_state_override = a->play_state_override;
+  out->auto_align = a->auto_align;
+  out->range_start = a->range_start;
+  out->range_end = a->range_end;
+  /* Web Animations 2, "Calculating the overall progress of an animation" */
+  if (a->has_effect && out->current_time.resolved) {
+    const double end = effect_end(a), cur = out->current_time.ms;
+    out->has_overall_progress = true;
+    if (end == 0.0) {
+      out->overall_progress = cur < 0.0 ? 0.0 : 1.0;
+    } else if (is_infinite(end)) {
+      out->overall_progress = 0.0;
+    } else {
+      const double p = cur / end;
+      out->overall_progress = p < 0.0 ? 0.0 : (p > 1.0 ? 1.0 : p);
+    }
+  }
   return GTEXT_ANIM_OK;
 }
 
@@ -707,6 +849,7 @@ GTEXT_Anim_Status gtext_anim_animation_set_start_time(GTEXT_Anim_Animation * a, 
   if (!active(a, now) && start.resolved) {
     a->hold = UNRESOLVED;
   }
+  a->auto_align = false;   /* "Set auto align start time to false" */
   const GTEXT_Anim_Time previous = current_time(a, now, true);
   apply_pending_rate(a);
   a->start = start;
@@ -834,7 +977,11 @@ GTEXT_Anim_Status gtext_anim_animation_remove_replaced(GTEXT_Anim_Animation * a,
   }
   /* "in effect": the active time of the effect is resolved */
   GTEXT_Anim_Computed_Timing c;
-  GTEXT_Anim_Status st = gtext_anim_computed_timing(&a->timing, current_time(a, now, true), a->rate, false, &c);
+  GTEXT_Anim_Effect_Timing used;
+  GTEXT_Anim_Status st = used_timing(a, &used);
+  if (st == GTEXT_ANIM_OK) {
+    st = gtext_anim_computed_timing(&used, current_time(a, now, true), a->rate, false, &c);
+  }
   if (st != GTEXT_ANIM_OK || !c.in_effect || a->replace != GTEXT_ANIM_REPLACE_ACTIVE) {
     return st;
   }
@@ -850,6 +997,11 @@ GTEXT_Anim_Status gtext_anim_animation_remove_replaced(GTEXT_Anim_Animation * a,
 GTEXT_Anim_Status gtext_anim_animation_run_pending(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   ENTER(a);
   if ((!a->pending_play && !a->pending_pause) || !active(a, now)) {
+    return GTEXT_ANIM_OK;
+  }
+  if (!a->hold.resolved && !a->start.resolved) {
+    /* Web Animations 2, "Waiting for the associated effect": ready needs "the animation's hold time or start time is resolved": an animation on a progress-based timeline that has neither waits for the
+     * timeline's update to align its start time (auto_align()) */
     return GTEXT_ANIM_OK;
   }
   const double ready = now.ms;

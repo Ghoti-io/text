@@ -171,6 +171,43 @@ GTEXT_Anim_Status gtext_anim_easing_parse(const GTEXT_CSS_Registry * registry, c
 
 /* ---- the timing model --------------------------------------------------------------------------------------------------------------------------- */
 
+/* Web Animations 2, "Animations": "normalize specified timing" for an effect whose animation has a progress-based timeline. */
+GTEXT_Anim_Status gtext_anim_timing_normalize(const GTEXT_Anim_Effect_Timing * specified, double timeline_duration, GTEXT_Anim_Effect_Timing * out) {
+  if (!specified || !out || is_nan(timeline_duration) || is_infinite(timeline_duration) || timeline_duration < 0.0) {
+    return GTEXT_ANIM_INVALID;
+  }
+  GTEXT_Anim_Effect_Timing t = *specified;
+  const double count = specified->iterations;
+  if (specified->duration_auto) {
+    /* "If the iteration duration is auto ... Set start delay and end delay to 0, as it is not possible to mix time and proportions"; the used iteration duration is the intrinsic iteration duration: "the
+     * remaining range is divided by its iteration count" (Scroll-driven Animations 1, "Finite Timeline Calculations"), which is zero for an infinite count ("each iteration duration ... will be zero") and, as
+     * a count of zero leaves nothing to divide, for that */
+    t.delay = 0.0;
+    t.end_delay = 0.0;
+    t.duration = (count == 0.0 || is_infinite(count)) ? 0.0 : timeline_duration / count;
+    t.duration_auto = false;
+  }
+  else {
+    /* "Let total time be equal to end time ... start delay = specified start delay / total time * timeline duration" and the same for the iteration duration and the end delay. A total time that is zero or
+     * infinite has no proportion: every member of it is 0 (a zero divided by zero, and a finite number divided by infinity, as the arithmetic gives where it is defined). */
+    const double dur = specified->duration;
+    const double active = (dur == 0.0 || count == 0.0) ? 0.0 : dur * count;
+    const double total = max2(specified->delay + active + specified->end_delay, 0.0);
+    if (total == 0.0 || is_infinite(total) || is_nan(total)) {
+      t.delay = 0.0;
+      t.end_delay = 0.0;
+      t.duration = 0.0;
+    }
+    else {
+      t.delay = specified->delay / total * timeline_duration;
+      t.duration = dur / total * timeline_duration;
+      t.end_delay = specified->end_delay / total * timeline_duration;
+    }
+  }
+  *out = t;
+  return GTEXT_ANIM_OK;
+}
+
 GTEXT_Anim_Status gtext_anim_computed_timing(const GTEXT_Anim_Effect_Timing * t, GTEXT_Anim_Time local, double playback_rate, bool endpoint_inclusive, GTEXT_Anim_Computed_Timing * out) {
   if (!t || !out) {
     return GTEXT_ANIM_INVALID;

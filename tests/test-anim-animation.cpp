@@ -677,22 +677,38 @@ TEST(AnimAnimation, SettingAnInvalidEffectIsATypeErrorAndChangesNothing) {
   EXPECT_EQ(x.st(T(0)).effect_end, 1000.0);
 }
 
-TEST(AnimAnimation, SettingTheTimelineKeepsAHeldTimeAndRefusesAProgressBasedOne) {
+TEST(AnimAnimation, SettingTheTimelineKeepsAHeldTimeAndKeepsTheProgressOnAProgressBasedOne) {
   A x(GTEXT_ANIM_TIMELINE_NONE);
   ASSERT_EQ(gtext_anim_animation_set_current_time(x.a, T(200), kNone), GTEXT_ANIM_OK);
   ASSERT_EQ(gtext_anim_animation_set_timeline(x.a, GTEXT_ANIM_TIMELINE_DOCUMENT, T(0)), GTEXT_ANIM_OK);
   EXPECT_EQ(x.line(T(0)), "paused cur=200 start=null") << "the hold time stays while the start time is unresolved";
-  EXPECT_EQ(gtext_anim_animation_set_timeline(x.a, GTEXT_ANIM_TIMELINE_PROGRESS, T(0)), GTEXT_ANIM_NOT_SUPPORTED);
+  /* Web Animations 2, "Setting the timeline of an animation": the previous progress (200 of 1000) is kept, in the unit of the new timeline (a percent: the effect fills 100) */
+  ASSERT_EQ(gtext_anim_animation_set_timeline_at(x.a, GTEXT_ANIM_TIMELINE_PROGRESS, false, T(0), T(30)), GTEXT_ANIM_OK);
+  EXPECT_EQ(x.line(T(30)), "paused cur=20 start=null");
+  EXPECT_EQ(x.st(T(30)).effect_end, 100.0);
+  /* and back: the progress again, in milliseconds */
+  ASSERT_EQ(gtext_anim_animation_set_timeline_at(x.a, GTEXT_ANIM_TIMELINE_DOCUMENT, false, T(30), T(500)), GTEXT_ANIM_OK);
+  EXPECT_EQ(x.line(T(500)), "paused cur=200 start=null");
+  EXPECT_EQ(x.st(T(500)).effect_end, 1000.0);
 }
 
-TEST(AnimAnimation, AProgressBasedTimelineSetsTheStartTimeInsteadOfTheHoldTimeWhenItPlaysAndPauses) {
+TEST(AnimAnimation, PlayingAnIdleAnimationOnAProgressBasedTimelineIsPendingUntilTheStartTimeIsAligned) {
   A x(GTEXT_ANIM_TIMELINE_PROGRESS);
   ASSERT_EQ(gtext_anim_animation_play(x.a, T(0)), GTEXT_ANIM_OK);
-  EXPECT_EQ(x.line(T(0)), "running cur=0 start=0 pending") << "a finite timeline is played at its own time, not held";
+  EXPECT_EQ(x.line(T(0)), "running cur=null start=null pending") << "scroll-timelines/play-animation.html: play() then startTime is null";
+  EXPECT_TRUE(x.st(T(0)).auto_align);
   ASSERT_EQ(gtext_anim_animation_run_pending(x.a, T(0)), GTEXT_ANIM_OK);
+  EXPECT_EQ(x.line(T(0)), "running cur=null start=null pending") << "the task waits for a start time or a hold time";
+  ASSERT_EQ(gtext_anim_animation_auto_align(x.a, T(0)), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_run_pending(x.a, T(0)), GTEXT_ANIM_OK);
+  EXPECT_EQ(x.line(T(0)), "running cur=0 start=0") << "ready: the start time is the start of the range";
+  EXPECT_EQ(x.notes(), "RR2");
   A y(GTEXT_ANIM_TIMELINE_PROGRESS);
-  ASSERT_EQ(gtext_anim_animation_pause(y.a, T(0)), GTEXT_ANIM_OK);
-  EXPECT_EQ(y.line(T(0)), "paused cur=0 start=0 pending");
+  ASSERT_EQ(gtext_anim_animation_pause(y.a, T(30)), GTEXT_ANIM_OK);
+  EXPECT_EQ(y.line(T(30)), "paused cur=null start=null pending") << "a pause with no current time on a progress-based timeline is not seeked either";
+  ASSERT_EQ(gtext_anim_animation_auto_align(y.a, T(30)), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_run_pending(y.a, T(30)), GTEXT_ANIM_OK);
+  EXPECT_EQ(y.line(T(30)), "paused cur=30 start=null") << "the pause task holds the time it was ready at";
 }
 
 /* ---- the replace state and the remove event ---- */

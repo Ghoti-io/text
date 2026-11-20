@@ -204,6 +204,18 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_timing_update(GTEXT_Anim_Effect_Timing * 
 GTEXT_API GTEXT_Anim_Status gtext_anim_easing_parse(const GTEXT_CSS_Registry * registry, const char * text, size_t length, const GTEXT_Allocator * allocator, GTEXT_CSS_Easing ** out);
 
 /**
+ * @brief Web Animations 2, "Animations": the timing of an effect whose animation is associated with a progress-based timeline ("normalize specified timing"), in the unit of that timeline (percent).
+ *
+ * With a specified iteration duration of `auto` the delays are 0 and the iteration duration is `timeline_duration / iterations` (0 for an infinite count or a count of 0); otherwise the delays and the
+ * duration are made proportions of `timeline_duration`: each is divided by the effect's *specified* end time and multiplied by it, so the effect fills `timeline_duration` exactly (an end time of zero or
+ * infinity gives 0 for each member: there is no proportion). Iterations, iteration start, fill, direction and easing are as specified.
+ *
+ * @param specified The effect's timing as the author gave it. @param timeline_duration The duration the effect fills: the timeline's 100% or, for an animation attached to a range of it, the length of that range
+ * in the timeline's percent. @param out Receives the normalized timing (`duration_auto` false). @return GTEXT_ANIM_OK; GTEXT_ANIM_INVALID (NULL, or a duration that is negative, infinite or NaN).
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_timing_normalize(const GTEXT_Anim_Effect_Timing * specified, double timeline_duration, GTEXT_Anim_Effect_Timing * out);
+
+/**
  * @brief The timing model for one effect at one local time: `getComputedTiming()` and everything it is made of.
  *
  * @param timing The effect's timing; not validated here (a value a caller made without gtext_anim_timing_validate() gives a result for the arithmetic it has). Not NULL.
