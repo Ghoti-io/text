@@ -77,6 +77,7 @@ GTEXT_API void gtext_css_atrule_set_free(GTEXT_CSS_Atrule_Set * set);
 
 /**
  * @brief Collect the at-rules of a tree, in document order. Rules the pin recognizes but the set does not collect are ignored; an at-rule invalid by the registry is dropped.
+ *   The tree is only read: what the set collects is its own, and the tree may be freed as soon as the call returns.
  *
  * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a frozen set); GTEXT_CSS_E_UNSUPPORTED (see `conditions`); GTEXT_CSS_E_LIMIT_DEPTH; GTEXT_CSS_E_LIMIT_DESCRIPTORS; GTEXT_CSS_E_LIMIT_LAYERS; GTEXT_CSS_E_OOM.
  */

@@ -24,6 +24,9 @@
  * The at-rule set (css_atrule_set.h): collection through conditions and layers, cascade order, and the finds.
  */
 
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -284,4 +287,97 @@ TEST(CssAtruleSet, LayerNamesWithEscapesAndKeywords) {
   Sheets s({"@layer \\.b { @layer a.b { @keyframes k { from { color: red } } } } @layer initial { @keyframes j { from { color: red } } } @layer a, revert;"}, cd.c);
   EXPECT_EQ(s.add_status, GTEXT_CSS_OK);
   EXPECT_NE(gtext_css_atrule_set_keyframes(s.set, "k", 1), nullptr);
+}
+
+namespace {
+
+/// An allocator that overwrites a block with 0xA5 as it frees it, so a read of freed memory reads garbage in an ordinary build rather than whatever happened to be left
+/// there. Each block carries its size in a 16-byte header.
+struct PoisoningAllocator {
+  GTEXT_Allocator allocator{};
+  static constexpr size_t kHeader = 16;
+  static void * grab(size_t size) {
+    unsigned char * p = static_cast<unsigned char *>(std::malloc(kHeader + size));
+    if (!p) {
+      return nullptr;
+    }
+    std::memcpy(p, &size, sizeof size);
+    return p + kHeader;
+  }
+  static void poison_and_free(void * memory) {
+    if (!memory) {
+      return;
+    }
+    unsigned char * p = static_cast<unsigned char *>(memory) - kHeader;
+    size_t size;
+    std::memcpy(&size, p, sizeof size);
+    std::memset(p, 0xA5, kHeader + size);
+    std::free(p);
+  }
+  PoisoningAllocator() {
+    allocator.ctx = this;
+    allocator.malloc_fn = [](void *, size_t size) -> void * { return grab(size ? size : 1); };
+    allocator.calloc_fn = [](void *, size_t count, size_t size) -> void * {
+      if (size && count > (SIZE_MAX - kHeader) / size) {
+        return nullptr;
+      }
+      const size_t n = count && size ? count * size : 1;
+      void * p = grab(n);
+      if (p) {
+        std::memset(p, 0, n);
+      }
+      return p;
+    };
+    allocator.realloc_fn = [](void *, void * old, size_t size) -> void * {
+      void * p = grab(size ? size : 1);
+      if (p && old) {
+        size_t was;
+        std::memcpy(&was, static_cast<unsigned char *>(old) - kHeader, sizeof was);
+        std::memcpy(p, old, was < size ? was : size);
+        poison_and_free(old);
+      }
+      return p;
+    };
+    allocator.free_fn = [](void *, void * memory) { poison_and_free(memory); };
+  }
+};
+
+}  // namespace
+
+// The set only reads the trees it is given: what it collects is its own, so a tree may be freed as soon as it is added. A test harness kept its tree for the life of the
+// process on the opposite belief. Asked with an allocator that poisons what it frees, so that a set still pointing into the tree reads 0xA5 rather than the old bytes.
+TEST(CssAtruleSet, ASetDoesNotBorrowFromItsTrees) {
+  PoisoningAllocator poison;
+  GTEXT_CSS_Parse_Options po = gtext_css_parse_options_default();
+  po.allocator = &poison.allocator;
+  const char css[] = "@keyframes spin { from { color: red; width: 0 } to { color: blue; width: 100px } } @layer a { @keyframes \"quoted\" { 50% { opacity: .5 } } }";
+  GTEXT_CSS_Tree * tree = nullptr;
+  ASSERT_EQ(gtext_css_parse_stylesheet(css, sizeof css - 1, &po, &tree, nullptr), GTEXT_CSS_OK);
+  GTEXT_CSS_Atrule_Set_Options o = gtext_css_atrule_set_options_default();
+  GTEXT_CSS_Atrule_Set * set = nullptr;
+  ASSERT_EQ(gtext_css_atrule_set_new(R(), &o, &set), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_css_atrule_set_add_tree(set, tree), GTEXT_CSS_OK);
+  gtext_css_tree_free(tree);
+  ASSERT_EQ(gtext_css_atrule_set_freeze(set), GTEXT_CSS_OK);
+
+  const GTEXT_CSS_Keyframes * k = gtext_css_atrule_set_keyframes(set, "spin", 4);
+  ASSERT_NE(k, nullptr);
+  EXPECT_EQ(S(k->name), "spin");
+  ASSERT_EQ(k->frame_count, 2u);
+  ASSERT_EQ(k->frames[0].property_count, 2u);
+  EXPECT_EQ(S(k->frames[0].properties[0].name), "color");
+  EXPECT_EQ(S(k->frames[0].properties[0].text), "red");
+  EXPECT_EQ(S(k->frames[1].properties[1].name), "width");
+  EXPECT_EQ(S(k->frames[1].properties[1].text), "100px");
+  size_t length = 0;
+  const char * at = gtext_css_atrule_name(k->rule, &length);
+  EXPECT_EQ(std::string(at, length), "keyframes");
+
+  const GTEXT_CSS_Keyframes * q = gtext_css_atrule_set_keyframes(set, "quoted", 6);
+  ASSERT_NE(q, nullptr);
+  EXPECT_TRUE(q->name_is_string);
+  ASSERT_EQ(q->frame_count, 1u);
+  EXPECT_EQ(q->frames[0].offset, 0.5);
+  EXPECT_EQ(S(q->frames[0].properties[0].text), "0.5");
+  gtext_css_atrule_set_free(set);
 }

@@ -354,12 +354,16 @@ const GTEXT_CSS_Atrule_Set * keyframes_set() {
         "@keyframes b { 0% { opacity: 0; transform: translate(1px) } 50% { opacity: .5; animation-timing-function: steps(2) } 100% { opacity: 1; transform: translate(10px) } }"
         "@keyframes c { from { margin-left: calc(1px + 2%); letter-spacing: normal } to { margin-left: 10em; letter-spacing: 3px; animation-composition: add } }"
         "@keyframes d { to { text-shadow: 1px 1px red; font-style: oblique 10deg; color: revert; background-image: linear-gradient(red, blue) } }";
-    static GTEXT_CSS_Tree * tree = nullptr;   /* the set borrows from it: kept for the life of the process, and reachable */
+    /* The set only reads the tree (css_atrule_set.h; CssAtruleSet.ASetDoesNotBorrowFromItsTrees), so the tree is freed once it is collected. It was kept in a static
+       for the life of the process on the belief that the set borrowed from it, and since the tree lives inside its own arena that static pointed into the middle of a
+       block: valgrind reported the tree's two arena blocks as "possibly lost". */
+    GTEXT_CSS_Tree * tree = nullptr;
     GTEXT_CSS_Atrule_Set * made = nullptr;
     GTEXT_CSS_Atrule_Set_Options so = gtext_css_atrule_set_options_default();
-    if (gtext_css_parse_stylesheet(css, sizeof css - 1, nullptr, &tree, nullptr) != GTEXT_CSS_OK ||
-        gtext_css_atrule_set_new(svgreg::shared(), &so, &made) != GTEXT_CSS_OK || gtext_css_atrule_set_add_tree(made, tree) != GTEXT_CSS_OK ||
-        gtext_css_atrule_set_freeze(made) != GTEXT_CSS_OK) {
+    const bool ok = gtext_css_parse_stylesheet(css, sizeof css - 1, nullptr, &tree, nullptr) == GTEXT_CSS_OK &&
+        gtext_css_atrule_set_new(svgreg::shared(), &so, &made) == GTEXT_CSS_OK && gtext_css_atrule_set_add_tree(made, tree) == GTEXT_CSS_OK;
+    gtext_css_tree_free(tree);
+    if (!ok || gtext_css_atrule_set_freeze(made) != GTEXT_CSS_OK) {
       fail("the keyframes could not be made", "", "");
     }
     return made;
