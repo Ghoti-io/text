@@ -2222,3 +2222,41 @@ TEST(AnimEffectCommit, CommittingACssAnimationOrATransitionLeavesTheHigherCssAni
   EXPECT_EQ(v.v("#t", "top"), "10px") << "the animation is above the transition's effect";
   EXPECT_EQ(committed(v.world, tr), "top: 50px") << "and is not in the partial effect stack of the transition";
 }
+
+/* The target of an effect, the pseudo-element a style is made for and the owner of a CSS animation are one key: a pseudo-element with arguments is that pseudo-element with those arguments. setKeyframes() on the
+   effect of a CSS animation of `::scroll-button(up)` reaches that button, and an effect script made for it does not reach `::scroll-button(down)`. */
+TEST(AnimEffectReplaced, APseudoElementWithArgumentsIsItsOwnTarget) {
+  Ew w(R"(<style>@keyframes k { from { left: 10px } to { left: 10px } }
+    #s { overflow: scroll; width: 50px; height: 50px } #s::scroll-button(*) { content: ''; position: relative } #s::scroll-button(up) { animation: k 100s }</style><div id=s></div>)");
+  w.at(0);
+  w.flush("#s");
+  w.flush("#s", "::scroll-button(up)");
+  w.flush("#s", "::scroll-button(down)");
+  w.frame();
+  ASSERT_EQ(get(w.m.computed("#s", "::scroll-button(up)").d, "left"), "10px");
+  GTEXT_Anim_List * l = nullptr;
+  ASSERT_EQ(gtext_anim_world_get_animations(w.world, w.h("#s"), "::scroll-button(up)", 19, false, &l), GTEXT_ANIM_OK);
+  GTEXT_Anim_Info info{};
+  ASSERT_TRUE(gtext_anim_list_at(l, 0, &info));
+  gtext_anim_list_free(l);
+  GTEXT_Anim_Animation * an = nullptr;
+  ASSERT_EQ(gtext_anim_world_control(w.world, info.kind, info.id, &an), GTEXT_ANIM_OK);
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, an, &e), GTEXT_ANIM_OK);
+  Arg a;
+  a.list("left", {"50px", "50px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, a.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(up)").d, "left"), "50px") << "the keyframes script gave the button's animation";
+  EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(down)").d, "left"), "auto") << "another button is another target";
+  Arg b;
+  b.list("top", {"7px", "7px"});
+  GTEXT_Anim_Effect_Options o = duration(100000);
+  o.has_pseudo = true;
+  o.pseudo = {"::scroll-button(down)", 21};
+  GTEXT_Anim_Animation * s = nullptr;
+  uint64_t id = 0;
+  ASSERT_EQ(gtext_anim_world_animate(w.world, w.h("#s"), b.get(), &o, nullptr, &id, &s), GTEXT_ANIM_OK);
+  w.frame();
+  EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(down)").d, "top"), "7px");
+  EXPECT_EQ(get(w.m.computed("#s", "::scroll-button(up)").d, "top"), "auto");
+}

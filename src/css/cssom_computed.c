@@ -653,6 +653,35 @@ static GTEXT_CSS_Status animation_time(void * user, GTEXT_CSS_Element_Handle ele
 
 static void pseudo_key(const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Flow * flow, char * buf, size_t cap, const char ** key, size_t * length);
 
+/// The key an effect's target, a pseudo-element being sampled and the owner of an animation are compared by (css_pseudo_target()): the pseudo-element as it serializes, without its colons ("before",
+/// "scroll-button(up)", "view-transition-group(x)"), so that pseudo-elements of one name and different arguments are not one target. `*key` is the allocator's.
+static GTEXT_CSS_Status effect_key(const GTEXT_CSS_Selector_List * l, const GTEXT_Allocator * allocator, char ** key, size_t * key_length) {
+  *key = NULL;
+  *key_length = 0;
+  char * text = NULL;
+  size_t n = 0;
+  const GTEXT_CSS_Status st = gtext_css_selector_serialize_buffer(l, allocator, &text, &n);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  size_t skip = 0;
+  while (skip < n && skip < 2 && text[skip] == ':') {
+    skip++;
+  }
+  char * copy = gtext_allocator_malloc(allocator, n - skip + 1);
+  if (copy) {
+    memcpy(copy, text + skip, n - skip);
+    copy[n - skip] = '\0';
+  }
+  gtext_css_selector_buffer_free(allocator, text);
+  if (!copy) {
+    return GTEXT_CSS_E_OOM;
+  }
+  *key = copy;
+  *key_length = n - skip;
+  return GTEXT_CSS_OK;
+}
+
 /// The keyframe effects of script animations of the element or pseudo-element, for the sampler of a style (css_style.h).
 static GTEXT_CSS_Status script_effects(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Script_Effect ** effects, size_t * count) {
   css_core * core = user;
@@ -661,13 +690,17 @@ static GTEXT_CSS_Status script_effects(void * user, GTEXT_CSS_Element_Handle ele
   if (!core->script.effects) {
     return GTEXT_CSS_OK;
   }
-  const char * key = "";
-  size_t kl = 0;
-  char buf[32];
-  if (pseudo) {
-    pseudo_key(pseudo, NULL, buf, sizeof buf, &key, &kl);
+  if (!pseudo) {
+    return core->script.effects(core->script.user, element, "", 0, effects, count);
   }
-  return core->script.effects(core->script.user, element, key, kl, effects, count);
+  char * key = NULL;
+  size_t kl = 0;
+  GTEXT_CSS_Status st = effect_key(pseudo, &core->alloc, &key, &kl);
+  if (st == GTEXT_CSS_OK) {
+    st = core->script.effects(core->script.user, element, key, kl, effects, count);
+  }
+  gtext_allocator_free(&core->alloc, key);
+  return st;
 }
 
 /// The underlying value of the property a before-change style is made for (css_core::before_change), for the sampler of that style (css_style.h).
@@ -1212,23 +1245,11 @@ GTEXT_CSS_Status css_pseudo_target(css_core * core, const GTEXT_Allocator * allo
   const bool good = l->count == 1 && l->complex[0].compound_count == 1 && l->complex[0].compounds[0].simple_count == 1 && !l->complex[0].relative && l->complex[0].span.end == length &&
       l->complex[0].compounds[0].simples[0].kind == GTEXT_CSS_SIMPLE_PSEUDO_ELEMENT;
   if (good) {
-    const char * k;
-    size_t kl;
-    char buf[32];
-    pseudo_key(l, NULL, buf, sizeof buf, &k, &kl);
-    char * copy = gtext_allocator_malloc(allocator, kl + 1);
-    if (!copy) {
-      gtext_css_selector_list_free(l);
-      return GTEXT_CSS_E_OOM;
-    }
-    memcpy(copy, k, kl);
-    copy[kl] = '\0';
-    *key = copy;
-    *key_length = kl;
-    *valid = true;
+    st = effect_key(l, allocator, key, key_length);
+    *valid = st == GTEXT_CSS_OK;
   }
   gtext_css_selector_list_free(l);
-  return GTEXT_CSS_OK;
+  return st == GTEXT_CSS_E_OOM ? st : GTEXT_CSS_OK;
 }
 
 GTEXT_CSS_Status gtext_cssom_computed_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSSOM_Decl ** out) {

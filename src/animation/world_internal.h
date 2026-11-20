@@ -49,6 +49,8 @@ typedef struct {
   const void * element;
   char * pseudo;
   size_t pseudo_length;
+  char * key;                     ///< A CSS animation's or transition's: the key of its owning pseudo-element as effect targets have it (css_pseudo_target()), "" for the element (owned).
+  size_t key_length;
   bool released;                  ///< The binding says nothing refers to the Animation object any more (gtext_anim_world_release()): the world drops it when it can no longer be seen.
   bool replaced;                  ///< A CSS animation or transition whose effect script replaced (`animation.effect = ...`): its effect is the one the Animation holds, or none.
 } control_t;

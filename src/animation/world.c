@@ -94,6 +94,7 @@ void gtext_anim_world_free(GTEXT_Anim_World * world) {
     }
     gtext_anim_animation_free(world->controls[i].animation);
     gtext_allocator_free(&a, world->controls[i].pseudo);
+    gtext_allocator_free(&a, world->controls[i].key);
   }
   gtext_allocator_free(&a, world->controls);
   anim_script_free(world);
@@ -681,8 +682,27 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
     memcpy(copy, pseudo, plen);
   }
   copy[plen] = '\0';
+  /* the key the effects of the owning pseudo-element are compared by: the same as an effect's target has (a pseudo-element of one name and other arguments is another target) */
+  char * key = NULL;
+  size_t key_length = 0;
+  bool valid = false;
+  const GTEXT_CSS_Status ks = plen ? css_pseudo_target(css_document_core(world->doc), &world->alloc, copy, plen, &key, &key_length, &valid) : GTEXT_CSS_OK;
+  if (ks == GTEXT_CSS_OK && !key) {
+    key = gtext_allocator_malloc(&world->alloc, 1);   /* the element ("", or a name the parser does not read as a pseudo-element: no effect target is it) */
+    if (key) {
+      key[0] = '\0';
+    }
+    key_length = 0;
+  }
+  if (ks != GTEXT_CSS_OK || !key) {
+    gtext_allocator_free(&world->alloc, key);
+    gtext_allocator_free(&world->alloc, copy);
+    gtext_anim_animation_free(a);
+    return GTEXT_ANIM_OOM;
+  }
   const GTEXT_CSS_Status bs = transition ? css_tracker_bind_transition(world->tracker, id, a, &element, &pseudo, &plen) : css_tracker_bind_animation(world->tracker, id, a, &element, &pseudo, &plen);
   if (bs != GTEXT_CSS_OK) {
+    gtext_allocator_free(&world->alloc, key);
     gtext_allocator_free(&world->alloc, copy);
     gtext_anim_animation_free(a);
     return bs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;
@@ -695,6 +715,8 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   c->element = element;
   c->pseudo = copy;
   c->pseudo_length = plen;
+  c->key = key;
+  c->key_length = key_length;
   /* the effect of the style is made now, so that an Animation script holds has an effect to replace: `animation.effect = null` on a CSS animation that nothing has read the effect of must find one.
      The record of the tracker holds the Animation from the bind on and cannot be told to let go of it, so a failure here keeps the control: the call fails, and the next call for the animation makes the
      effect (the loop above) before it gives the Animation out. */

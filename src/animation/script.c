@@ -70,11 +70,10 @@ static bool style_owns(const control_t * c, const GTEXT_Anim_Effect * e) {
   return c->kind != GTEXT_ANIM_KIND_SCRIPT && !c->replaced && e && anim_effect_has_script_keyframes(e) == false;
 }
 
-/// The pseudo-element key of a control's owning element ("" for the element), as the effect keys have it: the name without the colons.
+/// The pseudo-element key of a control's owning element ("" for the element), as the effect keys have it (css_pseudo_target()).
 static const char * control_key(const control_t * c, size_t * length) {
-  const size_t skip = c->pseudo_length > 2 && c->pseudo[0] == ':' && c->pseudo[1] == ':' ? 2 : 0;
-  *length = c->pseudo_length - skip;
-  return c->pseudo + skip;
+  *length = c->key_length;
+  return c->key ? c->key : "";
 }
 
 static bool same_key(const char * a, size_t an, const char * b, size_t bn) {

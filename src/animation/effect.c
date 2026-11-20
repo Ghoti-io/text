@@ -1033,9 +1033,8 @@ GTEXT_Anim_Status gtext_anim_world_effect_of(GTEXT_Anim_World * w, GTEXT_Anim_An
   if (c->pseudo_length) {
     e->pseudo = dup_bytes(&w->alloc, c->pseudo, c->pseudo_length);
     e->pseudo_length = c->pseudo_length;
-    const size_t skip = c->pseudo_length > 2 && c->pseudo[0] == ':' && c->pseudo[1] == ':' ? 2 : 0;
-    e->key = dup_bytes(&w->alloc, c->pseudo + skip, c->pseudo_length - skip);
-    e->key_length = c->pseudo_length - skip;
+    e->key = dup_bytes(&w->alloc, c->key ? c->key : "", c->key_length);   /* the owner's key, as an effect's target has it */
+    e->key_length = c->key_length;
     if (!e->pseudo || !e->key) {
       st = GTEXT_ANIM_OOM;
     }
