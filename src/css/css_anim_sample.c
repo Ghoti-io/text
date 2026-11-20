@@ -76,7 +76,8 @@ typedef struct {
   int * comp;                        ///< By frame: the `animation-composition` the keyframe declares, -1 for none.
   GTEXT_CSS_Computed_Style ** frame; ///< By frame: the style computed with the frame's declarations added (owned), or NULL until needed.
   int sort_class;                    ///< The place in the composite order: 1 a transition's replaced effect, 2 an effect of the list (or a CSS animation's replaced one), 3 a script animation's.
-  size_t sort_index;                 ///< Within a class: the place in the `animation-name` list.
+  size_t sort_index;                 ///< Within a class: the place in the `animation-name` list (class 2: twice it, plus one; an effect of another owner is at the even place below the list's next effect).
+  size_t sort_order;                 ///< Within a place: the place in the document's composite order (the effects of other owners stacked at one place).
   GTEXT_CSS_Keyframe * gframes;      ///< The keyframes of the `@keyframes` rule grouped as the effect has them (build_groups()), when the rule gives its blocks: `own_kf.frames`.
   GTEXT_CSS_Keyframe_Property ** gprops;   ///< The properties of each group (owned).
   size_t ngroups;
@@ -1839,7 +1840,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
        effect of the list at this place is script's now, and comes with the script effects, in this place */
     bool replaced = false;
     for (size_t r = 0; r < nscript; r++) {
-      replaced = replaced || (script[r].css_class == 2 && script[r].css_index == ef.index);
+      replaced = replaced || (script[r].css_class == 2 && !script[r].css_foreign && script[r].css_index == ef.index);
     }
     if (replaced) {
       continue;
@@ -1863,7 +1864,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     e->effect = ef;
     e->kf = kf;
     e->sort_class = 2;
-    e->sort_index = ef.index;
+    e->sort_index = 2 * ef.index + 1;
     gtext_css_anim_timing(&ef, ms, &e->timing);
     if (!e->timing.in_effect) {
       continue;
@@ -1880,7 +1881,12 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     entry * e = &s.entries[s.nentries++];
     e->script = true;
     e->sort_class = se->css_class == 1 ? 1 : (se->css_class == 2 ? 2 : 3);
-    e->sort_index = se->css_class == 1 || se->css_class == 2 ? se->css_index : 0;   /* a transition's place among the transitions, an animation's in the list */
+    /* a transition's place among the transitions; an animation's in the list, or for one of another owner the place between the list's effects its owner sorts at */
+    e->sort_index = se->css_class == 1 ? se->css_index : 0;
+    if (se->css_class == 2) {
+      e->sort_index = se->css_index == (size_t)-1 ? (size_t)-1 : (se->css_foreign ? 2 * se->css_index : 2 * se->css_index + 1);
+      e->sort_order = se->css_order;
+    }
     e->own_kf.frames = se->frames;
     e->own_kf.frame_count = se->frame_count;
     e->kf = &e->own_kf;
@@ -1909,8 +1915,10 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     }
     for (size_t i = 0; st == GTEXT_CSS_OK && i < s.nentries; i++) {
       size_t j = i;
-      while (j > 0 && (s.entries[s.ord[j - 1]].sort_class > s.entries[i].sort_class ||
-                 (s.entries[s.ord[j - 1]].sort_class == s.entries[i].sort_class && s.entries[s.ord[j - 1]].sort_index > s.entries[i].sort_index))) {
+      const entry * a = &s.entries[i];
+      while (j > 0 && (s.entries[s.ord[j - 1]].sort_class > a->sort_class ||
+                 (s.entries[s.ord[j - 1]].sort_class == a->sort_class && (s.entries[s.ord[j - 1]].sort_index > a->sort_index ||
+                     (s.entries[s.ord[j - 1]].sort_index == a->sort_index && s.entries[s.ord[j - 1]].sort_order > a->sort_order))))) {
         s.ord[j] = s.ord[j - 1];
         j--;
       }

@@ -129,8 +129,14 @@ typedef struct {
   int css_class;
   /** For class 2: the place in the `animation-name` list of the animation it replaces, when that animation is the element's own (the effect of the list at that place is not sampled, and this one is
    *  sampled in its place); SIZE_MAX for an effect of a CSS Animation of another element, which is sampled after the effects of the list. For class 1: the place of the transition in the composite order
-   *  of CSS Transitions 2 (owning element, transition generation, expanded property name), by which the replaced effects of transitions are stacked; SIZE_MAX for one that has none, stacked last. */
+   *  of CSS Transitions 2 (owning element, transition generation, expanded property name), by which the replaced effects of transitions are stacked; SIZE_MAX for one that has none, stacked last.
+   *  For class 2 with `css_foreign`: how many of the element's own animations of the list are below it. */
   size_t css_index;
+  /** For class 2: the effect is of a CSS Animation whose owning element is not the one sampled (another element, a pseudo-element of it, or its originating element): it is stacked by the tree order of
+   *  the owning elements (CSS Animations 2, "Animation composite order"), above the first `css_index` effects of the element's list and below the others, and among such effects by `css_order`. */
+  bool css_foreign;
+  /** For classes 1 and 2: the place of the animation in the composite order of the document's animations (SIZE_MAX for none). */
+  size_t css_order;
 } GTEXT_CSS_Script_Effect;
 
 /** @brief One property of a computed keyframe: a longhand (or custom property) and its computed value on the keyframe's style, serialized. */

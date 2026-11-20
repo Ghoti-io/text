@@ -205,11 +205,15 @@ before-change-style-of-the-after-change-moment	cssom_computed.c	  const GTEXT_CS
 before-change-underlying-of-a-custom-property-not-recorded	css_anim_sample.c	      texts[u->nnames - 1] = copy;	      gtext_allocator_free(&s->al, copy);	animeffect
 world-control-ignores-a-failed-effect	world.c	  st = gtext_anim_world_effect_of(world, a, &view);\n  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  *out = a;	  (void)gtext_anim_world_effect_of(world, a, &view);\n  *out = a;	animeffect
 world-control-found-without-its-effect	world.c	      if (kind != GTEXT_ANIM_KIND_SCRIPT && !gtext_anim_animation_effect(a)) {	      if (0) {	animeffect
-replaced-transitions-stacked-in-the-order-script-held-them	css_anim_sample.c	    e->sort_index = se->css_class == 1 || se->css_class == 2 ? se->css_index : 0;	    e->sort_index = se->css_class == 2 ? se->css_index : 0;	animeffect
-replaced-transition-has-no-place-among-the-transitions	script.c	            out_effect->css_index = k;	            (void)k;	animeffect
+replaced-transitions-stacked-in-the-order-script-held-them	css_anim_sample.c	    e->sort_index = se->css_class == 1 ? se->css_index : 0;	    e->sort_index = 0;	animeffect
+replaced-transition-has-no-place-among-the-transitions	script.c	        out_effect->css_index = order_place(order, c->kind, c->id);	        out_effect->css_index = (size_t)-1;	animeffect
 replaced-transition-events-follow-the-record	css_transition.c	  if (t->replaced && t->m) {\n    if (gtext_anim_animation_get_timing(t->m, &tm) == GTEXT_ANIM_OK) {	  if (0) {\n    if (gtext_anim_animation_get_timing(t->m, &tm) == GTEXT_ANIM_OK) {	animeffect
 replaced-transition-completes-at-the-record-end	css_transition.c	  if (t->replaced && t->m) {\n    const GTEXT_Anim_Animation_State s = m_state(t, now);\n    return s.current_time.resolved && s.current_time.ms >= s.effect_end;	  if (0) {\n    const GTEXT_Anim_Animation_State s = m_state(t, now);\n    return s.current_time.resolved && s.current_time.ms >= s.effect_end;	animeffect
 transition-interval-end-ignores-the-end-delay	css_transition.c	  if (end_delay == 0.0 && delay + duration >= 0.0) {	  if (1) {	animeffect
 replaced-transition-owes-the-records-events	css_transition.c	    if (t->replaced && t->m) {\n      /* the events it owes are those of the effect	    if (0) {\n      /* the events it owes are those of the effect	animeffect
 transition-without-an-effect-is-relevant	world.c	      if (ta.replaced) {\n        /* the effect script gave the transition	      if (0) {\n        /* the effect script gave the transition	animeffect
 replaced-transition-snapshot-has-the-records-timing	css_transition.c	  if (t->m && t->replaced) {\n    /* the timing is the effect's	  if (0 && t->m && t->replaced) {\n    /* the timing is the effect's	animeffect
+css-animation-of-another-owner-stacked-above-the-list	script.c	        out_effect->css_index = place == (size_t)-1 ? (size_t)-1 : below;	        out_effect->css_index = (size_t)-1;	animeffect
+css-animation-of-another-owner-takes-a-place-of-the-list	css_anim_sample.c	script[r].css_class == 2 && !script[r].css_foreign && script[r].css_index == ef.index	script[r].css_class == 2 && script[r].css_index == ef.index	animeffect
+commit-keeps-the-styles-higher-css-animations	script.c	  if (st == GTEXT_CSS_OK && committing && self_place != (size_t)-1 && key_length == 0) {	  if (0) {	animeffect
+commit-orders-css-animations-by-their-ids	script.c	      if (place != (size_t)-1 ? place > self_place : composite_higher(c, w)) {	      if (composite_higher(c, w)) {	animeffect

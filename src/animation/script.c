@@ -106,14 +106,51 @@ static bool composite_higher(const control_t * c, const GTEXT_Anim_World * w) {
   return a != b ? a > b : c->id > w->commit.limit;
 }
 
+/// The place of an animation in the document's composite order (anim_world_composite_list()), or SIZE_MAX when it has none there.
+static size_t order_place(const GTEXT_Anim_List * order, GTEXT_Anim_Kind kind, uint64_t id) {
+  GTEXT_Anim_Info info;
+  for (size_t k = 0; gtext_anim_list_at(order, k, &info); k++) {
+    if (info.kind == kind && info.id == id) {
+      return k;
+    }
+  }
+  return (size_t)-1;
+}
+
+/// Whether a pseudo-element name as an animation's record has it (with its colons, "" for the element) is the effect key `key` (the name without them).
+static bool pseudo_is_key(GTEXT_CSS_String p, const char * key, size_t key_length) {
+  size_t skip = 0;
+  while (skip < p.length && skip < 2 && p.data[skip] == ':') {
+    skip++;
+  }
+  return same_key(p.data + skip, p.length - skip, key, key_length);
+}
+
 static GTEXT_CSS_Status script_hook(void * user, const void * element, const char * key, size_t key_length, const GTEXT_CSS_Script_Effect ** out, size_t * count) {
   GTEXT_Anim_World * w = user;
   *out = NULL;
   *count = 0;
   const GTEXT_Anim_Time now = anim_world_now(w);
   size_t n = 0;
-  GTEXT_Anim_List * order = NULL;   /* the composite order of the document's animations, made when a transition's effect needs its place */
+  GTEXT_Anim_List * order = NULL;   /* the composite order of the document's animations, made when a place in it is needed */
   GTEXT_CSS_Status st = GTEXT_CSS_OK;
+#define NEED_ORDER()                                                                       \
+  do {                                                                                     \
+    if (!order) {                                                                          \
+      const GTEXT_Anim_Status ls_ = anim_world_composite_list(w, &order);                  \
+      if (ls_ != GTEXT_ANIM_OK) {                                                          \
+        st = ls_ == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;                \
+      }                                                                                    \
+    }                                                                                      \
+  } while (0)
+  const bool committing = w->commit.active && w->commit.element == element;
+  size_t self_place = (size_t)-1;
+  if (committing) {
+    /* "Remove from partialEffectStack any animation effects whose associated animation has a higher composite order than animation": by the places in the composite order (a CSS animation's is its
+       owning element's and its place in `animation-name`, not the order the animations were made in) */
+    NEED_ORDER();
+    self_place = st == GTEXT_CSS_OK ? order_place(order, w->commit.limit_kind, w->commit.limit) : (size_t)-1;
+  }
   for (size_t i = 0; i < w->ncontrols && st == GTEXT_CSS_OK; i++) {
     control_t * c = &w->controls[i];
     GTEXT_Anim_Effect * e = gtext_anim_animation_effect(c->animation);
@@ -124,9 +161,11 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     if (c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION && anim_world_core(w)->no_transitions) {
       continue;   /* "The after-change style ... excluding any styles from CSS Transitions": the effect of a transition is the transition's, whoever made it, and has no part in the style a change is measured against */
     }
-    const bool committing = w->commit.active && w->commit.element == element;
-    if (committing && composite_higher(c, w)) {
-      continue;   /* "Remove from partialEffectStack any animation effects whose associated animation has a higher composite order than animation" */
+    if (committing) {
+      const size_t place = self_place != (size_t)-1 ? order_place(order, c->kind, c->id) : (size_t)-1;
+      if (place != (size_t)-1 ? place > self_place : composite_higher(c, w)) {
+        continue;
+      }
     }
     if (!stacked(c->animation) && !(committing && c->animation == w->commit.self)) {
       continue;
@@ -167,36 +206,70 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     if (in_effect && css) {
       out_effect->css_class = c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? 1 : 2;
       out_effect->css_index = (size_t)-1;
+      out_effect->css_foreign = false;
+      out_effect->css_order = (size_t)-1;
       if (c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION) {
         /* Transitions 2, "Animation composite order": among CSS transitions, by the tree order of the owning elements (and the place of the pseudo-element), then the transition generation, then the
            expanded transition property name; a replaced effect keeps the place of its transition, whatever order script held the Animations in */
-        if (!order) {
-          const GTEXT_Anim_Status ls = anim_world_composite_list(w, &order);
-          if (ls != GTEXT_ANIM_OK) {
-            st = ls == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
-            break;
-          }
+        NEED_ORDER();
+        if (st != GTEXT_CSS_OK) {
+          break;
         }
-        GTEXT_Anim_Info info;
-        for (size_t k = 0; gtext_anim_list_at(order, k, &info); k++) {
-          if (info.kind == GTEXT_ANIM_KIND_CSS_TRANSITION && info.id == c->id) {
-            out_effect->css_index = k;
-            break;
-          }
-        }
+        out_effect->css_index = order_place(order, c->kind, c->id);
       }
-      else if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && at_owner) {
+      else if (at_owner) {
         bool found = false;
         GTEXT_Anim_Info info;
         if (gtext_anim_world_find(w, c->kind, c->id, &found, &info) == GTEXT_ANIM_OK && found) {
           out_effect->css_index = info.order;
         }
       }
+      else {
+        /* the effect of a CSS animation of another element (or of the element's pseudo-element, or of the originating element): CSS Animations 2, "Animation composite order", sorts CSS animations by
+           the tree order of their owning elements (the element, then ::marker, ::before, the others, ::after), and only then by `animation-name`; so it is stacked below the target's own animations when
+           its owner sorts before the target, and above them when it sorts after (css_index is how many of the target's own are below it) */
+        NEED_ORDER();
+        if (st != GTEXT_CSS_OK) {
+          break;
+        }
+        const size_t place = order_place(order, c->kind, c->id);
+        size_t below = 0;
+        GTEXT_Anim_Info info;
+        for (size_t q = 0; q < place && gtext_anim_list_at(order, q, &info); q++) {
+          if (info.kind == GTEXT_ANIM_KIND_CSS_ANIMATION && info.element == element && pseudo_is_key(info.pseudo_element, key, key_length) && info.order + 1 > below) {
+            below = info.order + 1;
+          }
+        }
+        out_effect->css_foreign = true;
+        out_effect->css_index = place == (size_t)-1 ? (size_t)-1 : below;
+        out_effect->css_order = place;
+      }
     }
     if (in_effect) {
       n++;
     }
   }
+  if (st == GTEXT_CSS_OK && committing && self_place != (size_t)-1 && key_length == 0) {
+    /* the CSS animations of the element above the committing animation, which the style owns and the sampler takes from `animation-name`: each place is marked with an effect that has no keyframes, so
+       the effect of the list at that place is left out of the partial effect stack */
+    GTEXT_Anim_Info info;
+    for (size_t q = self_place + 1; st == GTEXT_CSS_OK && gtext_anim_list_at(order, q, &info); q++) {
+      if (info.kind != GTEXT_ANIM_KIND_CSS_ANIMATION || info.element != element || info.pseudo_element.length) {
+        continue;
+      }
+      GTEXT_CSS_Script_Effect * out_effect = sample_slot(w, n);
+      if (!out_effect) {
+        st = GTEXT_CSS_E_OOM;
+        break;
+      }
+      memset(out_effect, 0, sizeof *out_effect);
+      out_effect->css_class = 2;
+      out_effect->css_index = info.order;
+      out_effect->css_order = q;
+      n++;
+    }
+  }
+#undef NEED_ORDER
   gtext_anim_list_free(order);
   if (st != GTEXT_CSS_OK) {
     return st;

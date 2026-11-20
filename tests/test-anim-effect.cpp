@@ -2135,3 +2135,90 @@ TEST(AnimEffectReplaced, APendingTransitionWithoutAnEffectIsAfterAtTheFirstFrame
   ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 0}), GTEXT_ANIM_OK);
   EXPECT_EQ(transition_events(w), "transitionrun:0 transitionstart:0 transitionend:0");
 }
+
+/* CSS Animations 2, "Animation composite order": CSS animations are sorted by the tree order of their owning elements (the element before its pseudo-elements), and only then by `animation-name`. An effect script
+   gives a CSS animation of another owner is stacked by that order among the target's own animations: below them when its owner comes first, above them when it comes after. */
+TEST(AnimEffectReplaced, AnEffectOfAnotherOwnersCssAnimationIsStackedByTheOwnersTreeOrder) {
+  Ew w(R"(<style>@keyframes own { from { left: 10px } to { left: 10px } } @keyframes other { from { top: 0px } to { top: 0px } }
+    #a { position: relative; animation: own 100s } #z, #b { animation: other 100s } #a::before { content: ''; position: relative; animation: own 100s }</style>
+    <div id=z></div><div id=a></div><div id=b></div>)");
+  w.at(0);
+  w.flush("#z");
+  w.flush("#a");
+  w.flush("#a", "::before");
+  w.flush("#b");
+  w.frame();
+  ASSERT_EQ(w.v("#a", "left"), "10px");
+  GTEXT_Anim_Effect_Options o = duration(100000);
+  /* #z comes before #a: its animation is below #a's own */
+  Arg z;
+  z.list("left", {"20px", "20px"});
+  GTEXT_Anim_Effect * ez = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#a"), z.get(), &o, &ez), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css_animation(w, "#z"), ez, {true, 0}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "10px") << "#a's own animation is above the one #z owns";
+  /* #b comes after #a: its animation is above */
+  Arg b;
+  b.list("left", {"30px", "30px"});
+  GTEXT_Anim_Effect * eb = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#a"), b.get(), &o, &eb), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css_animation(w, "#b"), eb, {true, 0}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "30px") << "the animation #b owns is above #a's own";
+  /* #a's own animation given an effect on its ::before: #a comes before #a::before, so it is below the pseudo-element's own animation, and #a's own place is left empty */
+  Arg p;
+  p.list("left", {"40px", "40px"});
+  GTEXT_Anim_Effect_Options op = o;
+  op.has_pseudo = true;
+  op.pseudo = {"::before", 8};
+  GTEXT_Anim_Effect * ep = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#a"), p.get(), &op, &ep), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_effect_object(css_animation(w, "#a"), ep, {true, 0}), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#a", "left"), "30px") << "#b's is still above; #a's own effect is not at #a any more";
+  EXPECT_EQ(get(w.m.computed("#a", "::before").d, "left"), "10px") << "the pseudo-element's own animation is above the one its originating element owns";
+}
+
+/* Web Animations 1, "commitStyles()": "Remove from partialEffectStack any animation effects whose associated animation has a higher composite order than animation". The CSS animations the style owns are in the
+   stack too: committing the first of two leaves the second out, by the place in `animation-name` and not by the order the animations were made in; committing a transition leaves every CSS animation out. */
+TEST(AnimEffectCommit, CommittingACssAnimationOrATransitionLeavesTheHigherCssAnimationsOut) {
+  Ew w(R"(<style>@keyframes a { from { left: 10px } to { left: 10px } } @keyframes b { from { left: 20px } to { left: 20px } }
+    #t { position: relative }</style><div id=t></div>)");
+  w.at(0);
+  set_style(w, "#t", "animation: b 100s");
+  w.flush("#t");
+  set_style(w, "#t", "animation: a 100s, b 100s");   /* a is made after b, and is below it */
+  w.flush("#t");
+  w.frame();
+  ASSERT_EQ(w.list("#t"), "A:a A:b");
+  EXPECT_EQ(w.v("#t", "left"), "20px");
+  GTEXT_Anim_Animation * a = css_animation(w, "#t", 0);
+  EXPECT_EQ(committed(w.world, a), "left: 10px") << "b is above a: it is not in the partial effect stack of a";
+  GTEXT_Anim_Animation * b = css_animation(w, "#t", 1);
+  EXPECT_EQ(committed(w.world, b), "left: 20px");
+  EXPECT_EQ(committed(w.world, a), "left: 10px") << "and the same once script holds b";
+  GTEXT_Anim_Effect * eb = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, b, &eb), GTEXT_ANIM_OK);
+  Arg kb;
+  kb.list("left", {"25px", "25px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(eb, kb.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "left"), "25px");
+  EXPECT_EQ(committed(w.world, a), "left: 10px") << "b's keyframes are script's now, and b is still above a (made before it, later in the list)";
+  EXPECT_EQ(committed(w.world, b), "left: 25px");
+  /* a transition is below every CSS animation */
+  Ew v(R"(<style>@keyframes a { from { top: 10px } to { top: 10px } } #t { position: relative; left: 0px; transition: left 100s linear }
+    #t.go { left: 100px; animation: a 100s } #t.go.more { left: 100px; animation: a 100s; animation-composition: add }</style><div id=t></div>)");
+  v.at(0);
+  v.flush("#t");
+  ASSERT_EQ(gtext_markup_element_set_attribute(v.m.el("#t"), nullptr, nullptr, "class", "go", 2), GTEXT_MARKUP_OK);
+  v.flush("#t");
+  v.frame();
+  v.at(50000);
+  ASSERT_EQ(v.list("#t"), "T:left A:a");
+  GTEXT_Anim_Animation * tr = css_animation(v, "#t", 0);
+  GTEXT_Anim_Effect * e = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(v.world, tr, &e), GTEXT_ANIM_OK);
+  Arg k;
+  k.list("top", {"50px", "50px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e, k.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(v.v("#t", "top"), "10px") << "the animation is above the transition's effect";
+  EXPECT_EQ(committed(v.world, tr), "top: 50px") << "and is not in the partial effect stack of the transition";
+}
