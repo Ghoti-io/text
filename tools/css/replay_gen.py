@@ -261,6 +261,12 @@ def translate(op):
         return '%s = %s.cssText;' % (Rg(a[0]), S(a[1]))
     if n == 'sset':
         return '%s.setProperty(%s, %s, %s);' % (S(a[0]), jstr(a[1]), jstr(a[2]), jstr(a[3]))
+    if n == 'ssetv':   # the value is a register: ToString of it, and null is the empty string ([LegacyNullToEmptyString])
+        return '%s.setProperty(%s, (function (v) { return v === null ? "" : String(v); })(%s), %s);' % (S(a[0]), jstr(a[1]), lit(a[2]), jstr(a[3]))
+    if n == 'scat':   # String() of each part is ToString (a template literal writes `${null}` as "null", which a join would not)
+        return '%s = %s;' % (Rg(a[0]), ' + '.join('String(%s)' % lit(x) for x in a[1:]))
+    if n == 'isnan':
+        return '%s = isNaN(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'sattrset':
         return '%s[%s] = %s;' % (S(a[0]), jstr(a[1]), jstr(a[2]))
     if n == 'scsstext':

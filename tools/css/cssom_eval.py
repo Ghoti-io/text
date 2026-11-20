@@ -131,12 +131,13 @@ class Native:
 
 class Rt:
     """A value only the library can give: a register of the runner. ``kind``: s (string), n (number), b (boolean), sn (string or null), any."""
-    __slots__ = ('reg', 'kind', 'time')
+    __slots__ = ('reg', 'kind', 'time', 'lit')
 
-    def __init__(self, reg, kind, time=False):
+    def __init__(self, reg, kind, time=False, lit=None):
         self.reg = reg
         self.kind = kind
         self.time = time   # a time of the document timeline (``tlnow``): a number that the page may add to and subtract from (``calc``), because a time the runner reads is the one number the model gives
+        self.lit = lit   # a string made by ``scat``: the text of its constant parts, which the page's own `url(` check (``sanitizeUrls``) can be answered from; None for any other register   # a time of the document timeline (``tlnow``): a number that the page may add to and subtract from (``calc``), because a time the runner reads is the one number the model gives
 
 
 class Regex:
@@ -290,7 +291,9 @@ def typeof(v):
     if isinstance(v, (Func, Native, BoundMethod, StepFunc)):
         return 'function'
     if isinstance(v, Rt):
-        raise Unmodeled('computed-value-expression')
+        if v.kind in ('s', 'n', 'b'):
+            return {'s': 'string', 'n': 'number', 'b': 'boolean'}[v.kind]
+        raise Unmodeled('computed-value-expression')   # a string or null (`sn`), or a value of a type only the library knows
     return 'object'
 
 
@@ -369,6 +372,16 @@ def fmt_value(v):
     if isinstance(v, JArr):
         return '[' + ', '.join(fmt_value(x) for x in v) + ']'
     return 'object "%s"' % to_str(v) if isinstance(v, JObj) else 'object'
+
+
+def is_string_like(v):
+    """A string, or a register that is one for sure: `+` with it is a concatenation, whatever the other operand is (an `any` register is one only when the other is a string)."""
+    return isinstance(v, str) or (isinstance(v, Rt) and v.kind in ('s', 'sn'))
+
+
+def is_number_like(v):
+    """A number, or a register that is one."""
+    return isinstance(v, float) or (isinstance(v, Rt) and v.kind == 'n')
 
 
 def operand(v):
@@ -554,7 +567,7 @@ class HostCSS(Host):
 SHEET_OPS = {'sheetof', 'nsheets', 'sheetat', 'newsheet', 'replacesync', 'rlen', 'ruleat', 'rparent', 'rsheet', 'rstyle', 'omedia', 'kfind', 'ownernode', 'ownerrule', 'rattr', 'rtype',
              'shattr', 'insertrule', 'deleterule', 'addrule', 'removerule', 'appendrule', 'rset', 'sdisabled', 'mtext', 'mlen', 'mitem', 'mset', 'mappend', 'mdelete', 'rinst', 'klen', 'kat', 'adoptset',
              'adoptpush', 'adoptn', 'adoptat', 'rnsheets', 'rsheetat', 'radoptset', 'radoptpush', 'radoptn', 'radoptat', 'try', 'endtry'}
-MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'sattrset', 'scsstext', 'sremove',
+MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'ssetv', 'sattrset', 'scsstext', 'sremove',
                 'create', 'ctext', 'ccomment', 'cfrag', 'attach', 'clone', 'append', 'prepend', 'replacechildren', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'before', 'after',
                 'replacewith', 'tcset', 'dset', 'ihset', 'ihsetu'}
 
@@ -738,6 +751,7 @@ class Interp:
         self.try_depth = 0
         self.ids = set(ids)
         self.template_ids = set()  # the ids, among those, of elements that are templates: `.content` of one is its fragment
+        self.empty_ids = set()     # the ids, among those, of elements with nothing in them (no element, no text): taking one out of the tree, or changing it, cannot move a template
         self.template_inner_ids = 0   # elements with an id inside a template (the page's: a clone of a template's content can give the document an element with an id)
         self.glob = Scope(None, True)
         self.funcs = {}            # name -> function body AST (for may_mutate)
@@ -767,11 +781,12 @@ class Interp:
             self.mutated = True
         self.ops.append(tuple(str(f) for f in fields))
 
-    def enter_script(self, end, visible_ids, visible_templates=()):
+    def enter_script(self, end, visible_ids, visible_templates=(), visible_empty=()):
         """A script is about to run. The document it sees is the markup up to and including its own end tag (the parser has inserted the script element and no more): the runner
         parses that prefix (``doc``), which is possible while the program has not changed the tree, since a parse of a longer prefix would lose the change."""
         self.ids = set(visible_ids)
         self.template_ids = set(visible_templates)
+        self.empty_ids = set(visible_empty)
         self.ops.append(('script', str(end)))
         if self.extent == end:
             self.stale = False
@@ -834,6 +849,26 @@ class Interp:
                     return True
             elif o[0] == 'replacechild':
                 if o[3] not in made:
+                    return True
+        return False
+
+    def template_may_have_moved(self):
+        """tree_may_change() for the question of whether a `<template>` of the markup is still where it was: a change of an element that has nothing in it (and is not a template) is not one, since such an
+        element is neither the template nor an element that contains it. The element is the one its register was found as by its id (``elem R byid ID``)."""
+        made = {o[1] for o in self.ops if o[0] in ('create', 'ctext', 'ccomment', 'cfrag', 'clone')}
+        byid = {o[1]: o[3] for o in self.ops if o[0] == 'elem' and len(o) > 3 and o[2] == 'byid'}
+
+        def harmless(node):
+            return node in made or (node in byid and byid[node] in self.empty_ids and byid[node] not in self.template_ids)
+        for o in self.ops:
+            if o[0] in ('dset', 'tcset', 'ihset', 'ihsetu', 'remove', 'replacechildren', 'replacewith'):
+                if not harmless(o[1]):
+                    return True
+            elif o[0] == 'removechild':
+                if not harmless(o[2]):
+                    return True
+            elif o[0] == 'replacechild':
+                if not harmless(o[3]):
                     return True
         return False
 
@@ -1644,6 +1679,8 @@ class Interp:
         v = a[0] if a else UNDEF
         if isinstance(v, str) and 'url(' not in v:
             return v
+        if isinstance(v, Rt) and v.lit is not None and 'url(' not in v.lit:
+            return v   # a string the runner made out of numbers and the page's own text: there is no url() in it
         raise Unmodeled('helper-sanitizeUrls-url')
 
     def n_roundNumbers(self, interp, this, a):
@@ -1751,6 +1788,12 @@ class Interp:
         return float(m.group(0)) if m else math.nan
 
     def n_isNaN(self, interp, this, a):
+        if a and isinstance(a[0], Rt):
+            if a[0].kind != 'n':
+                raise Unmodeled('computed-value-expression')
+            r = self.new_reg()
+            self.emit('isnan', r, operand(a[0]))
+            return Rt(r, 'b')
         x = to_num(a[0]) if a else math.nan
         return x != x
 
@@ -2165,10 +2208,37 @@ class Interp:
     def e_regex(self, e, scope):
         return Regex(e[1])
 
+    def concat(self, parts):
+        """The string of the parts joined, a part that is a value only the library has (a register) as the runner writes it, any other as the page's value of it: ``scat``, whose result is a register
+        that keeps the text of the constant parts (``Rt.lit``)."""
+        ops, lit = [], []
+        for x in parts:
+            if isinstance(x, Rt):
+                if x.kind not in ('s', 'sn', 'n', 'b', 'any'):
+                    raise Unmodeled('computed-value-expression')
+                ops.append(operand(x))
+                lit.append(x.lit if x.lit is not None else ('' if x.kind in ('n', 'b') else None))
+            else:
+                t = to_str(x)
+                ops.append('s:' + t)
+                lit.append(t)
+        r = self.new_reg()
+        self.emit('scat', r, *ops)
+        return Rt(r, 's', False, None if any(t is None for t in lit) else ''.join(lit))
+
     def e_tmpl(self, e, scope):
         out = [e[1][0]]
+        vals = []
         for s, x in zip(e[1][1:], e[2]):
             v = self.eval(x, scope)
+            vals.append(v)
+        if any(isinstance(v, Rt) for v in vals):
+            parts = [e[1][0]]
+            for s, v in zip(e[1][1:], vals):
+                parts.append(v)
+                parts.append(s)
+            return self.concat([p for p in parts if not (isinstance(p, str) and p == '')])
+        for s, v in zip(e[1][1:], vals):
             out.append(to_str(v))
             out.append(s)
         r = ''.join(out)
@@ -2279,6 +2349,14 @@ class Interp:
                 self.emit('not', r, 'r:' + v.reg)
                 return Rt(r, 'b')
             return not truthy(v)
+        if op in ('-', '+') and isinstance(v, Rt):
+            if v.kind != 'n':
+                raise Unmodeled('computed-value-expression')
+            if op == '+':
+                return v
+            r = self.new_reg()
+            self.emit('calc', r, '*', operand(v), 'n:-1')   # -x is x * -1 for every number, a zero and a NaN included
+            return Rt(r, 'n', v.time)
         if op == '-':
             return -to_num(v)
         if op == '+':
@@ -2317,6 +2395,9 @@ class Interp:
             self.emit('cmp', r, {'===': 'eq', '!==': 'ne', '==': 'leq', '!=': 'lne'}[op], operand(a), operand(b))
             return Rt(r, 'b')
         if isinstance(a, Rt) or isinstance(b, Rt):
+            if op in ('===', '!==') and any(isinstance(x, Rt) and x.kind in ('s', 'n', 'b') for x in (a, b)) and any(isinstance(x, (JObj, JArr, Func, Native)) for x in (a, b)):
+                # a string, a number or a boolean is never identical to an object of the page (`isNeutralKeyframe(value)` compares a keyframe's value with the object that stands for no value)
+                return op == '!=='
             if op in ('===', '!==', '==', '!='):
                 r = self.new_reg()
                 if op in ('==', '!=') and not (isinstance(a, (str, float, bool)) and isinstance(b, (str, float, bool))) and False:
@@ -2325,11 +2406,15 @@ class Interp:
                     pass
                 self.emit('cmp', r, {'===': 'eq', '!==': 'ne', '==': 'leq', '!=': 'lne'}[op], operand(a), operand(b))
                 return Rt(r, 'b')
-            if op in ('+', '-', '*', '/') and all(isinstance(x, float) or (isinstance(x, Rt) and x.time) for x in (a, b)):
-                # a time of the timeline that the page does arithmetic on (`document.timeline.currentTime - 100 * MS_PER_SEC`): the runner computes it (``calc``), as a number of the same kind
+            if op == '+' and (is_string_like(a) or is_string_like(b)):
+                # a string with a value only the library has in it: the runner makes the text (``scat``), a number as ECMAScript writes it
+                return self.concat([a, b])
+            if op in ('+', '-', '*', '/') and all(is_number_like(x) for x in (a, b)):
+                # a number the library gave, or a time of the timeline, that the page does arithmetic on (`document.timeline.currentTime - 100 * MS_PER_SEC`, `av * 0.25` of a length that
+                # `parseFloat(getComputedStyle(..))` read): the runner computes it (``calc``), as a number of the same kind
                 r = self.new_reg()
                 self.emit('calc', r, op, operand(a), operand(b))
-                return Rt(r, 'n', True)
+                return Rt(r, 'n', any(isinstance(x, Rt) and x.time for x in (a, b)))
             raise Unmodeled('computed-value-expression')
         if op == '===':
             return strict_eq(a, b)
@@ -3178,7 +3263,7 @@ def query(interp, root, a):
     interp.emit('elem', n, 'sel', root, a[0])
     # a `<template>` of the document by its id, when nothing the page has done could have moved it or given another element the id: it is there (a page that asks first, `if (template)`, takes the branch,
     # and `.content` is its fragment)
-    if root == 'doc' and re.fullmatch(r'#[A-Za-z_][\w-]*', a[0]) and a[0][1:] in interp.template_ids and not interp.ids_may_change() and not interp.tree_may_change():
+    if root == 'doc' and re.fullmatch(r'#[A-Za-z_][\w-]*', a[0]) and a[0][1:] in interp.template_ids and not interp.ids_may_change() and not interp.template_may_have_moved():
         el = HostElem(n)
         el.tag = 'template'
         return el
@@ -3693,6 +3778,12 @@ def style_get(interp, st, key, for_call):
                 raise Unmodeled('host-setProperty-argument')
             if to_str(a[0]) == 'margin-trim' and not st.computed:
                 raise Unmodeled('host-style-margin-trim')
+            if isinstance(a[1], Rt):
+                if a[1].kind not in ('s', 'sn', 'n', 'b'):
+                    raise Unmodeled('computed-value-expression')
+                # a value that is a register (a string the page made of a number the library gave, or a string of the library's): the runner reads it (``ssetv``)
+                i.emit('ssetv', st.name, a[0], operand(a[1]), null_empty(a[2]) if len(a) > 2 and a[2] is not UNDEF else '')
+                return UNDEF
             i.emit('sset', st.name, a[0], null_empty(a[1]), null_empty(a[2]) if len(a) > 2 and a[2] is not UNDEF else '')
             return UNDEF
         return BoundMethod(f)
@@ -5000,6 +5091,8 @@ class PageScan(html.parser.HTMLParser):
         self.templates = 0       # templates that are not declarative shadow roots: their content is not the document's
         self.template_ids = []   # the ids of those that are in the document itself, with the ordinal of their element
         self.template_inner_ids = 0   # elements with an id inside a template's content (a clone of the content gives the document that many elements with the id)
+        self.empty_id_positions = []  # (id, element ordinal) of the elements with an id that have nothing in them: the end tag follows the start tag, with white space or comments between
+        self.open_empty = None        # (tag, id, ordinal) of the element whose start tag was the last thing the parser saw
         self.template_depth = 0  # inside a template (the ids of its content are not the document's)
         self.odd = []
         self.script_ends = []    # the offset just after each script's end tag (inline or not), in document order
@@ -5042,20 +5135,26 @@ class PageScan(html.parser.HTMLParser):
                 self.template_ids.append((a['id'], self.elements))
         elif 'id' in a and a['id'] is not None and self.template_depth:
             self.template_inner_ids += 1
+        self.open_empty = (tag, a['id'], self.elements) if 'id' in a and a['id'] is not None and not self.template_depth and tag not in ('template', 'script') else None
         if tag == 'link' and (a.get('rel') or '').lower() == 'stylesheet':
             self.links.append(a.get('href'))
         if tag in ('iframe', 'object', 'embed', 'svg', 'math'):
             self.odd.append(tag)
 
     def handle_entityref(self, name):
+        self.open_empty = None
         if self.in_title:
             self.title_buf.append('&%s;' % name)
 
     def handle_charref(self, name):
+        self.open_empty = None
         if self.in_title:
             self.title_buf.append('&#%s;' % name)
 
     def handle_endtag(self, tag):
+        if self.open_empty is not None and self.open_empty[0] == tag:
+            self.empty_id_positions.append((self.open_empty[1], self.open_empty[2]))
+        self.open_empty = None
         if tag == 'template' and self.template_depth:
             self.template_depth -= 1
         if tag == 'title' and self.in_title:
@@ -5070,7 +5169,12 @@ class PageScan(html.parser.HTMLParser):
             self.script_ends.append(gt + 1 if gt >= 0 else len(self.text))
             self.script_spans.append((self.text_start, at))   # the characters of the script's text, between its start tag and its end tag
 
+    def handle_comment(self, data):
+        pass   # a comment is no child that could hold a template: `open_empty` stays
+
     def handle_data(self, data):
+        if data.strip():
+            self.open_empty = None
         if self.in_script:
             self.cur[1].append(data)
         if self.in_title:
@@ -5123,24 +5227,10 @@ def helper_path(wpt, rel, src):
     return path if any(path == os.path.normpath(os.path.join(wpt, f)) for f in MODELED_HELPER_FILES) and os.path.exists(path) else None
 
 
-# The pages of the interpolation harness that the runner reads and the library cannot yet answer, with the reason. The harness gives each test the timing function `cubic-bezier(0, b, 1, b)` with b of sixteen
-# digits (createEasing), through the style attribute, which is the only storage of an inline declaration, and its text is written with at most six decimals (CSSOM): the progress that came out was
-# 1.4999998 where the browsers, which keep the typed value, make 1.5. A length is the same to two decimals, which is all the harness compares; a width that is snapped (a floor) is a pixel below when it
-# lands on 34.999998, and the browsers answer 35px. These three pages are all such widths, radii and colors: 143 of their 596 tests fail on it (87, 38 and 18), and they
-# would be defects of the library. They are not read until an inline declaration keeps the value it was given, and not listed as scored.
-PRECISION_PAGES = {
-    'css/css-backgrounds/animations/border-color-interpolation.html': 'inline-style-number-precision',
-    'css/css-backgrounds/animations/border-radius-interpolation.html': 'inline-style-number-precision',
-    'css/css-backgrounds/animations/border-width-interpolation.html': 'inline-style-number-precision',
-}
-
-
 def evaluate_page(rel, text, wpt=None):
     """The PageResult for an HTML page, or None when the page cannot be read as a whole (see the module comment). ``wpt`` is the pin's root, where the modeled helpers are read from."""
     global LAST_UNREAD
     LAST_UNREAD = None
-    if rel in PRECISION_PAGES:
-        return unread(PRECISION_PAGES[rel])
     scan = PageScan()
     try:
         scan.text = text
@@ -5184,7 +5274,7 @@ def evaluate_page(rel, text, wpt=None):
                     return unread('helper-edit-stale')   # the pin moved: the edit no longer finds its text
                 source = source.replace(old, new)
             attrs = {}
-        it.enter_script(len(text[:end].encode('utf-8', 'surrogatepass')), [i for i, pos in scan.id_positions if pos <= mark], [i for i, pos in scan.template_ids if pos <= mark])
+        it.enter_script(len(text[:end].encode('utf-8', 'surrogatepass')), [i for i, pos in scan.id_positions if pos <= mark], [i for i, pos in scan.template_ids if pos <= mark], [i for i, pos in scan.empty_id_positions if pos <= mark])
         try:
             prog = J.parse_program(source)
         except Exception:

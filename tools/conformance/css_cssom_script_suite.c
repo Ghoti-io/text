@@ -66,6 +66,7 @@
  * the TypeError of the page does.
  */
 
+#include <ghoti.io/math/decimal.h>
 #include <ghoti.io/text/animation.h>
 #include <ghoti.io/text/css.h>
 #include <ghoti.io/text/html.h>
@@ -1556,8 +1557,26 @@ static char * status_failure(const char * what, GTEXT_CSS_Status st) {
 
 /* ---- the harness assertions --------------------------------------------------------------------------------------------------------------------- */
 
+static size_t js_number_string(double v, char * buf);
+
+/* A number as testharness.js's format_value() writes it: the ECMAScript spelling of it, and `-0` for a negative zero. The text of a number register is what `calc` and `pfloat` made of it (seventeen
+ * digits), which is not what an engine prints (`6.6`), and the gate compares the answer a failed assertion gives with the engines'. */
+static void fmt_number(const value * v, char * out, size_t cap) {
+  const double x = strcmp(v->s, "NaN") == 0 ? NAN : strtod(v->s, NULL);
+  char buf[64];
+  if (x == 0.0 && signbit(x)) {
+    snprintf(out, cap, "-0");
+    return;
+  }
+  buf[js_number_string(x, buf)] = '\0';
+  snprintf(out, cap, "%s", buf);
+}
+
 static void fmt_value(const value * v, char * out, size_t cap) {
   switch (v->kind) {
+  case 'n':
+    fmt_number(v, out, cap);
+    break;
   case 's': {
     size_t o = 0;
     if (cap < 8) {
@@ -4842,6 +4861,98 @@ static char * step_frame(world * w) {
   return failure;
 }
 
+/* Number::toString of ECMAScript 2026 (6.1.6.1.20) for the radix 10, into `buf` (at least 64 bytes): the shortest digits that round to the value, closest and then even, and then the spelling the
+ * algorithm gives (the digits in place up to 21 places, a point, `0.` and up to five zeros, or an exponent with its sign). A zero, a negative one too, is "0". The text of a number register
+ * (a program's constant, or a number the runner made) is not this: it is what `calc` and `pfloat` wrote, and what a page that writes the number into a string has to see is this one. */
+static size_t js_number_string(double v, char * buf) {
+  if (v != v) {
+    memcpy(buf, "NaN", 3);
+    return 3;
+  }
+  if (v == 0.0) {
+    buf[0] = '0';
+    return 1;
+  }
+  if (isinf(v)) {
+    const size_t k = v < 0 ? 9 : 8;
+    memcpy(buf, v < 0 ? "-Infinity" : "Infinity", k);
+    return k;
+  }
+  GMATH_Decimal d;
+  if (gmath_decimal_shortest(v, &d) != GMATH_OK) {
+    memcpy(buf, "NaN", 3);
+    return 3;
+  }
+  const int k = (int)d.length, n = d.exponent + k;   /* the value is 0.DIGITS * 10^n */
+  size_t at = 0;
+  if (d.negative) {
+    buf[at++] = '-';
+  }
+  if (k <= n && n <= 21) {
+    memcpy(buf + at, d.digits, (size_t)k);
+    at += (size_t)k;
+    for (int i = k; i < n; i++) {
+      buf[at++] = '0';
+    }
+  }
+  else if (0 < n && n <= 21) {
+    memcpy(buf + at, d.digits, (size_t)n);
+    at += (size_t)n;
+    buf[at++] = '.';
+    memcpy(buf + at, d.digits + n, (size_t)(k - n));
+    at += (size_t)(k - n);
+  }
+  else if (-6 < n && n <= 0) {
+    buf[at++] = '0';
+    buf[at++] = '.';
+    for (int i = 0; i < -n; i++) {
+      buf[at++] = '0';
+    }
+    memcpy(buf + at, d.digits, (size_t)k);
+    at += (size_t)k;
+  }
+  else {
+    const int e = n - 1;
+    buf[at++] = d.digits[0];
+    if (k > 1) {
+      buf[at++] = '.';
+      memcpy(buf + at, d.digits + 1, (size_t)(k - 1));
+      at += (size_t)(k - 1);
+    }
+    buf[at++] = 'e';
+    buf[at++] = e < 0 ? '-' : '+';
+    at += (size_t)snprintf(buf + at, 16, "%d", e < 0 ? -e : e);
+  }
+  return at;
+}
+
+/* ToString of a value a page writes into a string (a template literal, `+` with a string): a string as it is, a number as Number::toString, `true`, `false`, `null`, `undefined`. NULL (with *n 0) for a
+ * value that is not one of those (a node, an object): the program is wrong. */
+static char * js_to_string(const value * v, size_t * n) {
+  *n = 0;
+  switch (v->kind) {
+    case 's':
+    case 'b': {
+      *n = v->n;
+      return dupn(v->s, v->n);
+    }
+    case 'n': {
+      char buf[64];
+      const double x = strcmp(v->s, "NaN") == 0 ? NAN : strtod(v->s, NULL);
+      *n = js_number_string(x, buf);
+      return dupn(buf, *n);
+    }
+    case 'N':
+      *n = 4;
+      return dups("null");
+    case 'u':
+      *n = 9;
+      return dups("undefined");
+    default:
+      return NULL;
+  }
+}
+
 /* parseFloat (ECMAScript, "parseFloat ( string )"): the longest prefix of the string, after white space, that is a StrDecimalLiteral (a sign, `Infinity`, or digits with a point and an exponent); NaN if
  * there is none. "0px" is 0 and "0x10" is 0: the prefix is decimal. */
 static double js_parse_float(const char * s) {
@@ -4925,6 +5036,7 @@ static char * ctl_op(world * w, const op * o, int * program_error, int * handled
     const char c = o->f[2][0];
     const double r = c == '+' ? x + y : c == '-' ? x - y : c == '*' ? x * y : x / y;
     put_reg(w, o->f[1], number_value(r));
+    inherit_taint(w, o->f[1], o->f[3], o->f[4]);
     value_free(&a);
     value_free(&b);
     return NULL;
@@ -4945,6 +5057,7 @@ static char * ctl_op(world * w, const op * o, int * program_error, int * handled
       r = js_parse_float(a.s);
     }
     put_reg(w, o->f[1], number_value(r));
+    inherit_taint(w, o->f[1], o->f[2], NULL);
     value_free(&a);
     return NULL;
   }
@@ -6901,7 +7014,7 @@ static int op_is_quiet(const char * name) {
   static const char * const names[] = {"elem", "gcs", "style", "sget", "sattr", "sprio", "sitem", "slen", "scss", "getattr", "hasattr", "classhas", "cmp", "not", "assert_equals", "assert_not_equals",
                                        "assert_true", "assert_false", "assert_in_array", "assert_approx_equals", "assert_greater_than", "assert_less_than", "assert_greater_than_equal",
                                        "assert_less_than_equal", "nread", "contains", "matches", "child", "nchildren", "qlen", "tcget", "ihget", "ohget", "tlnow", "cget", "clen", "carr", "carr2", "test",
-                                       "fail", "smeth", "sset", "sattrset"};
+                                       "fail", "smeth", "sset", "ssetv", "sattrset", "scat", "isnan"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
       return 1;
@@ -7262,6 +7375,24 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     if (s->node && !s->computed) { dirty_end(w, s->node); }
     return st == GTEXT_CSS_OK ? NULL : status_failure("setProperty", st);
   }
+  if (strcmp(name, "ssetv") == 0) {
+    /* ssetv S NAME VALUE PRIORITY: `setProperty(name, value, priority)` with a value that is a register (a string the page made of a number the library gave, or such a string that is null: the empty string) */
+    NEED(5);
+    STYLE(s, 1);
+    value a = operand(w, o->f[3], o->l[3], &ok);
+    size_t vn = 0;
+    char * vt = ok ? (a.kind == 'N' ? dups("") : js_to_string(&a, &vn)) : NULL;
+    value_free(&a);
+    if (!vt) {
+      *program_error = 1;
+      return dups("ssetv: a value that the program did not make, or that is not one a string is made of");
+    }
+    if (s->node && !s->computed) { dirty_begin(w); } else { w->stamp++; }
+    GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], vt, vn, o->f[4], o->l[4], NULL);
+    if (s->node && !s->computed) { dirty_end(w, s->node); }
+    free(vt);
+    return st == GTEXT_CSS_OK ? NULL : status_failure("setProperty", st);
+  }
   if (strcmp(name, "sattrset") == 0) {
     NEED(4);
     STYLE(s, 1);
@@ -7538,6 +7669,57 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     value_free(&a);
     return NULL;
   }
+  if (strcmp(name, "scat") == 0) {
+    /* scat R PART...: the string a page makes of values only the library has and its own text (a template literal, `+` with a string): each part as ToString writes it */
+    if (o->n < 3) {
+      *program_error = 1;
+      return dups("scat has too few fields");
+    }
+    size_t cap = 1, at = 0;
+    char * out = malloc(cap);
+    for (size_t i = 2; i < o->n; i++) {
+      value a = operand(w, o->f[i], o->l[i], &ok);
+      size_t n = 0;
+      char * t = ok ? js_to_string(&a, &n) : NULL;
+      value_free(&a);
+      if (!t) {
+        free(out);
+        *program_error = 1;
+        return dups("scat: an operand that the program did not make, or that is not a value a string is made of");
+      }
+      if (at + n + 1 > cap) {
+        cap = (at + n + 1) * 2;
+        out = realloc(out, cap);
+      }
+      memcpy(out + at, t, n);
+      at += n;
+      free(t);
+    }
+    out[at] = '\0';
+    value made = val('s', out, at);
+    free(out);
+    put_reg(w, o->f[1], made);
+    /* put_reg clears the taint of a register it replaces: the parts' taint is taken again, from the registers that made it */
+    for (size_t i = 2; i < o->n; i++) {
+      inherit_taint(w, o->f[1], o->f[i], NULL);
+    }
+    return NULL;
+  }
+  if (strcmp(name, "isnan") == 0) {
+    /* isnan R X: `isNaN(x)` of a number register */
+    NEED(3);
+    value a = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok || a.kind != 'n') {
+      value_free(&a);
+      *program_error = 1;
+      return dups("isnan: an operand that is not a number the program made");
+    }
+    const int nan = strcmp(a.s, "NaN") == 0 || isnan(strtod(a.s, NULL));
+    value_free(&a);
+    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));
+    inherit_taint(w, o->f[1], o->f[2], NULL);
+    return NULL;
+  }
   if (strcmp(name, "normv") == 0) {
     /* normv R SRC: `normalizeValue(SRC)` of the interpolation harness, on a string the library gave */
     NEED(3);
@@ -7666,7 +7848,12 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     }
     else if (strcmp(name, "assert_approx_equals") == 0 && nv == 3) {
       if (vals[0].kind != 'n' || vals[1].kind != 'n' || vals[2].kind != 'n' || fabs(strtod(vals[0].s, NULL) - strtod(vals[1].s, NULL)) > strtod(vals[2].s, NULL)) {
-        result = fmt("assert_approx_equals: %s%s differs from %s by more than %s", msg, vals[0].s, vals[1].s, vals[2].s);
+        /* testharness.js: "expected ${expected} +/- ${epsilon} but got ${actual}" */
+        char g[3][400];
+        for (int k = 0; k < 3; k++) {
+          fmt_value(&vals[k], g[k], sizeof g[k]);
+        }
+        result = fmt("assert_approx_equals: %sexpected %s +/- %s but got %s", msg, g[1], g[2], g[0]);
       }
     }
     else if (nv == 2 && (strcmp(name, "assert_greater_than") == 0 || strcmp(name, "assert_less_than") == 0 || strcmp(name, "assert_greater_than_equal") == 0 ||
@@ -7677,7 +7864,12 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         good = strcmp(name, "assert_greater_than") == 0 ? x > y : strcmp(name, "assert_less_than") == 0 ? x < y : strcmp(name, "assert_greater_than_equal") == 0 ? x >= y : x <= y;
       }
       if (!good) {
-        result = fmt("%s: %sfailed for %s, %s", name, msg, vals[0].s, vals[1].s);
+        /* testharness.js: "expected a number greater than 5 but got 3" (and the same for the other three) */
+        char g[2][400];
+        fmt_value(&vals[0], g[0], sizeof g[0]);
+        fmt_value(&vals[1], g[1], sizeof g[1]);
+        const char * what = strcmp(name, "assert_greater_than") == 0 ? "greater than" : strcmp(name, "assert_less_than") == 0 ? "less than" : strcmp(name, "assert_greater_than_equal") == 0 ? "greater than or equal to" : "less than or equal to";
+        result = fmt("%s: %sexpected a number %s %s but got %s", name, msg, what, g[1], g[0]);
       }
     }
     else {

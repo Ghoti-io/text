@@ -284,12 +284,96 @@ tests 1
 <!DOCTYPE html><title>t</title><style>#a { color: red }</style><div id=a></div><script>
 test(() => { const cs = getComputedStyle(document.getElementById("a")); assert_equals(cs.color, "rgb(255, 0, 0)"); assert_equals(cs.getPropertyValue("color") === "x", false); }, "reads");
 </script>
-=== a-register-cannot-be-computed-with
-tests 1
+=== a-register-is-computed-with-only-where-the-runner-can
+tests 3
 outcome 0 unmodeled:computed-value-expression
+outcome 1 unmodeled:computed-value-expression
+outcome 2 unmodeled:computed-value-expression
 ---
 <!DOCTYPE html><title>t</title><div id=a></div><script>
-test(() => { const cs = getComputedStyle(a); assert_equals(parseFloat(cs.width) + 1, 2); }, "arithmetic");
+test(() => { const cs = getComputedStyle(a); assert_equals(parseFloat(cs.width) % 2, 0); }, "modulo");
+test(() => { const cs = getComputedStyle(a); assert_equals(cs.width * 2, 0); }, "a string of a member whose type is not known");
+test(() => { const cs = getComputedStyle(a); assert_equals(typeof cs.width, "string"); }, "typeof a value of a type only the library knows");
+</script>
+=== a-number-the-library-gave-is-computed-with-by-the-runner
+tests 1
+has pfloat|r2|r:r1$
+has calc|r3|*|r:r2|n:2$
+has calc|r4|+|r:r3|n:1$
+has assert_equals|r:r4|n:21|
+has calc|r5|*|r:r2|n:-1$
+has assert_equals|r:r5|n:-10|
+has calc|r6|/|r:r2|n:4$
+has assert_equals|r:r6|n:2.5|
+---
+<!DOCTYPE html><title>t</title><div id=a style="margin-left: 10px"></div><script>
+test(() => {
+  const v = parseFloat(getComputedStyle(a).marginLeft);
+  assert_equals(v * 2 + 1, 21);
+  assert_equals(-v, -10);
+  assert_equals(v / 4, 2.5);
+}, "n");
+</script>
+=== a-string-made-of-a-number-the-library-gave-is-scat
+tests 1
+has scat|r3|r:r2|s:px$
+has assert_equals|r:r3|s:10px|
+has scat|r4|r:r2|s:px $
+has calc|r5|-|r:r2|n:1$
+has scat|r6|r:r4|r:r5$
+has scat|r7|r:r6|s:px$
+has assert_equals|r:r7|s:10px 9px|
+has scat|r9|s:a|r:r8$
+has scat|r10|r:r9|s:1$
+has assert_equals|r:r10|s:a10px1|
+---
+<!DOCTYPE html><title>t</title><div id=a style="margin-left: 10px"></div><script>
+test(() => {
+  const v = parseFloat(getComputedStyle(a).marginLeft);
+  assert_equals(`${v}px`, "10px");
+  assert_equals(v + "px " + (v - 1) + "px", "10px 9px");
+  assert_equals("a" + getComputedStyle(a).marginLeft + 1, "a10px1");
+}, "s");
+</script>
+=== isNaN-of-a-number-the-library-gave-is-an-op
+tests 1
+has isnan|r3|r:r2$
+has assert_false|r:r3|
+---
+<!DOCTYPE html><title>t</title><div id=a style="margin-left: 10px"></div><script>
+test(() => { const v = parseFloat(getComputedStyle(a).marginLeft); assert_false(isNaN(v)); assert_equals(typeof v, "number"); }, "t");
+</script>
+=== a-string-made-of-a-number-is-a-value-for-setProperty-and-is-never-an-object
+tests 2
+has ssetv|s5|margin-left|r:r3|$
+---
+<!DOCTYPE html><title>t</title><div id=a style="margin-left: 10px"></div><script>
+test(() => { const t = document.createElement("div"); document.body.appendChild(t); const e = parseFloat(getComputedStyle(a).marginLeft) + "px"; t.style.setProperty("margin-left", e); assert_equals(getComputedStyle(t).marginLeft, "10px"); }, "ssetv");
+test(() => { const v = parseFloat(getComputedStyle(a).marginLeft); const marker = {}; assert_equals(v === marker, false); assert_equals(`${v}` !== marker, true); assert_equals(`${v}` === marker, false); }, "identity");
+</script>
+=== a-template-of-the-document-stays-where-it-is-when-an-empty-element-is-removed
+tests 1
+has elem|e3|nav|e2|templateContent$
+---
+<!DOCTYPE html><title>t</title><template id=tpl><div class=x></div></template><div id=gone></div><div id=full><p>x</p></div><script>
+document.getElementById("gone").remove();
+test(() => { const t = document.querySelector("#tpl"); assert_equals(t.content.querySelectorAll(".x").length, 1); }, "kept");
+</script>
+=== a-template-is-not-known-to-stay-when-an-element-with-text-is-removed
+tests 1
+outcome 0 unmodeled:dom-element-content
+---
+<!DOCTYPE html><title>t</title><template id=tpl><div class=x></div></template><div id=full>text</div><script>
+document.getElementById("full").remove();
+test(() => { const t = document.querySelector("#tpl"); assert_equals(t.content.querySelectorAll(".x").length, 1); }, "maybe moved");
+</script>
+=== a-template-is-not-known-to-stay-when-an-element-with-content-is-removed
+tests 1
+outcome 0 unmodeled:dom-element-content
+---
+<!DOCTYPE html><title>t</title><template id=tpl><div class=x></div></template><div id=full><p>x</p></div><script>
+document.getElementById("full").remove();
+test(() => { const t = document.querySelector("#tpl"); assert_equals(t.content.querySelectorAll(".x").length, 1); }, "maybe moved");
 </script>
 === named-access-to-elements-by-id
 tests 1

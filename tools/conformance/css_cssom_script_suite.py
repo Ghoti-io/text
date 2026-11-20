@@ -164,7 +164,7 @@ def plain_text(s):
     return re.sub(r'\s+', ' ', s).strip()
 
 
-QUOTE = re.compile(r'((?:css|web-animations)-[a-z0-9-]+): "([^"]*)"')
+QUOTE = re.compile(r'((?:css|cssom|web-animations)-[a-z0-9-]+): "([^"]*)"')
 
 
 def answer(msg):
@@ -455,7 +455,7 @@ def main():
             continue
         quotes = [(d, q) for d, q in QUOTE.findall(f[3]) if len(q) >= 20 or len(q.split()) >= 4]
         if not quotes:
-            out.append('SUITE PROBLEMS: %s:%d: a %s reason quotes a sentence of the served draft (as css-NAME-N: "the sentence", or web-animations-N)' % (os.path.basename(served_path), n, f[2]))
+            out.append('SUITE PROBLEMS: %s:%d: a %s reason quotes a sentence of the served draft (as css-NAME-N: "the sentence", cssom-1 or web-animations-N)' % (os.path.basename(served_path), n, f[2]))
         for d, q in quotes:
             text = drafts.get(d)
             if text is None:

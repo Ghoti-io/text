@@ -74,3 +74,18 @@ index-of-counts-bytes-and-not-utf-16-units	runner:	(long)utf16_units(a.s, a.n, (
 frame-callbacks-of-listeners-never-run	runner:	return run_deferred(w);   /* "run the animation frame callbacks"	return NULL;   /* "run the animation frame callbacks"	fail
 removed-block-listener-still-runs	runner:	if (w->listeners[i].kind == 3 && w->listeners[i].id && strcmp(w->listeners[i].id, o->f[1]) == 0) {	if (0 && w->listeners[i].kind == 3 && w->listeners[i].id && strcmp(w->listeners[i].id, o->f[1]) == 0) {	fail
 block-listener-does-not-get-the-event	runner:	      put_event_regs(w, (const char * const *)w->blocks[l->block].regs, e);\n      char * failure = run_lines	      char * failure = run_lines	fail
+js-number-string-exponent-has-no-plus	runner:	    buf[at++] = e < 0 ? '-' : '+';	    buf[at++] = '-';	fail
+js-number-string-small-number-in-fixed-notation	runner:	  else if (-6 < n && n <= 0) {	  else if (-7 < n && n <= 0) {	fail
+js-number-string-large-number-in-fixed-notation	runner:	  if (k <= n && n <= 21) {	  if (k <= n && n <= 22) {	fail
+js-number-string-negative-sign-lost	runner:	  if (d.negative) {\n    buf[at++] = '-';\n  }\n  if (k <= n && n <= 21) {	  if (0) {\n    buf[at++] = '-';\n  }\n  if (k <= n && n <= 21) {	fail
+js-to-string-null-is-empty	runner:	      *n = 4;\n      return dups("null");	      *n = 0;\n      return dups("");	fail
+scat-parts-reversed	runner:	      memcpy(out + at, t, n);\n      at += n;\n      free(t);\n    }\n    out[at]	      memmove(out + n, out, at);\n      memcpy(out, t, n);\n      at += n;\n      free(t);\n    }\n    out[at]	fail
+isnan-is-always-true	runner:	    const int nan = strcmp(a.s, "NaN") == 0 || isnan(strtod(a.s, NULL));	    const int nan = 1;	fail
+isnan-is-always-false	runner:	    const int nan = strcmp(a.s, "NaN") == 0 || isnan(strtod(a.s, NULL));	    const int nan = 0;	fail
+ssetv-sets-the-name-of-the-register	runner:	    GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], vt, vn, o->f[4], o->l[4], NULL);	    GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], o->f[3], o->l[3], o->f[4], o->l[4], NULL);	fail
+calc-forgets-the-layout-of-its-operands	runner:	    put_reg(w, o->f[1], number_value(r));\n    inherit_taint(w, o->f[1], o->f[3], o->f[4]);\n	    put_reg(w, o->f[1], number_value(r));\n	layout
+pfloat-forgets-the-layout-of-its-string	runner:	    inherit_taint(w, o->f[1], o->f[2], NULL);\n    value_free(&a);\n    return NULL;\n  }\n  *handled = 0;	    value_free(&a);\n    return NULL;\n  }\n  *handled = 0;	layout
+scat-forgets-the-layout-of-its-parts	runner:	    for (size_t i = 2; i < o->n; i++) {\n      inherit_taint(w, o->f[1], o->f[i], NULL);\n    }\n    return NULL;	    return NULL;	layout
+isnan-forgets-the-layout-of-its-number	runner:	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));\n    inherit_taint(w, o->f[1], o->f[2], NULL);	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));	layout
+implied-universal-matches-the-featureless-host	css_match.c	    if (featureless) {\n      ctx->featureless_hit = true;\n      return false;\n    }\n    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	fail
+host-only-compound-has-the-implied-universal	css_selector_parse.c	    if (!only_host) {	    if (true) {	fail
