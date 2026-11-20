@@ -204,14 +204,15 @@ def build_driver(root, workdir):
     # the Makefile asks, along the same PKG_CONFIG_PATH: a driver linked
     # against a different build of unicode than the archive was would answer
     # for whichever one the loader picked.
-    branch = "-0"
+    # (a debug build names it ghoti.io-unicode-0-debug: the Makefile passes UNICODE_PC)
+    package = os.environ.get("UNICODE_PC", "ghoti.io-unicode-0")
     unicode_flags = []
     for kind in ("--cflags", "--libs"):
         probe = subprocess.run(
-            ["pkg-config", kind, "ghoti.io-unicode" + branch],
+            ["pkg-config", kind, package],
             capture_output=True, text=True)
         if probe.returncode != 0:
-            sys.exit("pkg-config could not find ghoti.io-unicode" + branch
+            sys.exit("pkg-config could not find " + package
                      + "; point PKG_CONFIG_PATH at its .pc file")
         unicode_flags += probe.stdout.split()
 

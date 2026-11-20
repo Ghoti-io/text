@@ -3288,14 +3288,14 @@ endif
 	@set -e; \
 	if [ -n "$$GHOTI_BUILD_CONTAINER" ]; then \
 		$(REQUIRE_PYTHON3); \
-		ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
+		UNICODE_PC="$(UNICODE_PC)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
 			python3 tools/oracle/nfc_diff.py; \
 		printf '%s\n' 'text check-nfc-oracle' >> "$$GHOTI_ORACLE_GATES"; \
 	else \
 		$(REQUIRE_PYTHON3); \
 		$(call REQUIRE_DATA,$(UCD_DIR),tools/idna/fetch.sh); \
 		LD_LIBRARY_PATH="$(LIB_INSTALL_PATH)/$(SUITE)$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
-		ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
+		UNICODE_PC="$(UNICODE_PC)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
 			$(ORACLE_RUN) python -- python3 tools/oracle/nfc_diff.py; \
 	fi
 
