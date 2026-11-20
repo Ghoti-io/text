@@ -2071,7 +2071,7 @@ TEST(AnimEffectReplaced, ATransitionWithoutAnEffectIsAfterAndOwesNoCancel) {
     w.at(16);
     if (cancel_first) {
       ASSERT_EQ(gtext_anim_animation_cancel(tr, {true, 16}), GTEXT_ANIM_OK);
-      EXPECT_EQ(transition_events(w), "transitioncancel:0");
+      EXPECT_EQ(transition_events(w), "transitioncancel:0.016") << "the active time at the moment script cancelled it (16 ms), not the 0 of the last frame";
       ASSERT_EQ(gtext_anim_animation_set_effect_object(tr, nullptr, {true, 16}), GTEXT_ANIM_OK);
       w.at(32);
       EXPECT_EQ(transition_events(w), "") << "idle, with no effect: nothing";
