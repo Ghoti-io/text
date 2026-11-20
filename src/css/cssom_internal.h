@@ -125,6 +125,7 @@ struct css_core {
   bool starting_apply;                 ///< The style being computed is a starting style (gtext_cssom_document_starting_style()): the rules under `@starting-style` take part in its cascade.
   GTEXT_CSS_Keyframes_Probe * kf_probe;   ///< The request for the keyframes of an effect that the style of the element being computed is asked to answer (css_document_keyframes_probe()), or NULL.
   bool no_transitions;                 ///< The styles being computed are the after-change styles (gtext_cssom_document_after_change_style()): the layout's transitions are not given to them.
+  bool no_animations;                  ///< The styles being computed are the declared ones (css_document_declared_style()): the animations of the element are not sampled in them.
   /** The before-change style being made for one property of one element or pseudo-element (the tracker's, at a style change event that reverses or retargets a transition whose effect script replaced):
    *  that property's underlying value is `text`, and not the cascade's. NULL otherwise. */
   const struct css_before_change_request {

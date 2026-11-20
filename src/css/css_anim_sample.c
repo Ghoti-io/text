@@ -916,6 +916,18 @@ static bool is_none(const GTEXT_CSS_Value * v) {
   return v->kind == GTEXT_CSS_VAL_KEYWORD && v->text.length == 4 && memcmp(v->text.data, "none", 4) == 0;
 }
 
+/// CSS Display 4, "Animating and interpolating display": `display` is discrete, except that between `none` and any other value the other one is used for all of 0 < p < 1 (an element that is
+/// animated into or out of the rendering is rendered for the whole animation, and not only for the half of it that the discrete flip gives the other value). The progress to blend at: 1 or 0
+/// where that rule says the second or the first, else `p`.
+static double display_progress(const GTEXT_CSS_Registry * reg, const key * k, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p) {
+  GTEXT_CSS_Property_Info pi;
+  if (op != CSS_BLEND_LERP || !(p > 0.0 && p < 1.0) || is_none(a) == is_none(b) || !k->id || !gtext_css_registry_property_info(reg, k->id, &pi) || pi.name_length != 7 ||
+      memcmp(pi.name, "display", 7) != 0) {
+    return p;
+  }
+  return is_none(a) ? 1.0 : 0.0;
+}
+
 /// Whether the key's animation type is "repeatable list": its lists of different lengths are repeated to a common length (css_anim_list.c).
 static bool repeatable_list(const GTEXT_CSS_Registry * reg, const key * k) {
   GTEXT_CSS_Property_Info pi;
@@ -972,7 +984,7 @@ static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, con
   }
   if (ra && rb) {
     bool unused = false;
-    st = repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, p, current_color(s), &text, &n, NULL);
+    st = repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, display_progress(s->reg, k, op, ra, rb, p), current_color(s), &text, &n, NULL);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -2071,7 +2083,7 @@ GTEXT_CSS_Status css_blend_key_text(const GTEXT_CSS_Compute_Context * cc, const 
     const GTEXT_CSS_Value * rb = val_root(&vb);
     if (ra && rb) {
       st = repeatable_list(s.reg, &k) ? css_interp_repeatable(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
-                                      : css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete);
+                                      : css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, display_progress(s.reg, &k, CSS_BLEND_LERP, ra, rb, p), current_color(&s), text, length, discrete);
     }
     else {
       /* a text that is no typed value of the property (the guaranteed-invalid value, a value that does not parse): discrete */

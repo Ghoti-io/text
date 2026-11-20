@@ -223,3 +223,5 @@ anim-losing-a-timeline-forgets-the-time-it-had	animation.c	  if (kind == GTEXT_A
 anim-css-cancel-reports-the-last-frame-not-the-cancel	css_animations.c	active_time_both_at(c, idle_from) : c->active_both;	c->active_both : c->active_both;	animworld
 anim-css-active-time-of-an-idled-animation-is-zero	css_animations.c	  if (!cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	  if (0 && !cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	animworld
 compute-border-width-snapped-in-double	css_compute_algo.c	    dev = (double)(float)dev;	    dev = dev;	compute
+interp-display-from-none-flips-at-the-middle	css_anim_sample.c	  return is_none(a) ? 1.0 : 0.0;	  return p;	sample
+tracker-unrender-by-the-animated-display	cssom_computed.c	        unrendered = st == GTEXT_CSS_OK && (!declared || style_is_not_rendered(core, declared));	        unrendered = st == GTEXT_CSS_OK;	animworld

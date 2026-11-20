@@ -738,7 +738,7 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
   }
   /* the animations of the sheets' `@keyframes`, sampled at the times the caller's layout gives */
   GTEXT_CSS_Style_Animation anim;
-  if (core->keyframes || core->script.effects) {
+  if ((core->keyframes || core->script.effects) && !core->no_animations) {
     memset(&anim, 0, sizeof anim);
     anim.size = sizeof anim;
     anim.keyframes = core->keyframes;
@@ -1416,6 +1416,17 @@ GTEXT_CSS_Status gtext_cssom_document_after_change_style(GTEXT_CSSOM_Document * 
   return after_change_style(document, element, pseudo, pseudo_length, false, false, NULL, out);
 }
 
+GTEXT_CSS_Status css_document_declared_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Computed_Style ** out) {
+  if (!document) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  css_core * core = css_document_core(document);
+  core->no_animations = true;
+  const GTEXT_CSS_Status st = after_change_style(document, element, pseudo, pseudo_length, false, false, NULL, out);
+  core->no_animations = false;
+  return st;
+}
+
 GTEXT_CSS_Status css_document_effect_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, GTEXT_CSS_Computed_Style ** out) {
   return after_change_style(document, element, pseudo, pseudo_length, false, true, NULL, out);
 }
@@ -2005,7 +2016,16 @@ GTEXT_CSS_Status gtext_cssom_transition_tracker_flush(GTEXT_CSSOM_Transition_Tra
       st = tracker_step(tracker, chain[i], "", 0, "", 0, after);
       /* an after-change style with `display: none` is not rendered unless a transition of `display` (`allow-discrete`, Transitions 2) is holding the element: "Transitions and animations should not
          occur on display:none elements" (the pinned `display-none-no-animations.html`), but the element that fades out and then goes away is being rendered while it does */
-      if (st == GTEXT_CSS_OK && style_is_not_rendered(core, after) && !entry_transitions_display(tracker, core, chain[i], "", 0)) {
+      bool unrendered = st == GTEXT_CSS_OK && style_is_not_rendered(core, after) && !entry_transitions_display(tracker, core, chain[i], "", 0);
+      if (unrendered) {
+        /* the `display: none` may be the value of an animation of `display` at the moment (CSS Display 4: `display` animates from or to `none` and the element is rendered for the animation, which the page
+           display-none-to-display-block-dont-cancel holds): only a `none` of the cascade is "not being rendered" */
+        GTEXT_CSS_Computed_Style * declared = NULL;
+        st = css_document_declared_style(tracker->document, chain[i], NULL, 0, &declared);
+        unrendered = st == GTEXT_CSS_OK && (!declared || style_is_not_rendered(core, declared));
+        gtext_css_computed_free(declared);
+      }
+      if (st == GTEXT_CSS_OK && unrendered) {
         hidden = true;
         st = tracker_unrender(tracker, chain[i], NULL, 0);
       }

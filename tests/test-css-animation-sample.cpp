@@ -234,6 +234,23 @@ TEST(CssAnimationSample, AnElementIsNotSampledWhenTheCallerAsksForNoAnimation) {
 }
 
 /* Web Animations 1, "interpolation": "discrete: p < 0.5 gives V_start, otherwise V_end" - the spec's matrix: a discrete property flips at 50 percent of the segment. */
+TEST(CssAnimationSample, DisplayBetweenNoneAndAnotherValueIsTheOtherForAllOfTheAnimation) {
+  /* CSS Display 4, "Animating and interpolating display": an element animated into or out of the rendering is rendered for the whole animation (css-animations/display-none-to-display-block-dont-cancel) */
+  const char * in = "@keyframes a { from { display: none } to { display: block } }";
+  const char * out = "@keyframes a { from { display: block } to { display: none } }";
+  EXPECT_EQ(Sampled(in, "animation: a 10s linear both", {{"a", 0.0}}).value("display"), "none");
+  EXPECT_EQ(Sampled(in, "animation: a 10s linear both", {{"a", 100.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(in, "animation: a 10s linear both", {{"a", 9900.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(in, "animation: a 10s linear both", {{"a", 10000.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(out, "animation: a 10s linear both", {{"a", 0.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(out, "animation: a 10s linear both", {{"a", 9900.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(out, "animation: a 10s linear both", {{"a", 10000.0}}).value("display"), "none");
+  /* any other pair is the discrete flip */
+  const char * other = "@keyframes a { from { display: block } to { display: flex } }";
+  EXPECT_EQ(Sampled(other, "animation: a 10s linear both", {{"a", 4000.0}}).value("display"), "block");
+  EXPECT_EQ(Sampled(other, "animation: a 10s linear both", {{"a", 6000.0}}).value("display"), "flex");
+}
+
 TEST(CssAnimationSample, ADiscretePropertyFlipsAtTheMiddleOfTheSegment) {
   const char * kf = "@keyframes a { from { float: left } to { float: right } }";
   EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 4999.0}}).value("float"), "left");

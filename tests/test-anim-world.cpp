@@ -635,6 +635,33 @@ TEST(AnimWorldControl, AStyleChangeThatRemovesTheNameAfterScriptCancelledReports
   EXPECT_NE(f.find("animationcancel:a:0.2@"), std::string::npos) << f;
 }
 
+/* CSS Display 4: `display` animates from or to `none` and the element is rendered for the animation; css-animations/display-none-to-display-block-dont-cancel: the `none` of the keyframe at the start of the
+   animation is not an element that is not being rendered, and the animation is not cancelled by it. */
+TEST(AnimWorld, AnAnimationOfDisplayFromNoneIsNotCancelledByTheNoneItGives) {
+  Wd w(page("@keyframes d { from { display: none } to { display: block } } #t { display: none } #t.on { display: block; animation: d 1s linear }"));
+  w.at(0);
+  w.flush("#t");
+  w.set_class("#t", "on");
+  w.flush("#t");
+  w.at(0);
+  w.frame();
+  w.at(16);
+  w.frame();
+  EXPECT_EQ(w.list("#t"), "A:d");
+  EXPECT_EQ(w.m.value("#t", "display"), "block") << "the other value for the whole animation (CSS Display 4)";
+}
+
+TEST(AnimWorld, AnElementWhoseCascadeSaysDisplayNoneHasNoAnimationWhateverTheKeyframesSay) {
+  Wd w(page("@keyframes d { from { display: none } to { display: block } } #t { display: none; animation: d 1s linear }"));
+  w.at(0);
+  w.flush("#t");
+  w.at(0);
+  w.frame();
+  w.at(16);
+  w.frame();
+  EXPECT_EQ(w.list("#t"), "") << "an element of a display: none cascade is not rendered, and the pinned display-none-no-animations.html says none starts";
+}
+
 TEST(AnimWorldControl, ReverseRunsTheAnimationBackwardsFromItsEnd) {
   Wd w(page(std::string(kKeys) + "#t { animation: a 1s linear }"));
   w.at(0);
