@@ -50,7 +50,9 @@
  * timestamp of a requestAnimationFrame callback is; the ops after it are that callback); advance MS (frames until MS have passed: a timer); lw W E TYPE... (an EventWatcher W on the element, listening for the
  * types); lstop W; lf E TYPE MSG (a handler of the page that only calls assert_unreached: the event, at the element or below it, fails the test with MSG); ewait W BUDGET first|all N TYPE... REG... (wait_for():
  * frames pass, and the events are dispatched to the listeners, until the N types have come in that order; BUDGET is the frames of the watcher's timeout, 0 for none; REG is, for each type, the registers
- * of the event's type, propertyName, elapsedTime and pseudoElement); ewaito E TYPE REG REG REG REG (a once listener that resolves a promise: until the event comes); ebatch s:PSEUDO N NAME... TIME... REG... (the
+ * of the event's type, propertyName, elapsedTime and pseudoElement); ewaito E TYPE REG REG REG REG (a once listener that resolves a promise: until the event comes); earm W BUDGET first|all N TYPE... and ecoll W N REG... (an ewait in two: the
+ * call of wait_for(), which the page awaits after something else; the events that come in between are the ones it gets, and its timeout counts from the call); cnew C n|a INIT, lcnt E TYPE C DELTA, lcol E TYPE C FIELD, lrm C, cget R C, clen R C and carr C N ITEM... MSG (a variable of the page that handlers change as the events come: a counter that
+ * a listener adds to, or an array a listener pushes a field of each event to; the listener runs at every dispatch until lrm, and the reads and assert_array_equals of the page are cget, clen and carr); ebatch s:PSEUDO N NAME... TIME... REG... (the
  * events and the expectations sorted by property name and compared, as helper.js assert_end_event_batch_equal does); tlnow R (document.timeline.currentTime). The time is the document timeline's: 0 at
  * the start of a page, and it only moves in these ops. An event that no listener is waiting for fails the test of the EventWatcher it reaches, as testharness.js's handler does, and a test that waits more
  * than 625 frames (the ten seconds the harness gives it) fails.
@@ -239,7 +241,21 @@ typedef struct {
   char * type;
   size_t watcher;
   char * message;
+  size_t cell;     /* kind 2: the cell a counter adds `delta` to, or a collector appends `field` of the event to */
+  double delta;
+  int field;       /* 0 type, 1 propertyName (or animationName), 2 elapsedTime, 3 pseudoElement */
+  int active;
 } listener;
+
+/* A variable of the page that handlers change as the events come (ops cnew, lcnt, lcol, lrm, cget, clen, carr): a number, or an array of what each event gave (a string, or a number as written). */
+typedef struct {
+  char * name;
+  int list;
+  double number;
+  char ** items;
+  char * kinds;
+  size_t nitems, capitems;
+} cell;
 
 #define EVENT_RECORD 64
 
@@ -248,6 +264,9 @@ typedef struct {
   int active;       /* stop_watching() has not been called */
   int waiting;      /* a wait_for() is outstanding */
   int finished;     /* the outstanding wait_for() has had all its events */
+  size_t budget;    /* the frames of the outstanding wait_for()'s timeout, 0 for none */
+  int arm_frames_set;
+  long arm_frames;  /* test_frames when it was made: the timeout counts from the call of wait_for(), whatever the page waits for in between */
   char ** wait_types;
   size_t nwait, pos;
   qevent rec[EVENT_RECORD];
@@ -341,6 +360,8 @@ typedef struct {
   size_t nskipped, capskipped;
   listener * listeners;
   size_t nlisteners, caplisteners;
+  cell * cells;
+  size_t ncells, capcells;
   watcher * watchers;
   size_t nwatchers, capwatchers;
   qevent * queue;              /* the events of the frames that have not been dispatched */
@@ -3188,12 +3209,25 @@ static void queue_clear(world * w) {
   w->nqueue = w->headqueue = 0;
 }
 
+static void cells_clear(world * w) {
+  for (size_t i = 0; i < w->ncells; i++) {
+    free(w->cells[i].name);
+    for (size_t k = 0; k < w->cells[i].nitems; k++) {
+      free(w->cells[i].items[k]);
+    }
+    free(w->cells[i].items);
+    free(w->cells[i].kinds);
+  }
+  w->ncells = 0;
+}
+
 static void listeners_clear(world * w) {
   for (size_t i = 0; i < w->nlisteners; i++) {
     free(w->listeners[i].type);
     free(w->listeners[i].message);
   }
   w->nlisteners = 0;
+  cells_clear(w);
   for (size_t i = 0; i < w->nwatchers; i++) {
     free(w->watchers[i].name);
     for (size_t k = 0; k < w->watchers[i].nwait; k++) {
@@ -3415,6 +3449,44 @@ static char * run_frame(world * w) {
   return NULL;
 }
 
+static cell * find_cell(world * w, const char * name) {
+  for (size_t i = 0; i < w->ncells; i++) {
+    if (strcmp(w->cells[i].name, name) == 0) {
+      return &w->cells[i];
+    }
+  }
+  return NULL;
+}
+
+/* [a, b] as the harness writes an array of values: a string in double quotation marks, a number as JavaScript writes it */
+static char * join_items(char * const * items, const char * kinds, size_t n) {
+  size_t cap = 4;
+  for (size_t i = 0; i < n; i++) {
+    cap += strlen(items[i]) * 2 + 8;
+  }
+  char * out = malloc(cap);
+  if (!out) {
+    abort();
+  }
+  size_t m = 0;
+  out[m++] = '[';
+  for (size_t i = 0; i < n; i++) {
+    if (i) {
+      out[m++] = ',';
+      out[m++] = ' ';
+    }
+    if (kinds[i] == 'n') {
+      m += (size_t)snprintf(out + m, cap - m, "%.17g", strtod(items[i], NULL));
+    }
+    else {
+      m += (size_t)snprintf(out + m, cap - m, "\"%s\"", items[i]);
+    }
+  }
+  out[m++] = ']';
+  out[m] = '\0';
+  return out;
+}
+
 static watcher * find_watcher(world * w, const char * name) {
   for (size_t i = 0; i < w->nwatchers; i++) {
     if (strcmp(w->watchers[i].name, name) == 0) {
@@ -3432,6 +3504,7 @@ static void add_listener(world * w, listener l) {
       abort();
     }
   }
+  l.active = 1;
   w->listeners[w->nlisteners++] = l;
 }
 
@@ -3441,6 +3514,47 @@ static char * dispatch_event(world * w, const qevent * e) {
   for (size_t i = 0; i < w->nlisteners; i++) {
     const listener * l = &w->listeners[i];
     if (strcmp(l->type, e->type) != 0 || !e->target || !node_is_inclusive_ancestor(l->node, e->target)) {
+      continue;
+    }
+    if (l->kind == 2) {
+      /* a handler of the page that counts or collects: it runs at every dispatch, until it is removed */
+      if (!l->active) {
+        continue;
+      }
+      cell * c = &w->cells[l->cell];
+      if (!c->list) {
+        c->number += l->delta;
+        continue;
+      }
+      char num[64];
+      const char * text = "";
+      char kind = 's';
+      switch (l->field) {
+      case 0:
+        text = e->type;
+        break;
+      case 1:
+        text = e->property ? e->property : "";
+        break;
+      case 2:
+        snprintf(num, sizeof num, "%.17g", e->elapsed);
+        text = num;
+        kind = 'n';
+        break;
+      default:
+        text = e->pseudo ? e->pseudo : "";
+        break;
+      }
+      if (c->nitems == c->capitems) {
+        c->capitems = c->capitems ? c->capitems * 2 : 8;
+        c->items = realloc(c->items, c->capitems * sizeof *c->items);
+        c->kinds = realloc(c->kinds, c->capitems);
+        if (!c->items || !c->kinds) {
+          abort();
+        }
+      }
+      c->kinds[c->nitems] = kind;
+      c->items[c->nitems++] = dups(text);
       continue;
     }
     if (l->kind == 1) {
@@ -3497,6 +3611,10 @@ static void put_event_regs(world * w, const char * const * names, const qevent *
 /* ewait/ewaito: let time pass until the events a wait_for() waits for have come (or the one event a once listener waits for), dispatching what is queued first. */
 static char * events_wait(world * w, const op * o, int * program_error) {
   const int once = strcmp(o->f[0], "ewaito") == 0;
+  /* `ewait` is `earm` and `ecoll` in one: a wait_for() the page awaits at once. A page that makes the call and awaits it after something else (a promise of an Animation, a frame) is `earm` where it
+     calls and `ecoll` where it awaits: the events that come in between are dispatched to the watcher, which is waiting, and are the ones `ecoll` hands back. */
+  const int arm_only = strcmp(o->f[0], "earm") == 0;   /* (the loop below leaves a wait that finished while the page awaited something else without dispatching one more event) */
+  const int collect_only = strcmp(o->f[0], "ecoll") == 0;
   watcher * wt = NULL;
   GTEXT_Markup_Node * once_node = NULL;
   const char * once_type = NULL;
@@ -3515,6 +3633,20 @@ static char * events_wait(world * w, const op * o, int * program_error) {
     once_type = o->f[2];
     first_reg = 3;
   }
+  else if (collect_only) {
+    if (o->n < 3) {
+      *program_error = 1;
+      return dups("ecoll has too few fields");
+    }
+    wt = find_watcher(w, o->f[1]);
+    n = (size_t)strtoull(o->f[2], NULL, 10);
+    if (!wt || n == 0 || o->n != 3 + 4 * n || wt->nwait != n || !wt->arm_frames_set) {
+      *program_error = 1;
+      return dups("ecoll names a watcher the program did not arm, or has the wrong number of fields");
+    }
+    budget = wt->budget;
+    first_reg = 3;
+  }
   else {
     if (o->n < 5) {
       *program_error = 1;
@@ -3523,7 +3655,7 @@ static char * events_wait(world * w, const op * o, int * program_error) {
     wt = find_watcher(w, o->f[1]);
     budget = (size_t)strtoull(o->f[2], NULL, 10);
     n = (size_t)strtoull(o->f[4], NULL, 10);
-    if (!wt || n == 0 || o->n != 5 + n + 4 * n) {
+    if (!wt || n == 0 || o->n != (arm_only ? 5 + n : 5 + n + 4 * n)) {
       *program_error = 1;
       return dups("ewait names a watcher the program did not make, or has the wrong number of fields");
     }
@@ -3546,15 +3678,21 @@ static char * events_wait(world * w, const op * o, int * program_error) {
       qevent_free(&wt->rec[k]);
     }
     wt->nrec = 0;
+    wt->budget = budget;
+    wt->arm_frames = w->test_frames;
+    wt->arm_frames_set = 1;
     first_reg = 5 + n;
+    if (arm_only) {
+      return NULL;
+    }
   }
-  size_t frames_used = 0;
+  size_t frames_used = collect_only ? (size_t)(w->test_frames - wt->arm_frames) : 0;
   qevent got;
   memset(&got, 0, sizeof got);
   char * failure = NULL;
   for (;;) {
     int done = 0;
-    while (!failure && w->headqueue < w->nqueue) {
+    while (!failure && !(wt && wt->finished) && w->headqueue < w->nqueue) {
       qevent * e = &w->queue[w->headqueue++];
       failure = dispatch_event(w, e);
       if (!failure && once && strcmp(e->type, once_type) == 0 && e->target && node_is_inclusive_ancestor(once_node, e->target)) {
@@ -3596,6 +3734,7 @@ static char * events_wait(world * w, const op * o, int * program_error) {
   }
   if (wt) {
     wt->waiting = 0;
+    wt->arm_frames_set = 0;
   }
   if (!failure) {
     if (once) {
@@ -3854,6 +3993,141 @@ static char * events_op(world * w, const op * o, int * program_error) {
     }
     return NULL;
   }
+  if (strcmp(name, "cnew") == 0) {
+    if (o->n != 4) {
+      *program_error = 1;
+      return dups("cnew has the wrong number of fields");
+    }
+    size_t k = w->ncells;
+    for (size_t i = 0; i < w->ncells; i++) {
+      if (strcmp(w->cells[i].name, o->f[1]) == 0) {
+        k = i;
+      }
+    }
+    if (k == w->ncells) {
+      if (w->ncells == w->capcells) {
+        w->capcells = w->capcells ? w->capcells * 2 : 8;
+        w->cells = realloc(w->cells, w->capcells * sizeof *w->cells);
+        if (!w->cells) {
+          abort();
+        }
+      }
+      w->ncells++;
+    }
+    cell * c = &w->cells[k];
+    memset(c, 0, sizeof *c);
+    c->name = dups(o->f[1]);
+    c->list = o->f[2][0] == 'a';
+    c->number = c->list ? 0.0 : strtod(o->f[3], NULL);
+    return NULL;
+  }
+  if (strcmp(name, "lcnt") == 0 || strcmp(name, "lcol") == 0) {
+    const int count = strcmp(name, "lcnt") == 0;
+    if (o->n != 5) {
+      *program_error = 1;
+      return fmt("%s has the wrong number of fields", name);
+    }
+    elem * e = find_elem(w, o->f[1]);
+    cell * c = find_cell(w, o->f[3]);
+    if (!e || !e->node || !c || c->list == count) {
+      *program_error = 1;
+      return fmt("the op %s names an element or a cell the program did not make, or one of the other kind", name);
+    }
+    listener l;
+    memset(&l, 0, sizeof l);
+    l.kind = 2;
+    l.node = e->node;
+    l.type = dups(o->f[2]);
+    l.cell = (size_t)(c - w->cells);
+    if (count) {
+      l.delta = strtod(o->f[4], NULL);
+    }
+    else {
+      static const char * const fields[] = {"type", "propertyName", "elapsedTime", "pseudoElement"};
+      l.field = -1;
+      for (int i = 0; i < 4; i++) {
+        if (strcmp(o->f[4], fields[i]) == 0) {
+          l.field = i;
+        }
+      }
+      if (l.field < 0) {
+        free(l.type);
+        *program_error = 1;
+        return dups("lcol names a field an event does not have");
+      }
+    }
+    add_listener(w, l);
+    return NULL;
+  }
+  if (strcmp(name, "lrm") == 0) {
+    cell * c = o->n == 2 ? find_cell(w, o->f[1]) : NULL;
+    if (!c) {
+      *program_error = 1;
+      return dups("lrm names a cell the program did not make");
+    }
+    for (size_t i = 0; i < w->nlisteners; i++) {
+      if (w->listeners[i].kind == 2 && w->listeners[i].cell == (size_t)(c - w->cells)) {
+        w->listeners[i].active = 0;
+      }
+    }
+    return NULL;
+  }
+  if (strcmp(name, "cget") == 0 || strcmp(name, "clen") == 0) {
+    cell * c = o->n == 3 ? find_cell(w, o->f[2]) : NULL;
+    if (!c || c->list != (name[1] == 'l')) {
+      *program_error = 1;
+      return fmt("%s names a cell the program did not make, or one of the other kind", name);
+    }
+    char num[64];
+    snprintf(num, sizeof num, "%.17g", c->list ? (double)c->nitems : c->number);
+    put_reg(w, o->f[1], val('n', num, strlen(num)));
+    return NULL;
+  }
+  if (strcmp(name, "carr") == 0) {
+    /* carr CELL N ITEM... MSG: assert_array_equals(list, [items], MSG) */
+    cell * c = o->n >= 4 ? find_cell(w, o->f[1]) : NULL;
+    const size_t n = o->n >= 4 ? (size_t)strtoull(o->f[2], NULL, 10) : 0;
+    if (!c || !c->list || o->n != 4 + n) {
+      *program_error = 1;
+      return dups("carr names a list the program did not make, or has the wrong number of fields");
+    }
+    char * got = join_items(c->items, c->kinds, c->nitems);
+    value want[64];
+    if (n > 64) {
+      free(got);
+      *program_error = 1;
+      return dups("carr has too many items");
+    }
+    char * wants_items[64];
+    char wants_kinds[64];
+    for (size_t i = 0; i < n; i++) {
+      int okay = 0;
+      want[i] = operand(w, o->f[3 + i], o->l[3 + i], &okay);
+      wants_items[i] = want[i].s;
+      wants_kinds[i] = want[i].kind == 'n' ? 'n' : 's';
+    }
+    char * expected = join_items(wants_items, wants_kinds, n);
+    const char * msg = o->f[3 + n];
+    char * failure = NULL;
+    if (c->nitems != n) {
+      failure = fmt("assert_array_equals: %s%slengths differ, expected array %s length %zu, got %s length %zu", msg, *msg ? " " : "", expected, n, got, c->nitems);
+    }
+    else {
+      for (size_t i = 0; i < n && !failure; i++) {
+        const int same_kind = c->kinds[i] == wants_kinds[i];
+        const int equal = same_kind && (c->kinds[i] == 'n' ? strtod(c->items[i], NULL) == strtod(want[i].s, NULL) : strcmp(c->items[i], want[i].s) == 0);
+        if (!equal) {
+          failure = fmt("assert_array_equals: %sexpected array %s got %s", msg, expected, got);
+        }
+      }
+    }
+    for (size_t i = 0; i < n; i++) {
+      value_free(&want[i]);
+    }
+    free(got);
+    free(expected);
+    return failure;
+  }
   if (strcmp(name, "lstop") == 0) {
     watcher * wt = o->n == 2 ? find_watcher(w, o->f[1]) : NULL;
     if (!wt) {
@@ -3863,7 +4137,7 @@ static char * events_op(world * w, const op * o, int * program_error) {
     wt->active = 0;
     return NULL;
   }
-  if (strcmp(name, "ewait") == 0 || strcmp(name, "ewaito") == 0) {
+  if (strcmp(name, "ewait") == 0 || strcmp(name, "ewaito") == 0 || strcmp(name, "earm") == 0 || strcmp(name, "ecoll") == 0) {
     return events_wait(w, o, program_error);
   }
   if (strcmp(name, "ebatch") == 0) {
@@ -3874,7 +4148,7 @@ static char * events_op(world * w, const op * o, int * program_error) {
 }
 
 static int is_events_op(const char * name) {
-  static const char * const names[] = {"ptest", "frame", "advance", "ewait", "ewaito", "lw", "lf", "lstop", "ebatch", "tlnow"};
+  static const char * const names[] = {"ptest", "frame", "advance", "ewait", "ewaito", "earm", "ecoll", "cnew", "lcnt", "lcol", "lrm", "cget", "clen", "carr", "lw", "lf", "lstop", "ebatch", "tlnow"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
       return 1;
@@ -5969,6 +6243,155 @@ static char * anim_op(world * w, const op * o, int * program_error) {
   return NULL;
 }
 
+
+/* ---- normv: `normalizeValue` of the interpolation harness (css/support/interpolation-testcommon.js) ---------------------------------------------------------------------------------------- */
+
+/* `x.toFixed(2)` of a finite number below 1e15 in magnitude: the integer n for which n / 100 is closest to x, the larger of two (the exact value of x decides, and a tie, which only an odd multiple of 1/8 is,
+   rounds up); the sign is kept for a negative x, so -0.001 is "-0.00". */
+static void to_fixed2(double x, char * out, size_t cap) {
+  const int neg = x < 0;
+  const double a = neg ? -x : x;
+  long long n;
+  if (fmod(a * 8, 2) == 1) {
+    n = (long long)floor(a * 100 + 0.5);
+  }
+  else {
+    char t[64];
+    snprintf(t, sizeof t, "%.2f", a);
+    n = 0;
+    for (const char * c = t; *c; c++) {
+      if (*c != '.') {
+        n = n * 10 + (*c - '0');
+      }
+    }
+  }
+  snprintf(out, cap, "%s%lld.%02lld", neg ? "-" : "", n / 100, n % 100);
+}
+
+static int is_digit_c(char c) {
+  return c >= '0' && c <= '9';
+}
+
+/* roundNumbers: every `-?\d*\.\d+(e-?\d+)?` to two places, the zeros after the last digit and a bare point dropped, and "-0" as "0". Returns a malloc'd string, or NULL when the value is outside what is
+   folded (a byte over 0x7f, a number of 1e15 or more). */
+static char * round_numbers_c(const char * s, size_t n, size_t * outn) {
+  char * out = malloc(n * 2 + 64);
+  size_t m = 0;
+  if (!out) {
+    abort();
+  }
+  size_t i = 0;
+  while (i < n) {
+    if ((unsigned char)s[i] > 0x7f) {
+      free(out);
+      return NULL;
+    }
+    size_t j = i;
+    if (s[j] == '-') {
+      j++;
+    }
+    size_t k = j;
+    while (k < n && is_digit_c(s[k])) {
+      k++;
+    }
+    if (k + 1 < n && s[k] == '.' && is_digit_c(s[k + 1])) {
+      size_t e = k + 1;
+      while (e < n && is_digit_c(s[e])) {
+        e++;
+      }
+      if (e < n && s[e] == 'e') {
+        size_t p = e + 1;
+        if (p < n && s[p] == '-') {
+          p++;
+        }
+        if (p < n && is_digit_c(s[p])) {
+          while (p < n && is_digit_c(s[p])) {
+            p++;
+          }
+          e = p;
+        }
+      }
+      char num[128];
+      const size_t len = e - i;
+      if (len >= sizeof num) {
+        free(out);
+        return NULL;
+      }
+      memcpy(num, s + i, len);
+      num[len] = '\0';
+      const double x = strtod(num, NULL);
+      if (fabs(x) >= 1e15) {
+        free(out);
+        return NULL;
+      }
+      char t[64];
+      to_fixed2(x, t, sizeof t);
+      /* the first `\.\d+` of the text: the fraction's trailing zeros go, and then a point that is left */
+      char * dot = strchr(t, '.');
+      char * end = t + strlen(t);
+      while (end > dot + 1 && end[-1] == '0') {
+        end--;
+      }
+      *end = '\0';
+      if (end == dot + 1) {
+        *dot = '\0';
+      }
+      if (strcmp(t, "-0") == 0) {
+        strcpy(t, "0");
+      }
+      memcpy(out + m, t, strlen(t));
+      m += strlen(t);
+      i = e;
+      continue;
+    }
+    out[m++] = s[i++];
+  }
+  out[m] = '\0';
+  *outn = m;
+  return out;
+}
+
+/* normalizeValue: roundNumbers, then a space after every token (a run of word characters and points, or any other character that is not a space), and the whitespace collapsed to one space. */
+static char * normalize_value_c(const char * s, size_t n, size_t * outn) {
+  size_t rn = 0;
+  char * r = round_numbers_c(s, n, &rn);
+  if (!r) {
+    return NULL;
+  }
+  char * out = malloc(rn * 2 + 2);
+  size_t m = 0;
+  if (!out) {
+    abort();
+  }
+  size_t i = 0;
+  while (i < rn) {
+    const char c = r[i];
+    if (c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r') {
+      if (m == 0 || out[m - 1] != ' ') {
+        out[m++] = ' ';
+      }
+      i++;
+      continue;
+    }
+    size_t e = i + 1;
+    if (isalnum((unsigned char)c) || c == '_' || c == '.') {
+      while (e < rn && (isalnum((unsigned char)r[e]) || r[e] == '_' || r[e] == '.')) {
+        e++;
+      }
+    }
+    memcpy(out + m, r + i, e - i);
+    m += e - i;
+    if (m == 0 || out[m - 1] != ' ') {
+      out[m++] = ' ';
+    }
+    i = e;
+  }
+  free(r);
+  out[m] = '\0';
+  *outn = m;
+  return out;
+}
+
 static char * run_op(world * w, const op * o, testrun * t, int * program_error) {
   const char * name = o->f[0];
   *program_error = 0;
@@ -6064,6 +6487,16 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         found = idx < count ? nodes[idx] : NULL;
         gtext_markup_query_free(NULL, nodes);
       }
+    }
+    else if (strcmp(how, "or") == 0) {
+      /* elem R or A B: `A || B` of two elements, the first when the lookup found one */
+      elem * a = o->n > 4 ? find_elem(w, o->f[3]) : NULL;
+      elem * b = o->n > 4 ? find_elem(w, o->f[4]) : NULL;
+      if (!a || !b) {
+        *program_error = 1;
+        return dups("elem or names an element the program did not make");
+      }
+      found = a->node ? a->node : b->node;
     }
     else if (strcmp(how, "byidin") == 0) {
       /* elem R byidin ROOT ID: getElementById of a shadow root (a DocumentFragment): the first element of its tree with the id */
@@ -6467,6 +6900,28 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       return status_failure("CSS.escape", st);
     }
     put_reg(w, o->f[1], take_string(w, out, n));
+    return NULL;
+  }
+  if (strcmp(name, "normv") == 0) {
+    /* normv R SRC: `normalizeValue(SRC)` of the interpolation harness, on a string the library gave */
+    NEED(3);
+    value a = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("normv: an operand the program did not make");
+    }
+    if (a.kind != 's') {
+      value_free(&a);
+      return dups("TypeError: Cannot read properties of a value that is not a string");
+    }
+    size_t outn = 0;
+    char * norm = normalize_value_c(a.s, a.n, &outn);
+    value_free(&a);
+    if (!norm) {
+      *program_error = 1;
+      return dups("normv: the value has a byte over 0x7f or a number of 1e15 or more, which the runner does not fold");
+    }
+    put_reg(w, o->f[1], take_string(w, norm, outn));
     return NULL;
   }
   if (strcmp(name, "cmp") == 0) {

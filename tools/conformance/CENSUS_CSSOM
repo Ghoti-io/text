@@ -2,9 +2,9 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	5585
-# tests	25567
+# tests	25616
 # calls	14691
-# calls-differ-pages	1143
+# calls-differ-pages	1140
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/adjacent-to-relpos-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html	1	1	layout-geometry,reftest	
@@ -548,7 +548,7 @@ css/css-animations/sample-on-last-keyframe.html	1	1	animation-model,computed,fun
 css/css-animations/stability/animation-event-destroy-renderer.html	1	1	animation-model,function,loop,timing	/common/gc.js
 css/css-animations/style-animation-parsing.html	5	5	function	
 css/css-animations/svg-color-visited-currentcolor.html	3	3	computed,function	
-css/css-animations/text-decoration-inset-auto.html	4	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-animations/text-decoration-inset-auto.html	10	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
 css/css-animations/transition-ready-time-offscreen.html	1	1	animation-model,function,timing	
 css/css-backgrounds/animations/background-color-animation-non-zero-size-element-change-to-zero.html	1	1	function,reftest,timing	/common/reftest-wait.js
 css/css-backgrounds/animations/background-color-animation-zero-size-element-change-to-non-zero.html	1	1	function,reftest,timing	/common/reftest-wait.js
@@ -1459,11 +1459,11 @@ css/css-font-loading/fontface-css-connected-descriptors.html	1	12	fonts,function
 css/css-font-loading/fontface-descriptor-updates-2.html	3	3	fonts,function,layout-geometry,loop,timing	
 css/css-font-loading/fontfaceset-check-error-status.html	1	1	fonts,function,layout-geometry,timing	
 css/css-fonts/animations/font-palette-animation-not-specified-endpoints.html	2	2	animation-model,computed,fonts,function,timing	
-css/css-fonts/animations/font-palette-interpolation.html	4	6	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
-css/css-fonts/animations/font-stretch-interpolation.html	9	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
-css/css-fonts/animations/font-style-interpolation.html	5	6	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-palette-interpolation.html	6	6	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-stretch-interpolation.html	10	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-style-interpolation.html	6	6	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
 css/css-fonts/animations/multiple-elements-font-palette-animation.html	2	2	animation-model,computed,fonts,function,timing	
-css/css-fonts/animations/system-fonts.html	1	1	computed,function,loop	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/system-fonts.html	2	1	computed,function,loop	/css/support/interpolation-testcommon.js
 css/css-fonts/calc-in-font-variation-settings.html	2	2	computed,function	
 css/css-fonts/crash-font-face-invalid-descriptor.html	1	1	fonts,function,sheets	
 css/css-fonts/font-display/font-display-feature-policy-02.tentative.html	1	1	fonts,function,loop,reftest,sheets,timing	
@@ -4485,7 +4485,7 @@ css/css-ui/webkit-appearance-progress-bar-002.html	1	1	layout-geometry,reftest
 css/css-ui/webkit-appearance-property.html	15	15	function	
 css/css-ui/webkit-appearance-serialization.html	3	3	function,sheets	
 css/css-values/absolute-length-units-001.html	7	1	computed,function,loop	
-css/css-values/animations/calc-interpolation.html	6	6	computed,function	/css/support/interpolation-testcommon.js
+css/css-values/animations/calc-interpolation.html	7	6	computed,function	/css/support/interpolation-testcommon.js
 css/css-values/animations/line-height-lh-transition.html	2	1	computed,function,layout-geometry,timing	
 css/css-values/attr-IACVT.html	1	1	computed,function	
 css/css-values/attr-all-types.html	137	3	computed,function,loop	
@@ -4593,7 +4593,7 @@ css/css-values/minmax-length-percent-computed.html	50	50		../support/numeric-tes
 css/css-values/position/position-computed.tentative.html	30	29	computed,function,loop,media	/css/support/computed-testcommon.js
 css/css-values/random-alias-property.tentative.html	1	1	computed,function	
 css/css-values/random-computed.tentative.html	192	44	computed,frame-or-popup,function,loop,media,typed-om,view-transition	../support/computed-testcommon.js
-css/css-values/random-in-animations.tentative.html	2	4	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
+css/css-values/random-in-animations.tentative.html	37	4	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
 css/css-values/random-in-container-query.tentative.html	2	9	computed,function	/css/css-conditional/container-queries/support/cq-testcommon.js
 css/css-values/random-in-custom-function.tentative.html	74	63	computed,function	../support/computed-testcommon.js
 css/css-values/random-in-descriptors.tentative.html	1	4	fonts,function,sheets	/css/css-conditional/container-queries/support/cq-testcommon.js
@@ -4851,7 +4851,7 @@ css/css-view-transitions/view-transition-name-removed-mid-transition.html	1	1	fu
 css/css-view-transitions/view-transition-name-stacking-context-dynamic.html	1	1	function,reftest,view-transition	
 css/css-view-transitions/web-animations-api-parse-pseudo-argument.html	1	1	animation-model,function,reftest,timing,view-transition	/common/reftest-wait.js
 css/css-view-transitions/web-animations-api.html	1	1	animation-model,function,reftest,timing,view-transition	/common/reftest-wait.js
-css/css-viewport/animations/zoom-interpolation.html	10	12	animation-model,computed,function,input-driver,layout-geometry,timing	/css/support/interpolation-testcommon.js,/resources/testdriver-actions.js
+css/css-viewport/animations/zoom-interpolation.html	12	12	animation-model,computed,function,input-driver,layout-geometry,timing	/css/support/interpolation-testcommon.js,/resources/testdriver-actions.js
 css/css-viewport/computedStyle-zoom.html	6	6	computed,function,loop	
 css/css-viewport/zoom/calc-computed.html	2	2		/css/support/computed-testcommon.js
 css/css-viewport/zoom/computed-border-width-keywords.html	2	1	computed,function,loop	

@@ -61,6 +61,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cssom_js as J   # noqa: E402
 
 STEP_LIMIT = 400000
+MAX_INTERPOLATION_TESTS = 64   # see evaluate_page
 MAX_OPS = 200000
 MAX_STRING = 1 << 20
 
@@ -412,6 +413,17 @@ class HostElem(Host):
         Host.__init__(self, name)
         self.nullable = nullable
         self.root = root   # the node is a shadow root (what attachShadow() and .shadowRoot gave): the members of a DocumentFragment that an element has not
+        self.props = {}    # the properties the page gave the object itself (``target.measure = function () {...}``): see EXPANDO
+        self.tag = None    # the tag the script made it with, when it made it
+
+
+class HostCell(Host):
+    """A variable of the page that the handlers of an event change as the events come (a counter, a list of what each event gave): the evaluator cannot know its value, the runner holds it (``cnew``,
+    ``lcnt``, ``lcol``) and a read of it is a register (``cget``). ``kind``: ``n`` a number, ``a`` an array."""
+
+    def __init__(self, name, kind):
+        Host.__init__(self, name)
+        self.kind = kind
 
 
 class HostStyle(Host):
@@ -685,6 +697,36 @@ class PageResult:
         self.ids = []
 
 
+def js_to_fixed2(x):
+    """`x.toFixed(2)` for a finite number: the integer n for which n / 100 is closest to x, the larger of two (so the exact value of x decides, and half rounds up); the sign is kept for a negative x."""
+    from decimal import Decimal, ROUND_HALF_UP
+    neg = x < 0
+    n = int((Decimal(-x if neg else x) * 100).to_integral_value(rounding=ROUND_HALF_UP))
+    return ('-' if neg else '') + '%d.%02d' % (n // 100, n % 100)
+
+
+NUMBER_RE = re.compile(r'-?\d*\.\d+(e-?\d+)?')
+
+
+def round_numbers(value):
+    """`roundNumbers` of interpolation-testcommon.js: every decimal number to two places, the trailing zeros and a bare point dropped, and `-0` as `0`."""
+    def one(m):
+        n = float(m.group(0))
+        t = js_to_fixed2(n)
+        t = re.sub(r'\.\d+', lambda q: re.sub(r'0+$', '', q.group(0)), t, count=1)
+        t = re.sub(r'\.$', '', t, count=1)
+        t = re.sub(r'^-0$', '0', t, count=1)
+        return t
+    return NUMBER_RE.sub(one, value)
+
+
+def normalize_value(value):
+    """`normalizeValue` of interpolation-testcommon.js for a value with no url(): `roundNumbers`, a space after every token, the whitespace collapsed."""
+    t = round_numbers(value)
+    t = re.sub(r'([\w\d.]+|[^\s])', lambda m: m.group(1) + ' ', t)
+    return re.sub(r'\s+', ' ', t)
+
+
 class Interp:
     def __init__(self, ids, dom_ready_flags=None):
         self.ops = []
@@ -708,6 +750,8 @@ class Interp:
         self.queued = []           # the promise_tests the script that is running has made
         self.guard_depth = 0       # `if` statements on a value of the library that are being written as ops (an await inside one would let other ops land in it)
         self.in_helper = False     # a modeled helper script is running (it may assign to the window)
+        self.interpolation_page = False   # the page loaded interpolation-testcommon.js
+        self.cell_listeners = {}   # id of a listener function that counts or collects -> the cell it feeds (removeEventListener)
         self.shadow_page = False   # the page has a shadow tree (the runner's style update does not reach one)
         self.install_globals()
 
@@ -741,6 +785,35 @@ class Interp:
         self.nodes += 1
         return '%s%d' % (prefix, self.nodes)
 
+    TEXT_CHANGING = frozenset(('append', 'prepend', 'replacechildren', 'ihset', 'ihsetu', 'before', 'after', 'replacewith', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'dset'))
+
+    def script_text(self, el):
+        """The `textContent` of an element the script made, when only the script has written it (a `create` and then `tcset`s: the harness builds a style sheet by `textContent +=`), else None: it
+        is a value only the document has."""
+        if el.tag is None:
+            return None
+        text = None
+        for o in self.ops:
+            if len(o) < 2 or o[1] != el.name:
+                continue
+            if o[0] == 'create':
+                text = ''
+            elif o[0] == 'tcset':
+                text = o[2]
+            elif o[0] in self.TEXT_CHANGING:
+                return None
+        return text
+
+    def track_sizes(self, st, name):
+        """A computed `grid-template-columns` or `-rows` is a list of the track sizes the layout gives: the pages of the interpolation harness that read it (``grid-template-*-neutral-keyframe-*``) are
+        tests of the layout, which the library is not given (the `needs-layout` class is held at its count: no page is added to it). Other pages that read one are left as they are."""
+        if self.interpolation_page and st.computed and re.sub(r'[^a-z]', '', name.lower()) in ('gridtemplatecolumns', 'gridtemplaterows'):
+            raise Unmodeled('layout-grid-track-sizes')
+
+    def ids_may_change(self):
+        """Whether the program has done anything that could give an element an id the markup did not (an attribute, innerHTML, a clone): then `#name` is a question for the runner."""
+        return any(o[0] in ('ihsetu', 'ihset', 'cfrag', 'clone') or (o[0] == 'setattr' and len(o) > 2 and o[2].lower() == 'id') for o in self.ops)
+
     def need_dom(self):
         if self.stale:
             raise Unmodeled('script-before-markup-end')
@@ -759,6 +832,7 @@ class Interp:
         g['Infinity'] = math.inf
         g['Math'] = HostMath('Math')
         g['CSS'] = HostCSS('CSS')
+        g['Element'] = JObj(prototype=JObj(animate=Native(lambda i, t, a: UNDEF, 'animate'), getAnimations=Native(lambda i, t, a: UNDEF, 'getAnimations')))   # `'animate' in Element.prototype`: both engines and the model have it
         g['console'] = JObj(log=Native(lambda i, t, a: UNDEF, 'log'), warn=Native(lambda i, t, a: UNDEF), error=Native(lambda i, t, a: UNDEF), info=Native(lambda i, t, a: UNDEF))
         g['matchMedia'] = Native(self.n_matchMedia, 'matchMedia')
         g['Promise'] = Native(lambda i, t, a: (_ for _ in ()).throw(JSThrow("Promise constructor cannot be invoked without 'new'", 'TypeError')), 'Promise')
@@ -1023,6 +1097,35 @@ class Interp:
             if t not in TRANSITION_EVENTS and t not in ANIMATION_EVENTS:
                 raise Unmodeled('animation-event-' + t)
 
+    def timeout_frames(self, fn):
+        """The frames of an EventWatcher's timeout function: ``fastEventsTimeout`` (waitForAnimationFrames(n)), or a promise of Animations' `ready` that then does (``Promise.all([a.ready, b.ready]).then(() =>
+        fastEventsTimeout())``, the helper's ``armTimeoutWhenReady``: the harness gives up n frames after they are ready). The function runs where the waits it makes are not the page's (they are captured
+        and dropped, writing no op), the promises of Animations in it are taken as settled, and what it then waits for must be one count of frames."""
+        n_ops = len(self.ops)
+        saved = self.loop.capture
+        self.loop.capture = []
+        try:
+            tp = self.call(fn, UNDEF, [])
+            got = self.loop.capture
+            # the readiness of the animations is a fact of the library the timeout does not wait on here: it settles at once, and what follows is the count of frames
+            for _ in range(8):
+                held = [x for x in got if x.kind == 'hostpromise' and x.pending]
+                if not held:
+                    break
+                for x in held:
+                    x.pending = False
+                    self.loop.resolve(x.promise, UNDEF)
+                self.loop.drain()
+            frames = [x for x in got if x.kind == 'frames' and x.pending]
+        finally:
+            self.loop.capture = saved
+        if any(o[0] not in ('pgen', 'aat') for o in self.ops[n_ops:]):
+            raise Unmodeled('host-EventWatcher-timeout')
+        del self.ops[n_ops:]   # the reads of the Animations the function made and of the generations of their promises: the replay gives the watcher the count of frames
+        if not isinstance(tp, JPromise) or len(frames) != 1 or frames[0].on_frame is not None or any(x.pending and x.kind != 'frames' for x in got):
+            raise Unmodeled('host-EventWatcher-timeout')
+        return frames[0].count
+
     def watcher_get(self, w, key, for_call):
         if key == 'wait_for':
             def wait_for(i, a):
@@ -1042,21 +1145,12 @@ class Interp:
                 budget = 0
                 if w.timeout is not None:
                     # the timeout is the promise of waitForAnimationFrames(n): n frames; the harness gives up when they are over
-                    saved = self.loop.capture
-                    self.loop.capture = []
-                    try:
-                        tp = self.call(w.timeout, UNDEF, [])
-                        got = self.loop.capture
-                    finally:
-                        self.loop.capture = saved
-                    if not (isinstance(tp, JPromise) and tp.wait is not None and got == [tp.wait] and tp.wait.kind == 'frames' and tp.wait.on_frame is None):
-                        raise Unmodeled('host-EventWatcher-timeout')
-                    budget = tp.wait.count
+                    budget = self.timeout_frames(w.timeout)
                 if w.budget is not None and w.budget != budget:
                     raise Unmodeled('host-EventWatcher-timeout')
                 w.budget = budget
                 w.waiting = True
-                return self.loop.wait_promise('event', watcher=w, types=types, record_all=record_all, budget=budget)
+                return self.loop.wait_promise('event', watcher=w, types=types, record_all=record_all, budget=budget, armed=False, op_pos=len(self.ops))
             return BoundMethod(wait_for)
         if key == 'stop_watching':
             def stop(i, a):
@@ -1083,7 +1177,107 @@ class Interp:
         if message is not None and not once:
             self.emit('lf', el.name, etype, message)
             return UNDEF
+        if not once and self.cell_listener(el, etype, handler):
+            return UNDEF
+        done = self.once_handler(handler) if once else None
+        if done is not None:
+            # a once listener that removes other listeners and resolves the promise of the page: the wait of the page ends at the event, and the removals are made as the event comes
+            promise, removals = done
+            wait = self.loop.add_wait(HostWait('eventonce', element=el.name, type=etype, promise=promise, after=removals))
+            promise.wait = wait
+            return UNDEF
         raise Unmodeled('host-addEventListener-handler')
+
+    def handler_parts(self, handler):
+        """The parameter name and the statements of a function of the page (an arrow function or a function expression): what a listener's body is read from."""
+        if isinstance(handler, StepFunc):
+            handler = handler.fn
+        if not isinstance(handler, Func):
+            return None
+        node = handler.node
+        param = None
+        if node[1]:
+            if len(node[1]) != 1 or node[1][0][0] != 'pid':
+                return None
+            param = node[1][0][1]
+        return handler, param, node[2]
+
+    def cell_listener(self, el, etype, handler):
+        """A listener whose whole body is the one thing the runner can do as the events come: add to a counter of the page (``n++``, ``n--``, ``n += 2``) or push a field of the event to an array of the
+        page (``a.push(e.elapsedTime)``). The variable becomes a cell (``cnew``), the listener an op (``lcnt``, ``lcol``), and the reads of the variable registers (``cget``, ``clen``, ``carr``)."""
+        parts = self.handler_parts(handler)
+        if self.cur is None or parts is None or len(parts[2]) != 1 or parts[2][0][0] not in ('expr', 'ret'):
+            return False   # (a listener the page makes outside a test would outlive the cells the runner drops at the next test)
+        fn, param, st = parts[0], parts[1], parts[2][0][1]
+        kind = delta = field = var = None
+        if st[0] == 'upd' and st[3][0] == 'pid':
+            kind, var, delta = 'n', st[3][1], 1.0 if st[1] == '++' else -1.0
+        elif st[0] == 'asg' and st[1] in ('+=', '-=') and st[2][0] == 'pid' and st[3][0] == 'num':
+            kind, var, delta = 'n', st[2][1], st[3][1] if st[1] == '+=' else -st[3][1]
+        elif (st[0] == 'call' and st[1][0] == 'mem' and st[1][2] == 'push' and not st[1][3] and st[1][1][0] == 'id' and len(st[2]) == 1 and st[2][0][0] == 'mem'
+              and st[2][0][1] == ('id', param) and param is not None and st[2][0][2] in ('elapsedTime', 'animationName', 'propertyName', 'type', 'pseudoElement') and not st[2][0][3]):
+            kind, var, field = 'a', st[1][1][1], st[2][0][2]
+            if (field == 'animationName' and etype not in ANIMATION_EVENTS) or (field == 'propertyName' and etype not in TRANSITION_EVENTS):
+                raise Unmodeled('host-cell-field')   # undefined on this kind of event
+            if field == 'animationName':
+                field = 'propertyName'
+        else:
+            return False
+        scope = fn.scope.lookup(var) if var != param else None   # a name the listener's own parameter shadows is not the page's variable
+        if scope is None:
+            return False
+        cur = scope.vars[var]
+        if isinstance(cur, HostCell):
+            if cur.kind != kind:
+                raise Unmodeled('host-cell-kind')
+            cell = cur
+        else:
+            if kind == 'n' and not isinstance(cur, float):
+                return False
+            if kind == 'a' and not (isinstance(cur, JArr) and len(cur) == 0):
+                return False
+            cell = HostCell(self.new_node('c'), kind)
+            self.emit('cnew', cell.name, kind, fmt_ms(cur) if kind == 'n' else '')
+            scope.vars[var] = cell
+        self.need_event_types([etype])
+        if kind == 'n':
+            self.emit('lcnt', el.name, etype, cell.name, fmt_ms(delta))
+        else:
+            self.emit('lcol', el.name, etype, cell.name, field)
+        self.cell_listeners[id(fn)] = cell.name
+        return True
+
+    def once_handler(self, handler):
+        """A listener whose body removes listeners of the page that counted or collected (``el.removeEventListener(type, listener)``) and resolves the promise of the page: ``(promise, ops)``, else None."""
+        parts = self.handler_parts(handler)
+        if parts is None or not parts[2]:
+            return None
+        fn, param, body = parts
+        promise = None
+        removals = []
+        for st in body:
+            if st[0] != 'expr' or st[1][0] != 'call':
+                return None
+            call = st[1]
+            if call[1][0] == 'id' and not call[2]:
+                target = self.get_var(fn.scope, call[1][1])
+                if not (isinstance(target, ResolveFn) and not target.reject) or promise is not None:
+                    return None
+                promise = target.promise
+            elif call[1][0] == 'mem' and call[1][2] == 'removeEventListener' and len(call[2]) == 2 and call[2][1][0] == 'id':
+                el = self.eval(call[1][1], fn.scope)
+                listener = self.get_var(fn.scope, call[2][1][1])
+                cell = self.cell_listeners.get(id(listener))
+                if not isinstance(el, HostElem) or cell is None or call[2][0][0] != 'str':
+                    return None
+                removals.append(('lrm', cell))
+            else:
+                return None
+        return (promise, removals) if promise is not None else None
+
+    def get_var(self, scope, name):
+        s = scope.lookup(name)
+        return s.vars[name] if s is not None else None
 
     def need_test(self):
         if self.cur is None:
@@ -1199,6 +1393,12 @@ class Interp:
             interp.emit('alen', r, a[0].name)
             self.runtime_assert('assert_equals', [Rt(r, 'n'), 0.0], msg)   # an array of no animations has the length 0
             return UNDEF
+        if isinstance(a[0], HostCell) and a[0].kind == 'a' and isinstance(a[1], JArr) and all(isinstance(x, (float, str)) for x in a[1]):
+            # the list a handler collected, against the values the page expects: the runner compares them (``carr``)
+            if self.try_depth:
+                raise Unmodeled('harness-assert-in-try')
+            self.emit('carr', a[0].name, len(a[1]), *[operand(x) for x in a[1]], msg)
+            return UNDEF
         for x in a[:2]:
             if not isinstance(x, JArr):
                 raise Unmodeled('harness-assert-array-argument')
@@ -1286,6 +1486,34 @@ class Interp:
         if len(args) < 2 or not isinstance(args[0], HostAnim) or not isinstance(args[1], (Func, Native)):
             raise Unmodeled('helper-armTimeoutWhenReady-arguments')
         return Native(lambda i, t, a: self.call(args[1], UNDEF, []), 'armTimeoutWhenReady')
+
+    # ---- interpolation-testcommon.js ----
+    def n_sanitizeUrls(self, interp, this, a):
+        """`sanitizeUrls(value)` of the helper: a value with no `url("...")` in it is the value; the rest resolves each address against the page, which is not modeled."""
+        v = a[0] if a else UNDEF
+        if isinstance(v, str) and 'url(' not in v:
+            return v
+        raise Unmodeled('helper-sanitizeUrls-url')
+
+    def n_roundNumbers(self, interp, this, a):
+        v = a[0] if a else UNDEF
+        if isinstance(v, str):
+            return round_numbers(v)
+        raise Unmodeled('helper-roundNumbers-argument')
+
+    def n_normalizeValue(self, interp, this, a):
+        """`normalizeValue(value)` of the helper: the numbers rounded to two places and a space after every token. A string the page wrote is folded here; a value the library gave is a register the
+        runner normalizes (``normv``), by the same rules."""
+        v = a[0] if a else UNDEF
+        if isinstance(v, str):
+            if 'url(' in v:
+                raise Unmodeled('helper-sanitizeUrls-url')
+            return normalize_value(v)
+        if isinstance(v, Rt) and v.kind in ('s', 'sn', 'any'):
+            r = self.new_reg()
+            self.emit('normv', r, operand(v))
+            return Rt(r, 's')
+        raise Unmodeled('helper-normalizeValue-argument')
 
     def n_assert_own_property(self, interp, this, a):
         """testharness.js `assert_own_property(object, property_name, description)` of a keyframe `getKeyframes()` returned: the keyframe has the property (``kfhas``)."""
@@ -1437,6 +1665,8 @@ class Interp:
         for st in body:
             if st[0] == 'fdecl':
                 f = Func(st[2], scope, st[1])
+                if self.in_helper and st[1] in ('normalizeValue', 'roundNumbers', 'sanitizeUrls'):
+                    f = Native(getattr(self, 'n_' + st[1]), st[1])   # the string functions of interpolation-testcommon.js, which a value only the library has cannot go through (``normv``)
                 scope.vars[st[1]] = f
                 if st[1]:
                     self.funcs[st[1]] = st[2][2]
@@ -1801,7 +2031,12 @@ class Interp:
         if s is not None:
             if name in self.tainted and s is self.glob:
                 raise Unmodeled('state-of-an-unmodeled-test')
-            return s.vars[name]
+            v = s.vars[name]
+            if isinstance(v, HostCell) and v.kind == 'n':
+                r = self.new_reg()
+                self.emit('cget', r, v.name)
+                return Rt(r, 'n')
+            return v
         if name in self.ids:
             self.need_dom()
             n = self.new_node('e')
@@ -1866,6 +2101,15 @@ class Interp:
         if op == '&&':
             return self.eval(e[3], scope) if truthy(a) else a
         if op == '||':
+            if isinstance(a, HostElem) and a.nullable and self.pure_reference(e[3]):
+                # `container.querySelector('.target') || container`: which of the two the page goes on with is a fact of the document, so the runner picks it (``elem R or A B``); the second operand is read
+                # either way, which a variable does without effect
+                b = self.eval(e[3], scope)
+                if isinstance(b, HostElem):
+                    n = self.new_node('e')
+                    self.emit('elem', n, 'or', a.name, b.name)
+                    return HostElem(n, b.nullable)
+                return a if truthy(a) else b
             return a if truthy(a) else self.eval(e[3], scope)
         if isinstance(a, Rt):
             raise Unmodeled('computed-value-expression')
@@ -2227,8 +2471,27 @@ class Interp:
                 return obj.name or ''
             if key == 'call':
                 return BoundMethod(lambda i, args, f=obj: i.call(f, args[0] if args else UNDEF, args[1:]))
+            if key == 'apply':
+                def apply_fn(i, args, f=obj):
+                    lst = args[1] if len(args) > 1 else JArr()
+                    if not isinstance(lst, JArr) and lst is not UNDEF and lst is not None:
+                        raise Unmodeled('js-apply-arguments')
+                    return i.call(f, args[0] if args else UNDEF, list(lst) if isinstance(lst, JArr) else [])
+                return BoundMethod(apply_fn)
             if key == 'bind':
                 raise Unmodeled('js-bind')
+            return UNDEF
+        if isinstance(obj, ArrayFn):
+            if key in ('apply', 'call'):
+                def on_array(i, args, k=obj.key, how=key):
+                    target = args[0] if args else UNDEF
+                    if not isinstance(target, JArr):
+                        raise Unmodeled('js-array-method-this')
+                    rest = (list(args[1]) if len(args) > 1 and isinstance(args[1], JArr) else []) if how == 'apply' else list(args[1:])
+                    if how == 'apply' and len(args) > 1 and not isinstance(args[1], JArr) and args[1] is not UNDEF and args[1] is not None:
+                        raise Unmodeled('js-apply-arguments')
+                    return get_array_member(i, target, k, True).call(i, rest)
+                return BoundMethod(on_array)
             return UNDEF
         if isinstance(obj, JPromise):
             return self.loop.promise_member(obj, key)
@@ -2263,6 +2526,13 @@ class Interp:
         if setter is None:
             raise Unmodeled('host-assign')
         setter(self, h, key, value)
+
+
+class ArrayFn:
+    """An Array.prototype method taken off an array (``[].push``): ``apply`` and ``call`` give it the array to work on."""
+
+    def __init__(self, key):
+        self.key = key
 
 
 class BoundMethod:
@@ -2459,6 +2729,8 @@ def get_array_member(interp, arr, key, for_call):
         i = int(key)
         return arr[i] if i < len(arr) else UNDEF
     if not for_call:
+        if key in ARRAY_MUTATORS or key in ('slice', 'concat', 'indexOf', 'includes', 'join'):
+            return ArrayFn(key)   # `[].push.apply(target, items)`: the method as a function of its own
         raise Unmodeled('js-array-member')
 
     def callback(a, n):
@@ -2688,7 +2960,9 @@ def doc_get(interp, d, key, for_call):
                 raise Unmodeled('host-createElement-argument')
             n = i.new_node('e')
             i.emit('create', n, to_str(a[0]), '')
-            return HostElem(n)
+            el = HostElem(n)
+            el.tag = to_str(a[0])
+            return el
         return BoundMethod(mk)
     if key == 'createElementNS':
         def mkns(i, a):
@@ -2722,6 +2996,10 @@ def query(interp, root, a):
     interp.need_dom()
     if not a or not isinstance(a[0], str):
         raise Unmodeled('host-querySelector-argument')
+    # `document.querySelector('#name')` for an id the markup does not have, when nothing the page has done could give an element that id (an attribute, innerHTML, a clone): there is no such element,
+    # and a page that asks first (`if (template)`) is not a branch on a fact of the library
+    if root == 'doc' and re.fullmatch(r'#[A-Za-z_][\w-]*', a[0]) and a[0][1:] not in interp.ids and not interp.ids_may_change():
+        return None
     n = interp.new_node('e')
     interp.emit('elem', n, 'sel', root, a[0])
     return HostElem(n, True)
@@ -3012,7 +3290,16 @@ def m_set_html_unsafe(el):
     return call
 
 
+# The names a page may give an element as properties of its own: the interpolation harness's (`interpolate`, `measure` on the elements it makes, and `target` on its container). An element has no such
+# property of its own: `target` is one of an `<a>`, `<area>`, `<base>`, `<form>` and `<link>`, so a tag the evaluator does not know the element has is refused. The evaluator holds them on its own object for the
+# element: no op, since no op could read them.
+EXPANDO = ('interpolate', 'measure', 'target')
+NOT_TARGET = ('a', 'area', 'base', 'form', 'link')
+
+
 def elem_get(interp, el, key, for_call):
+    if key in el.props:
+        return el.props[key]
     if key in ('getElementById', 'styleSheets', 'adoptedStyleSheets', 'host') and not el.root:
         raise Unmodeled('dom-element-' + key)   # members of a shadow root: on an element they are undefined (or another thing), and the evaluator does not know which
     if key == 'getElementById':
@@ -3025,6 +3312,15 @@ def elem_get(interp, el, key, for_call):
         return BoundMethod(m_set_html_unsafe(el))
     if key == 'addEventListener':
         return BoundMethod(lambda i, a: i.add_event_listener(el, a))
+    if key == 'removeEventListener':
+        def remove(i, a):
+            # a listener that counts or collects stops (``lrm``); the others are not modeled
+            cell = i.cell_listeners.pop(id(a[1].fn if isinstance(a[1], StepFunc) else a[1]), None) if len(a) > 1 else None
+            if cell is None:
+                raise Unmodeled('host-removeEventListener')
+            i.emit('lrm', cell)
+            return UNDEF
+        return BoundMethod(remove)
     if key == 'attachShadow':
         return BoundMethod(m_attach_shadow(el))
     if key == 'styleSheets':
@@ -3046,6 +3342,9 @@ def elem_get(interp, el, key, for_call):
         interp.emit('nread', r, el.name, key)
         return Rt(r, NODE_READS[key])
     if key == 'textContent':
+        known = interp.script_text(el)
+        if known is not None:
+            return known
         r = interp.new_reg()
         interp.emit('tcget', r, el.name)
         return Rt(r, 'sn')
@@ -3154,6 +3453,9 @@ def elem_set(interp, el, key, value):
             raise Unmodeled('host-adoptedStyleSheets-assign')
         interp.emit('radoptset', el.name, *[x.name for x in value])
         return
+    if key in EXPANDO and not el.root and (key != 'target' or (el.tag is not None and el.tag.lower() not in NOT_TARGET)):
+        el.props[key] = value
+        return
     raise Unmodeled('dom-element-assign-' + key)
 
 
@@ -3189,6 +3491,7 @@ def style_get(interp, st, key, for_call):
             if not a or not isinstance(a[0], str):
                 raise Unmodeled('host-getPropertyValue-argument')
             r = i.new_reg()
+            i.track_sizes(st, a[0])
             i.emit('sget', r, st.name, a[0])
             return Rt(r, 's')
         return BoundMethod(f)
@@ -3239,6 +3542,7 @@ def style_get(interp, st, key, for_call):
         raise Unmodeled('host-style-index')
     if for_call and key not in ('getPropertyValue',):
         raise Unmodeled('host-style-method-' + key)
+    interp.track_sizes(st, key)
     r = interp.new_reg()
     interp.emit('sattr', r, st.name, key)
     return Rt(r, 'any')
@@ -3865,6 +4169,10 @@ HOST_GET.update({HostAnimList: alist_get, HostAnim: anim_get, HostEffect: effect
 def event_get(interp, ev, key, for_call):
     if ev.poisoned:
         raise Unmodeled('event-after-sort')
+    if ev.etype in ANIMATION_EVENTS and key in ('animationName', 'propertyName'):
+        return ev.fields['propertyName'] if key == 'animationName' else UNDEF
+    if ev.etype in TRANSITION_EVENTS and key == 'animationName':
+        return UNDEF
     if key in ev.fields:
         return ev.fields[key]
     raise Unmodeled('dom-event-' + key)
@@ -3941,9 +4249,10 @@ class HostWait:
 class HostEvent(Host):
     """An event the runner dispatched: the registers its fields were read into."""
 
-    def __init__(self, name, fields):
+    def __init__(self, name, fields, etype=None):
         Host.__init__(self, name)
         self.fields = fields
+        self.etype = etype      # the type the wait was for (a TransitionEvent has `propertyName`, an AnimationEvent `animationName`; the runner's register holds the name of the property or the animation)
         self.poisoned = False   # the helper that sorts an array of events sorts it in place: the page's array is no longer in the order the evaluator has
 
 
@@ -3963,7 +4272,15 @@ class HostTimeline(Host):
     pass
 
 
-HOST_GET.update({HostWatcher: lambda i, h, k, c: i.watcher_get(h, k, c), HostEvent: event_get, HostTimeline: timeline_get,
+def cell_get(interp, cell, key, for_call):
+    if cell.kind == 'a' and key == 'length':
+        r = interp.new_reg()
+        interp.emit('clen', r, cell.name)
+        return Rt(r, 'n')
+    raise Unmodeled('host-cell-' + key)
+
+
+HOST_GET.update({HostCell: cell_get, HostWatcher: lambda i, h, k, c: i.watcher_get(h, k, c), HostEvent: event_get, HostTimeline: timeline_get,
                  HostPromise: lambda i, h, k, c: i.loop.promise_member(i.loop.promise_resolve(h), k)})
 TRANSITION_EVENTS = ('transitionrun', 'transitionstart', 'transitionend', 'transitioncancel')
 ANIMATION_EVENTS = ('animationstart', 'animationiteration', 'animationend', 'animationcancel')   # `animationName` is read as the register `propertyName` is
@@ -4181,6 +4498,8 @@ class Loop:
         result = JPromise()
         ps = [self.promise_resolve(x) for x in items]
         if kind == 'race':
+            if sum(1 for p in ps if p.state == 'pending') > 1:
+                raise Unmodeled('concurrent-waits')   # which of two promises that only time settles comes first is a fact of the library
             for p in ps:
                 self.on_settled(p, lambda v: self.resolve(result, v), lambda r: self.reject(result, r))
             return result
@@ -4296,6 +4615,24 @@ class Loop:
         waits = [w for w in self.waits if w.pending]
         if not waits:
             raise Unmodeled('promise-never-settles')
+        # A wait_for() the page has called and awaits later (``const all = watcher.wait_for(...); await animation.ready; ...; await all``) is *armed*: the call is an op (`earm`, put where the page
+        # made it) and the await is another (`ecoll`); what the runner lets time pass for in between is the other wait, and the events that come are the watcher's, which is waiting. The waits
+        # that end first are the ones something awaits: a promise nothing has reacted to is not what the page is held up on. Two waits that could end in either order and are not an event wait still
+        # need the program to branch on a fact of the library (``concurrent-waits``).
+        ev = [w for w in waits if w.kind == 'event']
+        if ev:
+            held = [w for w in waits if w.kind != 'event' and (getattr(w, 'promise', None) is None or w.promise.reactions)]
+            if held:
+                for w in ev:
+                    self.arm(w)
+                waits = held
+            elif len(ev) > 1 or ev[0].armed:
+                for w in ev:
+                    self.arm(w)
+                ev.sort(key=lambda w: not w.promise.reactions)   # the one the page awaits first (a stable sort keeps the order of the calls)
+                self.run_event_wait(ev[0])
+                self.waits = [w for w in self.waits if w.pending]
+                return
         events = [w for w in waits if w.kind in ('event', 'eventonce')]
         frames = [w for w in waits if w.kind in ('raf', 'frames')]
         timers = [w for w in waits if w.kind == 'timer']
@@ -4317,6 +4654,18 @@ class Loop:
         else:
             self.run_frame(frames)
         self.waits = [w for w in self.waits if w.pending]
+
+    def arm(self, w):
+        """Make the call of a wait_for() an op of its own, at the place the page called it (the op was not written then: a wait the page awaits at once is the one op `ewait`)."""
+        if w.armed:
+            return
+        it = self.it
+        w.armed = True
+        n = len(w.types)
+        it.ops.insert(w.op_pos, ('earm', w.watcher.name, str(w.budget), 'all' if w.record_all else 'first', str(n)) + tuple(w.types))
+        for o in self.waits:
+            if o is not w and o.kind == 'event' and not o.armed and o.op_pos >= w.op_pos:
+                o.op_pos += 1
 
     def run_task(self, fn, *args):
         """A task: a callback of the page, then the microtask checkpoint."""
@@ -4372,16 +4721,21 @@ class Loop:
         if w.kind == 'eventonce':
             regs = [it.new_reg() for _ in EVENT_FIELDS]
             it.emit('ewaito', w.element, w.type, *regs)
+            for op in getattr(w, 'after', ()):
+                it.emit(*op)   # the removals the once listener made as the event came
             w.pending = False
-            self.resolve(w.promise, HostEvent(it.new_node('v'), {n: Rt(r, k) for (n, k), r in zip(EVENT_FIELDS, regs)}))
+            self.resolve(w.promise, HostEvent(it.new_node('v'), {n: Rt(r, k) for (n, k), r in zip(EVENT_FIELDS, regs)}, w.type))
             self.drain()
             return
         n = len(w.types)
         groups = [[it.new_reg() for _ in EVENT_FIELDS] for _ in range(n)]
-        it.emit('ewait', w.watcher.name, w.budget, 'all' if w.record_all else 'first', n, *w.types, *[r for g in groups for r in g])
+        if w.armed:
+            it.emit('ecoll', w.watcher.name, n, *[r for g in groups for r in g])
+        else:
+            it.emit('ewait', w.watcher.name, w.budget, 'all' if w.record_all else 'first', n, *w.types, *[r for g in groups for r in g])
         w.pending = False
         w.watcher.waiting = False
-        evs = [HostEvent(it.new_node('v'), {fn: Rt(r, k) for (fn, k), r in zip(EVENT_FIELDS, g)}) for g in groups]
+        evs = [HostEvent(it.new_node('v'), {fn: Rt(r, k) for (fn, k), r in zip(EVENT_FIELDS, g)}, w.types[j]) for j, g in enumerate(groups)]
         self.resolve(w.promise, JArr(evs) if w.record_all else evs[-1])
         self.drain()
 
@@ -4517,15 +4871,18 @@ HARNESS_SRC = ('testharness.js', 'testharnessreport.js')
 
 # The helper scripts of the pinned pages that the evaluator runs as part of the page, by base name: their source is read from the pin next to the page, and what a helper function does that the
 # evaluator cannot fold (a loop on a read, a try with a finally) is a native of MODELED_HELPER_NATIVES, which the helper's own declaration does not replace.
-MODELED_HELPER_FILES = ('css/mediaqueries/resources/matchmedia-utils.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
+MODELED_HELPER_FILES = ('css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
+# Where the evaluator reads a helper differently from the browsers, and why: interpolation-testcommon.js makes an `<a>` at load (`var anchor = document.createElement('a')`) that only `sanitizeUrls` uses, to
+# resolve the addresses of url() values, which the evaluator does not model (sanitizeUrls is native, and refuses a value that has one); a node made at load would leave the markup stale for every later script.
+HELPER_SOURCE_EDITS = {'interpolation-testcommon.js': (("var anchor = document.createElement('a');", "var anchor = null;"),)}
 MODELED_HELPERS = tuple(os.path.basename(f) for f in MODELED_HELPER_FILES)
 
 
 def reads_timing(wpt, rel, text, helpers):
     """Whether a page that waits (promise_test, a frame, a timer, an event) is one the evaluator reads: the page loads the helper of the transition pages (css/css-transitions/support/helper.js,
-    whose `waitForFrame`, `addDiv` and event assertions the page's tests are written with). A page that waits in another way stays with the reason it has; this is the set the event loop of Loop
+    whose `waitForFrame`, `addDiv` and event assertions the page's tests are written with), or the interpolation harness (css/support/interpolation-testcommon.js, whose `animate()` and transitions the pages use without a frame). A page that waits in another way stays with the reason it has; this is the set the event loop of Loop
     was built for, and it grows with the model (each page added is recorded in the browsers and replayed there)."""
-    return any((helper_path(wpt, rel, h) or '').endswith(('css-transitions/support/helper.js', 'css-animations/support/testcommon.js', 'web-animations/testcommon.js')) for h in helpers if wpt is not None)
+    return any((helper_path(wpt, rel, h) or '').endswith(('css-transitions/support/helper.js', 'css-animations/support/testcommon.js', 'web-animations/testcommon.js', 'css/support/interpolation-testcommon.js')) for h in helpers if wpt is not None)
 
 
 def is_modeled_helper(wpt, rel, src):
@@ -4575,13 +4932,14 @@ def evaluate_page(rel, text, wpt=None):
         if a.get('type') and a['type'].lower() not in ('text/javascript', 'application/javascript', 'text/ecmascript', ''):
             return unread('script-type')
     if scan.links or scan.templates or scan.odd:
-        return unread('links-templates-or-frames:%s' % ', '.join((scan.links[:1] or ['template'] * bool(scan.templates) or scan.odd[:1])))
+        return unread('links-templates-or-frames:%s' % ', '.join(str(x) for x in (scan.links[:1] or ['template'] * bool(scan.templates) or scan.odd[:1])))
     res = PageResult()
     res.html = text
     res.ids = scan.ids
     res.quirks = not scan.doctype
     res.static_calls = sum(len(CALL_SITE.findall(t)) for _, t, _ in inline)
     it = Interp([])
+    it.interpolation_page = any(os.path.basename((a.get('src') or '').split('?')[0]) == 'interpolation-testcommon.js' for a, _, _ in scan.scripts)
     it.shadow_page = 'shadowroot' in text.lower()
     it.title = scan.title if scan.title else os.path.basename(rel).split('.')[0]   # testharness.js get_title(): the title's first text node, else the file's name up to its first dot
     for (attrs, source, mark), end in [(sc, e) for sc, e in zip(scan.scripts, scan.script_ends) if not sc[0].get('src') or os.path.basename(sc[0]['src'].split('?')[0]) in MODELED_HELPERS]:
@@ -4591,6 +4949,10 @@ def evaluate_page(rel, text, wpt=None):
                 source = open(helper_path(wpt, rel, attrs['src']), encoding='utf-8').read()
             except (OSError, TypeError):
                 return unread('helper-read')
+            for old, new in HELPER_SOURCE_EDITS.get(os.path.basename(attrs['src'].split('?')[0]), ()):
+                if old not in source:
+                    return unread('helper-edit-stale')   # the pin moved: the edit no longer finds its text
+                source = source.replace(old, new)
             attrs = {}
         it.enter_script(len(text[:end].encode('utf-8', 'surrogatepass')), [i for i, pos in scan.id_positions if pos <= mark])
         try:
@@ -4615,6 +4977,10 @@ def evaluate_page(rel, text, wpt=None):
             it.run_queued()
         except (Unmodeled, JSThrow, BreakSignal, ContinueSignal, ReturnSignal, RecursionError) as e:
             return unread('top-level:%s' % (getattr(e, 'construct', None) or type(e).__name__))   # a top-level statement the evaluator cannot run: the set of tests is not known
+    if it.interpolation_page and len(it.tests) > MAX_INTERPOLATION_TESTS:
+        # The runner brings the style of the whole document up to date at every read of a page that animates, which costs the number of elements each time, and the harness makes two elements for each test:
+        # the cost of a page is the square of its tests (256 tests are about a quarter of an hour). Until the runner updates only the elements a change reached, a page that large is not read.
+        return unread('cost-interpolation-page-size')
     res.ops = it.ops
     res.tests = it.tests
     return res
@@ -4653,7 +5019,7 @@ def reason_code(construct):
         return 'unmodeled:shared-state'
     if construct == 'script-before-markup-end':
         return 'unmodeled:incremental-document'
-    if GEOMETRY.search(construct):
+    if GEOMETRY.search(construct) or construct.startswith('layout-'):
         return 'layout-geometry'
     if ANIMATION_MODEL.search(construct):
         return 'animation-model'

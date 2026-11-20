@@ -26,6 +26,7 @@ The corpus is not made of pages of the pin: each case is a page written for the 
 adds a number to a string wrongly or reads a closure's variable from the wrong scope fails here, and not by passing a page of the suite it has misread.
 """
 import importlib.util
+import json
 import os
 import re
 import shutil
@@ -38,6 +39,60 @@ CASES = os.path.join(HERE, 'eval-corpus', 'cases.txt')
 
 # name, file, text (exactly once), replacement: the planted defects of the evaluator
 PLANTS = [
+    ('armed-wait-not-written-where-it-was-called', 'cssom_eval.py',
+     "        it.ops.insert(w.op_pos, ('earm', w.watcher.name,",
+     "        it.ops.insert(len(it.ops), ('earm', w.watcher.name,"),
+    ('armed-wait-is-awaited-by-another-promise-first', 'cssom_eval.py',
+     "                ev.sort(key=lambda w: not w.promise.reactions)",
+     "                ev.sort(key=lambda w: w.promise.reactions != [])"),
+    ('race-of-two-waits-is-modeled', 'cssom_eval.py',
+     "            if sum(1 for p in ps if p.state == 'pending') > 1:",
+     "            if False:"),
+    ('animation-name-not-read-as-the-name-register', 'cssom_eval.py',
+     "        return ev.fields['propertyName'] if key == 'animationName' else UNDEF",
+     "        return UNDEF"),
+    ('transition-event-has-an-animation-name', 'cssom_eval.py',
+     "    if ev.etype in TRANSITION_EVENTS and key == 'animationName':\n        return UNDEF\n",
+     ""),
+    ('absent-id-found-by-the-runner', 'cssom_eval.py',
+     "a[0][1:] not in interp.ids and not interp.ids_may_change():\n        return None",
+     "False:\n        return None"),
+    ('anchor-takes-a-target-property-of-its-own', 'cssom_eval.py',
+     "(el.tag is not None and el.tag.lower() not in NOT_TARGET)",
+     "True"),
+    ('script-text-adds-every-write', 'cssom_eval.py',
+     "            elif o[0] == 'tcset':\n                text = o[2]",
+     "            elif o[0] == 'tcset':\n                text = (text or '') + o[2]"),
+    ('array-method-applied-to-an-empty-array', 'cssom_eval.py',
+     "                    return get_array_member(i, target, k, True).call(i, rest)",
+     "                    return get_array_member(i, JArr(), k, True).call(i, rest)"),
+    ('cell-not-announced', 'cssom_eval.py',
+     "            self.emit('cnew', cell.name, kind, fmt_ms(cur) if kind == 'n' else '')\n",
+     ""),
+    ('counter-starts-from-zero', 'cssom_eval.py',
+     "            self.emit('cnew', cell.name, kind, fmt_ms(cur) if kind == 'n' else '')",
+     "            self.emit('cnew', cell.name, kind, '0')"),
+    ('decrement-adds-one', 'cssom_eval.py',
+     "kind, var, delta = 'n', st[3][1], 1.0 if st[1] == '++' else -1.0",
+     "kind, var, delta = 'n', st[3][1], 1.0"),
+    ('compound-subtraction-adds', 'cssom_eval.py',
+     "st[3][1] if st[1] == '+=' else -st[3][1]",
+     "st[3][1]"),
+    ('removal-not-written-as-the-event-comes', 'cssom_eval.py',
+     "                removals.append(('lrm', cell))",
+     "                pass"),
+    ('counter-read-as-a-constant', 'cssom_eval.py',
+     "            if isinstance(v, HostCell) and v.kind == 'n':\n                r = self.new_reg()",
+     "            if False:\n                r = self.new_reg()"),
+    ('listener-outside-a-test-is-a-cell', 'cssom_eval.py',
+     "        if self.cur is None or parts is None or len(parts[2]) != 1",
+     "        if parts is None or len(parts[2]) != 1"),
+    ('to-fixed-rounds-half-even', 'cssom_eval.py',
+     "n = int((Decimal(-x if neg else x) * 100).to_integral_value(rounding=ROUND_HALF_UP))",
+     "n = int((Decimal(-x if neg else x) * 100).to_integral_value(rounding='ROUND_HALF_EVEN'))"),
+    ('normalized-value-keeps-the-run-of-spaces', 'cssom_eval.py',
+     "    return re.sub(r'\\s+', ' ', t)\n",
+     "    return t\n"),
     ('get-animations-subtree-option-taken-as-false', 'cssom_eval.py',
      "                subtree = v\n        n = interp.new_node('g')",
      "                subtree = False\n        n = interp.new_node('g')"),
@@ -321,8 +376,40 @@ def load_evaluator(directory):
     return mod
 
 
+NORMALIZE_TABLE = os.path.join(HERE, 'eval-corpus', 'normalize-value.json')
+
+# `roundNumbers` and `normalizeValue` of css/support/interpolation-testcommon.js, as the helper writes them (the pin is not needed here): what node answers for each value of NORMALIZE_TABLE is
+# the table's answer, and what the evaluator's port (``normalize_value``, which folds the values a page writes) and the runner's (``normv``, tools/conformance/css_cssom_script_suite.c) answer has to be the same
+NORMALIZE_JS = r"""
+function roundNumbers(value) {
+  return value.
+      replace(/-?\d*\.\d+(e-?\d+)?/g, function(n) {
+        return (parseFloat(n).toFixed(2)).
+            replace(/\.\d+/, function(m) {
+              return m.replace(/0+$/, '');
+            }).
+            replace(/\.$/, '').
+            replace(/^-0$/, '0');
+      });
+}
+function normalizeValue(value) {
+  return roundNumbers(value).
+      replace(/([\w\d.]+|[^\s])/g, '$1 ').
+      replace(/\s+/g, ' ');
+}
+const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(cases.map(normalizeValue)));
+"""
+
+
+def normalize_problems(E):
+    table = json.load(open(NORMALIZE_TABLE, encoding='utf-8'))
+    return ['normalizeValue(%r): the evaluator folds %r, the table (node) has %r' % (c, E.normalize_value(c), e)
+            for c, e in zip(table['cases'], table['expect']) if E.normalize_value(c) != e]
+
+
 def run_cases(E, cases):
-    problems = []
+    problems = normalize_problems(E)
     for c in cases:
         res = E.evaluate_page('corpus/%s.html' % c['name'], c['page'])
         if c['unread']:
@@ -365,6 +452,18 @@ def run_cases(E, cases):
             if k < len(res.tests) and res.tests[k].name != name:
                 problems.append('%s: test %d is named %r, expected %r' % (c['name'], k, res.tests[k].name, name))
     return problems
+
+
+def node_normalize_check():
+    table = json.load(open(NORMALIZE_TABLE, encoding='utf-8'))
+    node = shutil.which('node')
+    if not node:
+        return ['node is not installed: the normalizeValue table is not checked']
+    r = subprocess.run([node, '-e', NORMALIZE_JS], input=json.dumps(table['cases']), capture_output=True, text=True, timeout=60)
+    if r.returncode != 0:
+        return ['node failed on the normalizeValue table: %s' % r.stderr.strip()[:200]]
+    got = json.loads(r.stdout)
+    return ['normalizeValue(%r): node answers %r, the table has %r' % (c, g, e) for c, g, e in zip(table['cases'], got, table['expect']) if g != e]
 
 
 def node_check(cases):
@@ -462,6 +561,7 @@ def main():
     problems = run_cases(E, cases)
     if '--node' in sys.argv:
         problems += node_check(cases)
+        problems += node_normalize_check()
     if problems:
         print('\n'.join(problems))
         return 1

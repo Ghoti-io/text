@@ -773,6 +773,56 @@ unread
 <!DOCTYPE html><title>t</title><template><p id=inside></p></template><script>
 test(() => { assert_true(true); }, "t");
 </script>
+=== an-id-the-markup-does-not-have-finds-nothing-until-the-page-could-give-one
+tests 3
+has elem|e4|or|e3|e1$
+---
+<!DOCTYPE html><title>t</title><div id=host></div><script>
+test(() => {
+  const el = document.querySelector("#nothere") || document.getElementById("host");
+  assert_equals(el, document.getElementById("host"));
+  const other = document.querySelector(".nothere") || el;
+  assert_equals(other, el);
+}, "absent");
+test(() => {
+  assert_equals(document.querySelector("#nothere"), null);
+}, "null");
+test(() => {
+  document.getElementById("host").id = "now";
+  if (document.querySelector("#nothere")) { assert_true(true); }
+}, "set");
+</script>
+=== an-element-the-page-made-takes-properties-of-its-own-and-knows-its-text
+tests 2
+outcome 1 unmodeled:dom-element-assign-target
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const g = document.createElement("div");
+  g.measure = function () { return 5; };
+  assert_equals(g.measure(), 5);
+  const s = document.createElement("style");
+  s.textContent = "a";
+  s.textContent += "b";
+  assert_equals(s.textContent, "ab");
+}, "own");
+test(() => {
+  const a = document.createElement("a");
+  a.target = "_blank";
+}, "anchor");
+</script>
+=== array-methods-taken-off-an-array-apply-to-the-array-given
+tests 1
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const x = [1];
+  [].push.apply(x, [2, 3]);
+  [].push.call(x, 4);
+  [].push.apply(x, undefined);
+  assert_array_equals(x, [1, 2, 3, 4]);
+}, "apply");
+</script>
 === members-of-a-shadow-root-on-an-element-are-not-modeled
 tests 2
 outcome 0 unmodeled:dom-element-getElementById
@@ -894,7 +944,7 @@ outcome 0 unmodeled:host-addEventListener-handler
 <!DOCTYPE html><title>t</title><div id=d></div><script>
 promise_test(async t => {
   let n = 0;
-  document.getElementById("d").addEventListener("transitionrun", () => { n++; });
+  document.getElementById("d").addEventListener("transitionrun", () => { n++; n++; });
   await null;
 }, "other");
 </script>
@@ -918,15 +968,174 @@ has sattr|r1|s2|paddingLeft|flush$
 <!DOCTYPE html><title>t</title><div id=d></div><script>
 test(() => { getComputedStyle(document.getElementById("d")).paddingLeft; assert_true(true); }, "flush");
 </script>
-=== an-event-and-a-frame-at-once-are-not-modeled
+=== an-event-and-a-frame-in-promise-all-are-an-armed-wait-and-a-frame
+tests 1
+has earm|w
+has ecoll|w
+---
+<!DOCTYPE html><title>t</title><div id=d style="transition: width 1s"></div><script>
+promise_test(async t => {
+  const w = new EventWatcher(t, document.getElementById("d"), ["transitionend"]);
+  await Promise.all([w.wait_for("transitionend"), new Promise(r => requestAnimationFrame(r))]);
+}, "both");
+</script>
+=== an-event-and-a-frame-in-promise-race-are-not-modeled
 tests 1
 outcome 0 unmodeled:concurrent-waits
 ---
 <!DOCTYPE html><title>t</title><div id=d></div><script>
 promise_test(async t => {
   const w = new EventWatcher(t, document.getElementById("d"), ["transitionend"]);
-  await Promise.all([w.wait_for("transitionend"), new Promise(r => requestAnimationFrame(r))]);
+  await Promise.race([w.wait_for("transitionend"), new Promise(r => requestAnimationFrame(r))]);
+}, "race");
+</script>
+=== a-wait-for-called-and-awaited-later-is-armed-where-it-was-called
+tests 1
+has earm|w4|0|all|2|animationstart|animationend$
+has ecoll|w4|2|
+seq earm|w4;style|s5;pwait|a3;ecoll|w4
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 100s paused"></div><script>
+promise_test(async t => {
+  const d = document.getElementById("d");
+  const animation = d.getAnimations()[0];
+  const w = new EventWatcher(t, d, ["animationstart", "animationend"]);
+  const all = w.wait_for(["animationstart", "animationend"], {record: "all"});
+  d.style.marginTop = "1px";
+  await animation.ready;
+  animation.finish();
+  const events = await all;
+  assert_equals(events.length, 2);
+}, "armed");
+</script>
+=== a-once-listener-and-a-frame-at-once-are-not-modeled
+tests 1
+outcome 0 unmodeled:concurrent-waits
+---
+<!DOCTYPE html><title>t</title><div id=d></div><script>
+promise_test(async t => {
+  const d = document.getElementById("d");
+  await Promise.all([new Promise(r => d.addEventListener("transitionend", r, {once: true})), new Promise(r => requestAnimationFrame(r))]);
 }, "both");
+</script>
+=== two-armed-waits-are-collected-in-the-order-the-page-awaits-them
+tests 1
+seq earm|w2;earm|w4;ecoll|w4;ecoll|w2
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d1 style="animation: a 100s"></div><div id=d2 style="animation: a 100s"></div><script>
+promise_test(async t => {
+  const w1 = new EventWatcher(t, document.getElementById("d1"), ["animationstart"]);
+  const w2 = new EventWatcher(t, document.getElementById("d2"), ["animationstart"]);
+  const a = w1.wait_for("animationstart");
+  const b = w2.wait_for("animationstart");
+  await b;
+  await a;
+}, "order");
+</script>
+=== a-wait-for-awaited-at-once-stays-one-op
+tests 1
+has ewait|w
+---
+<!DOCTYPE html><title>t</title><div id=d style="transition: width 1s"></div><script>
+promise_test(async t => {
+  const w = new EventWatcher(t, document.getElementById("d"), ["transitionend"]);
+  await w.wait_for("transitionend");
+}, "once");
+</script>
+=== an-animation-event-has-an-animation-name-and-a-transition-event-a-property-name
+tests 2
+has assert_equals|r:r
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 100s"></div><div id=t style="transition: width 1s"></div><script>
+promise_test(async t => {
+  const w = new EventWatcher(t, document.getElementById("d"), ["animationstart"]);
+  const e = await w.wait_for("animationstart");
+  assert_equals(e.animationName, "a");
+  assert_equals(e.propertyName, undefined);
+}, "animation");
+promise_test(async t => {
+  const w = new EventWatcher(t, document.getElementById("t"), ["transitionrun"]);
+  const e = await w.wait_for("transitionrun");
+  assert_equals(e.animationName, undefined);
+}, "transition");
+</script>
+=== a-listener-that-adds-to-a-counter-of-the-page-makes-it-a-cell
+tests 1
+has cnew|c
+has lcnt|e
+has cget|r
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 100s"></div><script>
+promise_test(async t => {
+  const d = document.getElementById("d");
+  let n = 0;
+  d.addEventListener("animationstart", () => n++);
+  await new Promise(r => requestAnimationFrame(r));
+  assert_equals(n, 1);
+}, "count");
+</script>
+=== counters-start-from-the-value-of-the-variable-and-add-what-the-listener-says
+tests 1
+has cnew|c2|n|5$
+has lcnt|e1|animationstart|c2|-1$
+has lcnt|e1|animationstart|c2|3$
+has lcnt|e1|animationstart|c2|-2$
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 100s"></div><script>
+promise_test(async t => {
+  const d = document.getElementById("d");
+  let n = 5;
+  d.addEventListener("animationstart", () => n--);
+  d.addEventListener("animationstart", () => { n += 3; });
+  d.addEventListener("animationstart", () => { n -= 2; });
+  await new Promise(r => requestAnimationFrame(r));
+  assert_equals(n, 5);
+}, "count");
+</script>
+=== a-counting-listener-made-outside-a-test-leaves-the-page-unread
+unread
+---
+<!DOCTYPE html><title>t</title><div id=d></div><script>
+let n = 0;
+document.getElementById("d").addEventListener("animationstart", () => n++);
+test(() => { assert_true(true); }, "t");
+</script>
+=== a-listener-that-pushes-a-field-of-the-event-collects-it-until-it-is-removed
+tests 1
+seq cnew|c;lcol|e;ewaito|e;lrm|c;carr|c
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 1s 3"></div><script>
+promise_test(async t => {
+  const d = document.getElementById("d");
+  let times = [];
+  await new Promise(resolve => {
+    let listener = e => { times.push(e.elapsedTime); };
+    d.addEventListener("animationiteration", listener);
+    d.addEventListener("animationend", () => { d.removeEventListener("animationiteration", listener); resolve(); }, { once: true });
+  });
+  assert_array_equals(times, [1, 2]);
+  assert_equals(times.length, 2);
+}, "collect");
+</script>
+=== a-listener-of-another-shape-is-not-modeled
+tests 3
+outcome 0 unmodeled:host-addEventListener-handler
+outcome 1 unmodeled:host-addEventListener-handler
+outcome 2 unmodeled:host-cell-field
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { from { margin-left: 0 } to { margin-left: 10px } }</style><div id=d style="animation: a 100s"></div><script>
+promise_test(async t => {
+  let n = "x";
+  document.getElementById("d").addEventListener("animationstart", () => n++);
+}, "not a number");
+promise_test(async t => {
+  let a = [1];
+  document.getElementById("d").addEventListener("animationstart", e => a.push(e.elapsedTime));
+}, "not an empty array");
+promise_test(async t => {
+  let a = [];
+  document.getElementById("d").addEventListener("animationstart", e => a.push(e.propertyName));
+}, "a field the event does not have");
 </script>
 === a-listener-that-calls-another-function-is-not-modeled
 tests 1

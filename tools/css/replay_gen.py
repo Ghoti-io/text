@@ -199,6 +199,8 @@ def translate(op):
             return '%s = document.%s;' % (E(r), how)
         if how == 'html':
             return '%s = document.documentElement;' % E(r)
+        if how == 'or':
+            return '%s = %s || %s;' % (E(r), E(a[2]), E(a[3]))
         root = 'document' if a[2] == 'doc' else E(a[2])
         if how == 'sel':
             return '%s = %s.querySelector(%s);' % (E(r), root, jstr(a[3]))
@@ -500,6 +502,8 @@ def translate(op):
         return '});'
     if n == 'csssupports':
         return '%s = CSS.supports(%s);' % (Rg(a[0]), ', '.join(jstr(x) for x in a[1:]))
+    if n == 'normv':
+        return '%s = window.normalizeValue(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'cssescape':
         return '%s = CSS.escape(%s);' % (Rg(a[0]), jstr(a[1]))
     if n == 'cmp':
@@ -552,6 +556,36 @@ def translate(op):
             for r, f in zip(regs[4 * i:4 * i + 4], fields):
                 out.append('%s = %s;' % (Rg(r), event_field('ev[%d]' % (i if record else 0), f)))
         return ' '.join(out)
+    if n == 'earm':
+        # the call of wait_for() the page awaits later: the promise is kept for `ecoll`
+        ARMED[a[0]] = a[2] == 'all'
+        return 'R.q[%s] = R.w[%s].wait_for([%s], %s);' % (jstr(a[0]), jstr(a[0]), ', '.join(jstr(x) for x in a[4:4 + int(a[3])]), '{record: "all"}' if a[2] == 'all' else '{}')
+    if n == 'ecoll':
+        fields = ('type', 'propertyName', 'elapsedTime', 'pseudoElement')
+        count = int(a[1])
+        regs = a[2:]
+        record = ARMED.pop(a[0])
+        out = ['ev = await R.q[%s];' % jstr(a[0])]
+        if not record:
+            out.append('ev = [ev];')
+        for i in range(count):
+            for r, f in zip(regs[4 * i:4 * i + 4], fields):
+                out.append('%s = %s;' % (Rg(r), event_field('ev[%d]' % (i if record else 0), f)))
+        return ' '.join(out)
+    if n == 'cnew':
+        return 'R.c[%s] = %s;' % (jstr(a[0]), '[]' if a[1] == 'a' else a[2])
+    if n == 'lcnt':
+        return 'R.f[%s] = {el: %s, type: %s, fn: function () { R.c[%s] += %s; }}; R.f[%s].el.addEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(a[2]), E(a[0]), jstr(a[1]), jstr(a[2]), a[3], jstr(a[2]), jstr(a[2]), jstr(a[2]))
+    if n == 'lcol':
+        field = 'animationName' if a[3] == 'propertyName' and a[1].startswith('animation') else a[3]
+        return 'R.f[%s] = {el: %s, type: %s, fn: function (e) { R.c[%s].push(e.%s); }}; R.f[%s].el.addEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(a[2]), E(a[0]), jstr(a[1]), jstr(a[2]), field, jstr(a[2]), jstr(a[2]), jstr(a[2]))
+    if n == 'lrm':
+        return 'R.f[%s].el.removeEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(a[0]), jstr(a[0]), jstr(a[0]))
+    if n in ('cget', 'clen'):
+        return '%s = R.c[%s]%s;' % (Rg(a[0]), jstr(a[1]), '.length' if n == 'clen' else '')
+    if n == 'carr':
+        count = int(a[1])
+        return 'assert_array_equals(R.c[%s], [%s], %s);' % (jstr(a[0]), ', '.join(lit(x) for x in a[2:2 + count]), jstr(a[2 + count]))
     if n == 'ebatch':
         count = int(a[1])
         names = a[2:2 + count]
@@ -620,14 +654,15 @@ def script_bodies(ops):
 
 
 WATCH_BUDGET = {}
+ARMED = {}   # the watchers whose wait_for() the page called and has not yet awaited: whether it records every event
 
 
 def translate_script(ops):
     """The JavaScript of one script's ops."""
-    lines = ['var R = window.__R || (window.__R = {e: Object.create(null), s: Object.create(null), r: Object.create(null), l: Object.create(null), o: Object.create(null), w: Object.create(null)});']
+    lines = ['var R = window.__R || (window.__R = {e: Object.create(null), s: Object.create(null), r: Object.create(null), l: Object.create(null), o: Object.create(null), w: Object.create(null), q: Object.create(null), c: Object.create(null), f: Object.create(null)});']
     WATCH_BUDGET.clear()
     for op in ops:
-        if op[0] == 'ewait' and int(op[2]) and op[1] not in WATCH_BUDGET:
+        if op[0] in ('ewait', 'earm') and int(op[2]) and op[1] not in WATCH_BUDGET:
             WATCH_BUDGET[op[1]] = int(op[2])
     cur = None
     for op in ops:
