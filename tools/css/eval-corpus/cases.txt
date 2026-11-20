@@ -1701,3 +1701,33 @@ test(() => {
   assert_equals(a.effect, a.effect);
 }, "n");
 </script>
+=== the-body-of-a-foreach-over-the-animations-is-written-once-as-a-block
+tests 1
+has ga|g3|doc||false$
+has aeach|a4|g3$
+has am|a4|pause$
+has asetv|a4|currentTime|n:500$
+has aend$
+---
+<!DOCTYPE html><title>t</title><div id=t></div><script>
+test(() => {
+  t.animate({opacity: [0, 1]}, 1000);
+  document.getAnimations().forEach((animation) => {
+    animation.pause();
+    animation.currentTime = 500;
+  });
+}, "n");
+</script>
+=== a-foreach-body-that-changes-the-page-is-not-written-as-a-block
+tests 3
+outcome 0 unmodeled:host-forEach-body
+outcome 1 unmodeled:host-forEach-body
+outcome 2 unmodeled:host-forEach-argument
+---
+<!DOCTYPE html><title>t</title><div id=t></div><script>
+var n = 0;
+var o = {};
+test(() => { document.getAnimations().forEach((a) => { n++; }); }, "a variable of the page");
+test(() => { document.getAnimations().forEach((a) => { o.x = 1; }); }, "a member of another object");
+test(() => { document.getAnimations().forEach((a, i) => { a.pause(); }); }, "an index");
+</script>

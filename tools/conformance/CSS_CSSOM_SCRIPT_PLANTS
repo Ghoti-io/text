@@ -89,3 +89,6 @@ scat-forgets-the-layout-of-its-parts	runner:	    for (size_t i = 2; i < o->n; i+
 isnan-forgets-the-layout-of-its-number	runner:	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));\n    inherit_taint(w, o->f[1], o->f[2], NULL);	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));	layout
 implied-universal-matches-the-featureless-host	css_match.c	    if (featureless) {\n      ctx->featureless_hit = true;\n      return false;\n    }\n    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	fail
 host-only-compound-has-the-implied-universal	css_selector_parse.c	    if (!only_host) {	    if (true) {	fail
+aeach-runs-the-body-for-one-animation	runner:	          for (size_t k = 0; k < count && !msg; k++) {	          for (size_t k = 0; k < (count ? 1 : 0) && !msg; k++) {	fail
+aeach-skips-the-body	runner:	              msg = run_lines(&p.w, idx, 0, p.w.blocks[idx].n, &none);	              msg = NULL;	fail
+aeach-runs-the-body-for-the-first-animation-each-time	runner:	            char * sel = fmt("aat\t%s\t%s\t%zu", p.each_node, p.each_list, k);	            char * sel = fmt("aat\t%s\t%s\t%zu", p.each_node, p.each_list, (size_t)0 * k);	fail

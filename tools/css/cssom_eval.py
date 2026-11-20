@@ -4123,7 +4123,53 @@ def alist_get(interp, lst, key, for_call):
         r = interp.new_reg()
         interp.emit('alen', r, lst.name)
         return Rt(r, 'n')
+    if key == 'forEach' and for_call:
+        return Native(lambda i, t, a: alist_each(i, lst, a), 'forEach')
     raise Unmodeled('animation-list-' + key)
+
+
+def alist_each(interp, lst, args):
+    """`animations.forEach(function (animation) {..})`: the number of animations is the library's, so the body is written once as the ops of a block (``aeach NODE LIST`` .. ``aend``) the runner runs for each
+    animation of the list, with ``NODE`` the animation. The body is a function of the page with at most the one parameter, that leaves nothing behind that the evaluator would have to know (no assignment to a
+    variable of the page, and to a member only of the animation itself), and the block is not inside another or under a guard."""
+    parts = interp.handler_parts(args[0]) if len(args) == 1 else None
+    if parts is None or interp.cur is None or interp.block_depth or interp.guard_depth:
+        raise Unmodeled('host-forEach-argument')
+    fn, param, body = parts   # (a function of more than one parameter, an index, is no function handler_parts reads)
+    if fn.node[4]:
+        raise Unmodeled('host-forEach-argument')
+    declared = set()
+    declared_names(body, declared)
+    if param is not None:
+        declared.add(param)
+    def foreign_member(node):
+        if isinstance(node, tuple):
+            if node and node[0] in ('asg', 'upd'):
+                t = node[2] if node[0] == 'asg' else node[3]
+                if isinstance(t, tuple) and t[0] == 'mem' and t[1] != ('id', param):
+                    return True
+            return any(foreign_member(x) for x in node)
+        if isinstance(node, list):
+            return any(foreign_member(x) for x in node)
+        return False
+    interp.block_depth += 1
+    try:
+        safe = interp.guard_safe(body, declared) and not foreign_member(body)
+    finally:
+        interp.block_depth -= 1
+    if not safe:
+        raise Unmodeled('host-forEach-body')
+    node = interp.new_node('a')
+    interp.emit('aeach', node, lst.name)
+    interp.block_depth += 1
+    try:
+        interp.call(args[0], UNDEF, [HostAnim(node)])
+    except (AssertFail, JSThrow):
+        raise Unmodeled('uncaught-in-callback')
+    finally:
+        interp.block_depth -= 1
+    interp.emit('aend')
+    return UNDEF
 
 
 # what an Animation's members read as (the library says the value; `any` is a number, null, a string or undefined)

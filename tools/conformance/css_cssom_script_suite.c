@@ -7904,6 +7904,9 @@ typedef struct {
   /* `iftrue X` / `iffalse X` ... `else` ... `endif` (X an operand): the ops between are run when the value is true in JavaScript's sense (for a node, when there is one), and skipped otherwise; the blocks nest */
   int gdepth;
   char gparent[32], gcond[32], gact[32];
+  /* `aeach NODE LIST` ... `aend`: the statements of the function `list.forEach(function (animation) {..})` calls for each animation the list has (the library says how many); NODE is the name the animation has in them */
+  blk * each;
+  char * each_node, * each_list;
   /* `throws KIND NAME` ... `endthrows`: the ops between are the function of assert_throws_dom() or assert_throws_js(); the first failure among them is the exception, and the rest is skipped */
   int exp_active, exp_ignore;
   char * exp_kind, * exp_name, * exp_msg;
@@ -8193,10 +8196,96 @@ int main(void) {
     }
     else if (line[0] == 'O' && line[1] == '\t' && p.file) {
       op o;
-      char * raw = p.w.building ? dups(line + 2) : NULL;   /* a block of a listener keeps the line as it was read */
+      char * raw = p.w.building || p.each ? dups(line + 2) : NULL;   /* a block of a listener (or of an `aeach`) keeps the line as it was read */
       if (!parse_op(line + 2, &o)) {
         printf("E\t%s\ttoo many fields\n", p.file);
         free(raw);
+        continue;
+      }
+      if (p.each) {
+        if (strcmp(o.f[0], "aend") != 0) {
+          blk * b = p.each;
+          if (b->n == b->cap) {
+            b->cap = b->cap ? b->cap * 2 : 16;
+            b->lines = realloc(b->lines, b->cap * sizeof *b->lines);
+            if (!b->lines) {
+              abort();
+            }
+          }
+          b->lines[b->n++] = raw;
+          continue;
+        }
+        free(raw);
+        blk * b = p.each;
+        p.each = NULL;
+        const int live = p.open && !(p.in_test && p.t.failed && !p.in_cleanup) && (p.gdepth == 0 || p.gact[p.gdepth - 1]) && !(p.exp_active && (p.exp_ignore || p.exp_msg));
+        animlist * l = live ? find_alist(&p.w, p.each_list) : NULL;
+        char * msg = NULL;
+        if (live && !l) {
+          printf("E\t%s\taeach names the list %s, which the program did not make\n", p.file, p.each_list);
+        }
+        if (l) {
+          if (p.w.nblocks == p.w.capblocks) {
+            p.w.capblocks = p.w.capblocks ? p.w.capblocks * 2 : 8;
+            p.w.blocks = realloc(p.w.blocks, p.w.capblocks * sizeof *p.w.blocks);
+            if (!p.w.blocks) {
+              abort();
+            }
+          }
+          const size_t idx = p.w.nblocks++;
+          p.w.blocks[idx] = *b;
+          p.w.run_t = &p.t;
+          const size_t count = l->n;   /* the list is static: `getAnimations()` made it once */
+          qevent none;
+          memset(&none, 0, sizeof none);
+          for (size_t k = 0; k < count && !msg; k++) {
+            char * sel = fmt("aat\t%s\t%s\t%zu", p.each_node, p.each_list, k);
+            op so;
+            int program_error = 0;
+            if (!parse_op(sel, &so)) {
+              abort();
+            }
+            msg = run_op(&p.w, &so, &p.t, &program_error);
+            free(sel);
+            if (!msg) {
+              msg = run_lines(&p.w, idx, 0, p.w.blocks[idx].n, &none);
+            }
+          }
+          free(b);
+        }
+        else {
+          for (size_t k = 0; k < b->n; k++) {
+            free(b->lines[k]);
+          }
+          free(b->lines);
+          free(b);
+        }
+        free(p.each_node);
+        free(p.each_list);
+        p.each_node = p.each_list = NULL;
+        if (msg) {
+          if (p.exp_active) {
+            p.exp_msg = msg;
+          }
+          else if (p.in_test && !p.t.failed) {
+            p.t.failed = 1;
+            p.t.message = msg;
+          }
+          else {
+            free(msg);
+          }
+        }
+        continue;
+      }
+      if (strcmp(o.f[0], "aeach") == 0 && o.n == 3 && !p.w.building) {
+        /* aeach NODE LIST: the ops up to the matching `aend` are run for each animation of the list */
+        free(raw);
+        p.each = calloc(1, sizeof *p.each);
+        if (!p.each) {
+          abort();
+        }
+        p.each_node = dupn(o.f[1], o.l[1]);
+        p.each_list = dupn(o.f[2], o.l[2]);
         continue;
       }
       if (p.w.building) {

@@ -369,6 +369,15 @@ PLANTS = [
     ('a-register-for-setProperty-is-written-as-a-string', 'cssom_eval.py',
      "                i.emit('ssetv', st.name, a[0], operand(a[1]),",
      "                i.emit('sset', st.name, a[0], operand(a[1]),"),
+    ('a-foreach-body-may-assign-to-a-member-of-another-object', 'cssom_eval.py',
+     "                if isinstance(t, tuple) and t[0] == 'mem' and t[1] != ('id', param):",
+     "                if False and isinstance(t, tuple) and t[0] == 'mem' and t[1] != ('id', param):"),
+    ('a-foreach-body-may-change-a-variable-of-the-page', 'cssom_eval.py',
+     "        safe = interp.guard_safe(body, declared) and not foreign_member(body)",
+     "        safe = not foreign_member(body)"),
+    ('a-foreach-body-is-written-once-per-animation-of-the-list-it-knows', 'cssom_eval.py',
+     "    interp.emit('aeach', node, lst.name)",
+     "    interp.emit('aeach', node, 'g0')"),
 ]
 
 

@@ -213,6 +213,10 @@ def translate(op):
         if kind == 'hraf':
             return '})); })(ev);'
         return '})}; R.f[%s].el.addEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(ident), jstr(ident), jstr(ident))
+    if n == 'aeach':
+        return 'R.l[%s].forEach(function (a) { R.o[%s] = a;' % (jstr(a[1]), jstr(a[0]))
+    if n == 'aend':
+        return '});'
     if n == 'hpush':
         return 'R.c[%s].push(%s);' % (jstr(a[0]), lit(a[1]))
     if n == 'hfail':

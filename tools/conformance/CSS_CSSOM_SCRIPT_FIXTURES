@@ -722,3 +722,30 @@ O	assert_false	r:r3
 O	cleanup
 O	end
 #expect	fixture/isnan-of-a-layout-value-is-layout	0	LAYOUT
+P	fixture/a-foreach-runs-its-body-for-each-animation-of-the-list	0	2
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d, #e { animation: a 1s }</style><div id=d></div><div id=e></div><script>\ntest(() => {\n  const all = document.getAnimations();\n  all.forEach((animation) => { animation.pause(); });\n  assert_equals(all[0].playState, "paused");\n  assert_equals(all[1].playState, "paused");\n}, "each animation of the list gets the body");\ntest(() => {\n  document.getAnimations().forEach((animation) => { assert_equals(animation.playState, "idle"); });\n}, "the body fails the test");\n</script>\n
+O	script	550
+O	doc	550
+O	test	0	each animation of the list gets the body
+O	ga	g1	doc		false
+O	aeach	a2	g1
+O	am	a2	pause
+O	aend
+O	aat	a3	g1	0
+O	aget	r1	a3	playState
+O	assert_equals	r:r1	s:paused	
+O	aat	a4	g1	1
+O	aget	r2	a4	playState
+O	assert_equals	r:r2	s:paused	
+O	cleanup
+O	end
+O	test	1	the body fails the test
+O	ga	g5	doc		false
+O	aeach	a6	g5
+O	aget	r3	a6	playState
+O	assert_equals	r:r3	s:idle	
+O	aend
+O	cleanup
+O	end
+#expect	fixture/a-foreach-runs-its-body-for-each-animation-of-the-list	0	PASS
+#expect	fixture/a-foreach-runs-its-body-for-each-animation-of-the-list	1	FAIL
