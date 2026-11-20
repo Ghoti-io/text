@@ -1296,10 +1296,20 @@ GTEXT_CSS_Status gtext_cssom_computed_style(GTEXT_CSSOM_Document * document, con
   return GTEXT_CSS_OK;
 }
 
+static GTEXT_CSS_Status after_change_style_from(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, bool transitions,
+    GTEXT_CSS_Keyframes_Probe * probe, const GTEXT_CSS_Computed_Style * parent_style, GTEXT_CSS_Computed_Style ** out);
+
 /// The after-change style of an element or pseudo-element, or its starting style (`starting`: the rules under `@starting-style` take part in the cascade of that one style, and only of it: it
 /// "inherits from the parent's after-change style just like [the] after-change style does").
 static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, bool transitions,
     GTEXT_CSS_Keyframes_Probe * probe, GTEXT_CSS_Computed_Style ** out) {
+  return after_change_style_from(document, element, pseudo, pseudo_length, starting, transitions, probe, NULL, out);
+}
+
+/// after_change_style() of an element whose parent's style the caller has already made (the element's own style is made from it, and only it: the chain above is not made again). `parent_style` is
+/// the style the whole chain would have made for the parent, which the caller knows because nothing the styles are made from has changed since it made that one (the tracker flush says when).
+static GTEXT_CSS_Status after_change_style_from(GTEXT_CSSOM_Document * document, const void * element, const char * pseudo, size_t pseudo_length, bool starting, bool transitions,
+    GTEXT_CSS_Keyframes_Probe * probe, const GTEXT_CSS_Computed_Style * parent_style, GTEXT_CSS_Computed_Style ** out) {
   if (!document || !element || !out || (!pseudo && pseudo_length)) {
     return GTEXT_CSS_E_INVALID;
   }
@@ -1367,9 +1377,15 @@ static GTEXT_CSS_Status after_change_style(GTEXT_CSSOM_Document * document, cons
         break;
       }
       chain[n++] = e;
+      if (parent_style) {
+        break;   /* the parent's style is the caller's: the chain is the element alone */
+      }
       const void * up = NULL;
       st = parent_of(core, e, &up);
       e = up;
+    }
+    if (parent_style) {
+      current = gtext_css_computed_retain((GTEXT_CSS_Computed_Style *)parent_style);
     }
     for (size_t i = n; st == GTEXT_CSS_OK && i-- > 0;) {
       GTEXT_CSS_Computed_Style * made = NULL;
@@ -1969,6 +1985,42 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
   return GTEXT_CSS_OK;
 }
 
+bool gtext_cssom_transition_tracker_pseudo_possible(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const char * pseudo, size_t pseudo_length) {
+  if (!tracker || !element || !pseudo || !pseudo_length) {
+    return true;
+  }
+  size_t at = 0;
+  while (at < pseudo_length && pseudo[at] == ':') {
+    at++;
+  }
+  const size_t n = pseudo_length - at;
+  const bool before = n == 6 && ascii_ieq(pseudo + at, "before", 6);
+  const bool trailing = n == 5 && ascii_ieq(pseudo + at, "after", 5);
+  const bool marker = n == 6 && ascii_ieq(pseudo + at, "marker", 6);
+  if (!before && !trailing && !marker) {
+    return true;   /* another pseudo-element: not the ones this answers for */
+  }
+  css_core * core = css_document_core(tracker->document);
+  const GTEXT_CSS_Rule_Index * index = NULL;
+  if (css_index_current(core, &index) != GTEXT_CSS_OK || !index || gtext_css_rule_index_has_pseudo_element_rules(index)) {
+    return true;
+  }
+  for (size_t i = 0; i < tracker->count; i++) {
+    if (tracker->entries[i].element == element && tracker->entries[i].key_length) {
+      return true;   /* it has been flushed before (a rule that is gone since): its running transitions and its before-change style are to be ended or kept */
+    }
+  }
+  if (!marker) {
+    return false;
+  }
+  /* `::marker` of a list item is generated whatever the rules say: its before-change style is what a rule inserted later transitions from */
+  GTEXT_CSS_Computed_Style * owner = NULL;
+  const GTEXT_CSS_Status st = gtext_cssom_document_after_change_style(tracker->document, element, NULL, 0, &owner);
+  const bool item = st != GTEXT_CSS_OK || (owner && display_is_list_item(core, owner));
+  gtext_css_computed_free(owner);
+  return item;
+}
+
 GTEXT_CSS_Status gtext_cssom_transition_tracker_flush(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const char * pseudo, size_t pseudo_length) {
   if (!tracker || !element || (!pseudo && pseudo_length)) {
     return GTEXT_CSS_E_INVALID;
@@ -2005,10 +2057,18 @@ GTEXT_CSS_Status gtext_cssom_transition_tracker_flush(GTEXT_CSSOM_Transition_Tra
   core->in_callback--;
   GTEXT_CSS_Flow element_flow = {GTEXT_CSS_WRITING_MODE_HORIZONTAL_TB, GTEXT_CSS_DIRECTION_LTR, GTEXT_CSS_TEXT_ORIENTATION_MIXED};   /* the originating element's, for a pseudo-element's key */
   bool hidden = false;   /* an element with `display: none` has no box, and neither has anything below it */
+  GTEXT_CSS_Computed_Style * above = NULL;   /* the after-change style of the element above the one being made, and the state of the tracker it was made in */
+  uint64_t above_version = 0;
+  size_t above_count = 0;
   for (size_t i = n; st == GTEXT_CSS_OK && i-- > 0;) {
-    /* each element's own after-change style: the chain above it is computed again, which keeps this call free of any cache the shown styles use */
+    /* each element's own after-change style: the chain above it is computed again, which keeps this call free of any cache the shown styles use. The step of the element above may have changed what
+       the styles are made from (an animation it began is sampled in its style and inherited from it, and an element the tracker had not seen has a time only from its entry on): the version and the
+       number of entries of the tracker say so, and when neither moved the style that was made for it is the style the chain would make again, which is not made again. */
     GTEXT_CSS_Computed_Style * after = NULL;
-    st = hidden ? GTEXT_CSS_OK : gtext_cssom_document_after_change_style(tracker->document, chain[i], NULL, 0, &after);
+    const bool reuse = above && above_version == tracker->version && above_count == tracker->count;
+    above_version = tracker->version;
+    above_count = tracker->count;
+    st = hidden ? GTEXT_CSS_OK : after_change_style_from(tracker->document, chain[i], NULL, 0, false, false, NULL, reuse ? above : NULL, &after);
     if (st == GTEXT_CSS_OK && after && i == 0) {
       element_flow = gtext_css_computed_flow(after);
     }
@@ -2037,10 +2097,12 @@ GTEXT_CSS_Status gtext_cssom_transition_tracker_flush(GTEXT_CSSOM_Transition_Tra
       hidden = true;
       st = tracker_unrender(tracker, chain[i], NULL, 0);
     }
-    gtext_css_computed_free(after);
+    gtext_css_computed_free(above);
+    above = after;
   }
+  gtext_css_computed_free(above);
   gtext_allocator_free(&tracker->alloc, (void *)chain);
-  if (st == GTEXT_CSS_OK && pseudo && pseudo_length) {
+  if (st == GTEXT_CSS_OK && pseudo && pseudo_length && gtext_cssom_transition_tracker_pseudo_possible(tracker, element, pseudo, pseudo_length)) {
     GTEXT_CSS_Computed_Style * after = NULL;
     st = hidden ? GTEXT_CSS_OK : gtext_cssom_document_after_change_style(tracker->document, element, pseudo, pseudo_length, &after);
     bool none = st == GTEXT_CSS_OK && after && style_is_not_rendered(core, after);

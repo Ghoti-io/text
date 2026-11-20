@@ -406,6 +406,11 @@ GTEXT_API size_t gtext_css_rule_index_record_count(const GTEXT_CSS_Rule_Index * 
 
 /** @brief Whether any sheet of the index has an `@starting-style` rule (so that a consumer that needs the starting style of Transitions 2 can skip computing it when none does). NULL is false. */
 GTEXT_API bool gtext_css_rule_index_has_starting_style(const GTEXT_CSS_Rule_Index * index);
+
+/** @brief Whether any rule of the index has a pseudo-element in its subject (`::before`, `::marker`, `::part()` and the rest, a nested `&::after` too). With none, no element has a
+ * pseudo-element that a style sets anything on, so a consumer that visits pseudo-elements (the transition tracker: a pseudo-element can only transition or animate when a rule gives it
+ * `transition-*` or `animation-*`) can skip them. Valid once the index is frozen. NULL is false. */
+GTEXT_API bool gtext_css_rule_index_has_pseudo_element_rules(const GTEXT_CSS_Rule_Index * index);
 GTEXT_API size_t gtext_css_rule_index_sheet_count(const GTEXT_CSS_Rule_Index * index);
 
 /** @brief What collecting may be told. A zeroed struct is the default. */

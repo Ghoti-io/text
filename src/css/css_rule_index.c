@@ -122,6 +122,7 @@ struct GTEXT_CSS_Rule_Index {
   bool frozen, failed, has_shadow;
   bool has_starting; ///< some sheet has an `@starting-style` rule (gtext_css_rule_index_has_starting_style())
   bool has_part; ///< some sheet, a document's too, has a rule ending in `::part()`: it reaches into shadow trees whether or not one has a sheet of its own
+  bool has_pseudo_subject; ///< some rule has a pseudo-element in the compound that is its subject (gtext_css_rule_index_has_pseudo_element_rules())
 };
 
 GTEXT_CSS_Rule_Index_Options gtext_css_rule_index_options_default(void) {
@@ -777,6 +778,9 @@ static GTEXT_CSS_Status bucket_record(GTEXT_CSS_Rule_Index * x, group * g, uint3
   const GTEXT_CSS_Complex * cx = &r->list->complex[r->cx];
   const GTEXT_CSS_Compound * last = &cx->compounds[cx->compound_count - 1];
   const GTEXT_Allocator * a = &x->alloc;
+  if (last->first_pseudo_element < last->simple_count || (r->flags & (REC_SLOTTED | REC_PART))) {
+    x->has_pseudo_subject = true;   // a slotted or part subject reaches an element through a pseudo-element of its own kind
+  }
   if (r->flags & REC_SLOTTED) {
     return vpush(a, &g->slotted, ei) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
@@ -934,6 +938,10 @@ size_t gtext_css_rule_index_record_count(const GTEXT_CSS_Rule_Index * x) {
 
 bool gtext_css_rule_index_has_starting_style(const GTEXT_CSS_Rule_Index * x) {
   return x && x->has_starting;
+}
+
+bool gtext_css_rule_index_has_pseudo_element_rules(const GTEXT_CSS_Rule_Index * x) {
+  return x && x->has_pseudo_subject;
 }
 
 size_t gtext_css_rule_index_sheet_count(const GTEXT_CSS_Rule_Index * x) {

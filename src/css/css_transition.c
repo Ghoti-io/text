@@ -1243,6 +1243,14 @@ static GTEXT_CSS_Status step_key(upd_t * u, pkey k, long m) {
   if (m < 0 && ri == (size_t)-1 && di == (size_t)-1) {
     return GTEXT_CSS_OK;
   }
+  if (before && k.id && ri == (size_t)-1 && di == (size_t)-1) {
+    /* a value both styles hold as the one value (computed values are shared by the styles that have them) is not a change: nothing starts, and nothing is running or done to compare with, so the
+       two texts are not made */
+    const GTEXT_CSS_Value * vb = gtext_css_computed_root(before, k.id);
+    if (vb && vb == gtext_css_computed_root(after, k.id)) {
+      return GTEXT_CSS_OK;
+    }
+  }
   char *bt = NULL, *at = NULL, *cur = NULL;
   size_t bl = 0, atl = 0, cl = 0;
   bool bt_tainted = false, at_tainted = false;

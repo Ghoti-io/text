@@ -158,6 +158,14 @@ GTEXT_API void gtext_cssom_transition_tracker_set_frame_pending(GTEXT_CSSOM_Tran
 GTEXT_API GTEXT_CSS_Status gtext_cssom_transition_tracker_flush(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const char * pseudo, size_t pseudo_length);
 
 /**
+ * @brief Whether a flush of a pseudo-element can do anything: false for `::before`, `::after` and `::marker` of an element when no rule of the document has a pseudo-element in its subject (so
+ * nothing sets `transition-*` or `animation-*` on one), the tracker holds nothing for the element's pseudo-elements, and (for `::marker`) the element is not a list item. Then
+ * gtext_cssom_transition_tracker_flush() of the pseudo-element does the flush of the element and nothing else, and a caller that has just flushed the element may leave the pseudo-element
+ * out. True for any other pseudo-element, and when it cannot be told.
+ */
+GTEXT_API bool gtext_cssom_transition_tracker_pseudo_possible(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const char * pseudo, size_t pseudo_length);
+
+/**
  * @brief Forget an element and its pseudo-elements ("If an element is no longer in the document, implementations must cancel any running transitions on it and remove transitions on it from the
  * completed transitions"). A transition that an animation frame had seen is cancelled as the specification says, and its transitioncancel is reported by the next gtext_cssom_transition_tracker_events().
  * @param gone Receives how many entries went; may be NULL. @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM (each entry is forgotten whole or not at all: `*gone` says how many were, and the call is made again for the rest).

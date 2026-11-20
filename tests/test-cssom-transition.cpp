@@ -937,4 +937,79 @@ TEST(CssomStartingStyle, TheIndexSaysWhetherADocumentHasAStartingRule) {
   EXPECT_EQ(gtext_cssom_document_starting_style(with.m.doc->d, nullptr, nullptr, 0, &style), GTEXT_CSS_E_INVALID);
 }
 
+/* "A pseudo-element can only transition or animate when a rule gives it `transition-*` or `animation-*`": a document with no rule that has a pseudo-element in its subject has nothing a flush of
+   `::before`, `::after` or `::marker` can find, except for the marker of a list item, which a rule inserted later may transition from its before-change style. */
+TEST(CssomTransitionPseudo, ThePseudoElementsOfADocumentWithNoRuleForThemHaveNothingToFlush) {
+  Tr plain(page(kBox));
+  for (const char * pseudo : {"::before", "::after", "::marker", ":before", ":after"}) {
+    EXPECT_FALSE(gtext_cssom_transition_tracker_pseudo_possible(plain.tracker, plain.m.handle("#t"), pseudo, std::strlen(pseudo))) << pseudo;
+  }
+  EXPECT_TRUE(gtext_cssom_transition_tracker_pseudo_possible(plain.tracker, plain.m.handle("#t"), "::first-line", 12)) << "another pseudo-element: not the ones this answers for";
+  EXPECT_TRUE(gtext_cssom_transition_tracker_pseudo_possible(plain.tracker, plain.m.handle("#t"), nullptr, 0)) << "no pseudo-element: the element";
+  EXPECT_TRUE(gtext_cssom_transition_tracker_pseudo_possible(nullptr, plain.m.handle("#t"), "::before", 8));
+  Tr with(page("#t { width: 100px } #t::before { content: 'x'; color: red }"));
+  const GTEXT_CSS_Rule_Index * index = nullptr;
+  ASSERT_EQ(gtext_cssom_document_index(with.m.doc->d, &index), GTEXT_CSS_OK);
+  EXPECT_TRUE(gtext_css_rule_index_has_pseudo_element_rules(index));
+  EXPECT_TRUE(gtext_cssom_transition_tracker_pseudo_possible(with.tracker, with.m.handle("#t"), "::before", 8)) << "a rule has one";
+  ASSERT_EQ(gtext_cssom_document_index(plain.m.doc->d, &index), GTEXT_CSS_OK);
+  EXPECT_FALSE(gtext_css_rule_index_has_pseudo_element_rules(index));
+  EXPECT_FALSE(gtext_css_rule_index_has_pseudo_element_rules(nullptr));
+  Tr item(page("li { display: list-item }", "<ul><li id=t>x</li></ul>"));
+  EXPECT_TRUE(gtext_cssom_transition_tracker_pseudo_possible(item.tracker, item.m.handle("#t"), "::marker", 8)) << "the marker of a list item is generated whatever the rules say";
+  EXPECT_FALSE(gtext_cssom_transition_tracker_pseudo_possible(item.tracker, item.m.handle("#t"), "::before", 8));
+}
+
+TEST(CssomTransitionPseudo, ARuleOfEveryShapeThatNamesAPseudoElementCountsAsOne) {
+  for (const char * css : {"#t::after { color: red }", "#t:before { color: red }", "::marker { color: red }", "#t { &::before { color: red } }", "li::part(x) { color: red }",
+                           "::slotted(b) { color: red }", "@media all { #t::before { color: red } }", "@layer a { #t::before { color: red } }"}) {
+    Tr t(page(css));
+    const GTEXT_CSS_Rule_Index * index = nullptr;
+    ASSERT_EQ(gtext_cssom_document_index(t.m.doc->d, &index), GTEXT_CSS_OK) << css;
+    EXPECT_TRUE(gtext_css_rule_index_has_pseudo_element_rules(index)) << css;
+  }
+  for (const char * css : {"#t { color: red }", "#t:hover::before-x {}", "#t:not(.a) { color: red }", "@media all { #t { color: red } }", "#t[data-x='::before'] { color: red }"}) {
+    Tr t(page(css));
+    const GTEXT_CSS_Rule_Index * index = nullptr;
+    ASSERT_EQ(gtext_cssom_document_index(t.m.doc->d, &index), GTEXT_CSS_OK) << css;
+    EXPECT_FALSE(gtext_css_rule_index_has_pseudo_element_rules(index)) << css;
+  }
+}
+
+/* A flush of a pseudo-element no rule can style is the flush of its element and nothing more: the transition of the element starts at the event it was flushed for. */
+TEST(CssomTransitionPseudo, TheFlushOfAPseudoElementNothingStylesStillIsAnEventOfItsElement) {
+  Tr t(page(kBox));
+  t.at(0);
+  t.flush("#t", "::before");
+  t.set_class("#t", "on");
+  t.flush("#t", "::before");
+  t.at(250);
+  EXPECT_EQ(t.width("#t"), "125px");
+}
+
+/* The after-change styles of the elements of a chain are made from the top, each from the one above, and the style the step of an element above made is not made again below it while nothing
+   the styles are made from has moved: a flush of the lowest element is the same events as a flush of each element from the top. */
+TEST(CssomTransitionPseudo, AFlushOfTheLowestElementIsTheFlushOfTheChainFromTheTop) {
+  const std::string html = page("#p { color: rgb(0, 0, 0); transition: color 1s linear } #p.on { color: rgb(100, 0, 0) } #c { transition: color 1s linear }", "<div id=p><div id=c></div></div>");
+  Tr low(html), top(html);
+  for (Tr * t : {&low, &top}) {
+    t->at(0);
+    t->flush("#c");
+    t->set_class("#p", "on");
+  }
+  low.flush("#c");
+  top.flush("#p");
+  top.flush("#c");
+  for (double ms : {0.0, 250.0, 1000.0}) {
+    low.at(ms);
+    top.at(ms);
+    for (const char * who : {"#p", "#c"}) {
+      EXPECT_EQ(low.width(who, nullptr, "color"), top.width(who, nullptr, "color")) << who << " at " << ms;
+    }
+  }
+  low.at(250);
+  EXPECT_EQ(low.width("#p", nullptr, "color"), "rgb(25, 0, 0)");
+  EXPECT_EQ(low.width("#c", nullptr, "color"), "rgb(25, 0, 0)");
+}
+
 } // namespace
