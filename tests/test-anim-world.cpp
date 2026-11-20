@@ -645,6 +645,7 @@ TEST(AnimWorld, AnAnimationOfDisplayFromNoneIsNotCancelledByTheNoneItGives) {
   w.flush("#t");
   w.at(0);
   w.frame();
+  w.flush("#t");   /* the style change event at the moment the animation is current at its start: the after-change style carries the `none` of its first keyframe */
   w.at(16);
   w.frame();
   EXPECT_EQ(w.list("#t"), "A:d");
