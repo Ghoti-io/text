@@ -35,24 +35,6 @@ static GTEXT_YAML_Status capture_cb(GTEXT_YAML_Stream *s, const void *event_payl
 	return GTEXT_YAML_OK;
 }
 
-static const char* event_type_name(GTEXT_YAML_Event_Type type) {
-	switch (type) {
-		case GTEXT_YAML_EVENT_STREAM_START: return "STREAM_START";
-		case GTEXT_YAML_EVENT_STREAM_END: return "STREAM_END";
-		case GTEXT_YAML_EVENT_DOCUMENT_START: return "DOCUMENT_START";
-		case GTEXT_YAML_EVENT_DOCUMENT_END: return "DOCUMENT_END";
-		case GTEXT_YAML_EVENT_SEQUENCE_START: return "SEQUENCE_START";
-		case GTEXT_YAML_EVENT_SEQUENCE_END: return "SEQUENCE_END";
-		case GTEXT_YAML_EVENT_MAPPING_START: return "MAPPING_START";
-		case GTEXT_YAML_EVENT_MAPPING_END: return "MAPPING_END";
-		case GTEXT_YAML_EVENT_SCALAR: return "SCALAR";
-		case GTEXT_YAML_EVENT_ALIAS: return "ALIAS";
-		case GTEXT_YAML_EVENT_COMMENT: return "COMMENT";
-		case GTEXT_YAML_EVENT_INDICATOR: return "INDICATOR";
-		default: return "UNKNOWN";
-	}
-}
-
 TEST(YamlStreamDebug, FlowSequence) {
 	captured_events.clear();
 	
