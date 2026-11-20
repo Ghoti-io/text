@@ -139,6 +139,7 @@ typedef struct {
   GTEXT_CSS_Property_Id color_id;
   bool display_hidden;     ///< `display` is `none` or `contents`.
   bool positioned;         ///< `position` is not `static`.
+  bool grid_container;     ///< `display` makes a grid container box (`grid`, `inline-grid`, and their two-keyword forms).
   const GTEXT_CSS_Value_Set * color_set;   ///< The computed value of `color`.
   bool have_current;               ///< `cur` and `cur_text` are the used value of the element's `color`.
   bool current_tried;
@@ -166,6 +167,7 @@ static GTEXT_CSS_Status rctx_init(rctx * r, const css_resolve_in * in, const GTE
       return st;
     }
     r->display_hidden = t && (text_is(t, n, "none") || text_is(t, n, "contents"));
+    r->grid_container = t && (text_is(t, n, "grid") || text_is(t, n, "inline-grid") || text_is(t, n, "block grid") || text_is(t, n, "inline grid"));
     gtext_css_serialize_buffer_free(NULL, t);
   }
   const GTEXT_CSS_Property_Id position = gtext_css_registry_find_property(reg, "position", 8);
@@ -951,7 +953,11 @@ static GTEXT_CSS_Status resolve_one(rctx * r, const GTEXT_CSS_Property_Info * in
     return st;
   case CSS_RESOLVED_USED_IF_APPLIES:
   case CSS_RESOLVED_USED_IF_POSITIONED:
-    if (r->display_hidden || (cat == CSS_RESOLVED_USED_IF_POSITIONED && !r->positioned)) {
+  case CSS_RESOLVED_USED_IF_GRID:
+    /* "When an element generates a grid container box, the resolved value ... is the used value": an element that does not is not asked, and its resolved value is the computed value, as the other
+       resolved values are ("Any other property: The resolved value is the computed value"; the pinned grid-template-*-neutral-keyframe pages read the track list of a block, and both browsers answer
+       the computed value) */
+    if (r->display_hidden || (cat == CSS_RESOLVED_USED_IF_POSITIONED && !r->positioned) || (cat == CSS_RESOLVED_USED_IF_GRID && !r->grid_container)) {
       return GTEXT_CSS_OK;   /* "Otherwise the resolved value is the computed value" */
     }
     break;
@@ -975,7 +981,15 @@ static GTEXT_CSS_Status resolve_one(rctx * r, const GTEXT_CSS_Property_Info * in
     }
     break;
   }
-  case CSS_RESOLVED_USED:
+  case CSS_RESOLVED_USED: {
+    /* "When the computed value is a <transform-list>, the resolved value is one <matrix()> function or one <matrix3d()> function": `none` is not a list, so its resolved value is the computed value, which
+       needs no box (the pinned animation-play-state-005 page reads `none` of a box that has no animation any more) */
+    const GTEXT_CSS_Value * root = computed ? gtext_css_value_set_root(computed) : NULL;
+    if (info->name_length == 9 && memcmp(info->name, "transform", 9) == 0 && root && root->kind == GTEXT_CSS_VAL_KEYWORD && root->text.length == 4 && memcmp(root->text.data, "none", 4) == 0) {
+      return GTEXT_CSS_OK;
+    }
+    break;
+  }
   default:
     break;
   }

@@ -27,8 +27,8 @@ bottom	used_if_positioned	cssom	If the property applies to a positioned element 
 box-shadow-color	used_color	cssom	The resolved value is the used value.
 caret-color	used_color	cssom	The resolved value is the used value.
 color	used_color	cssom	The resolved value is the used value.
-grid-template-columns	used_if_applies	css-grid-2	When an element generates a grid container box, the resolved value of its grid-template-rows or grid-template-columns property in a standalone axis is the used value, serialized with:
-grid-template-rows	used_if_applies	css-grid-2	When an element generates a grid container box, the resolved value of its grid-template-rows or grid-template-columns property in a standalone axis is the used value, serialized with:
+grid-template-columns	used_if_grid	css-grid-2	When an element generates a grid container box, the resolved value of its grid-template-rows or grid-template-columns property in a standalone axis is the used value, serialized with:
+grid-template-rows	used_if_grid	css-grid-2	When an element generates a grid container box, the resolved value of its grid-template-rows or grid-template-columns property in a standalone axis is the used value, serialized with:
 height	used_if_applies	cssom	If the property applies to the element or pseudo-element and the resolved value of the display property is not none or contents, then the resolved value is the used value. Otherwise the resolved value is the computed value.
 inline-size	used_if_applies	cssom	If the property applies to the element or pseudo-element and the resolved value of the display property is not none or contents, then the resolved value is the used value. Otherwise the resolved value is the computed value.
 inset-block-end	used_if_positioned	cssom	If the property applies to a positioned element and the resolved value of the display property is not none or contents, and the property is not over-constrained, then the resolved value is the used value. Otherwise the resolved value is the computed value.

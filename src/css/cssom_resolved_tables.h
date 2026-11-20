@@ -40,7 +40,7 @@
 typedef struct {
   const char * name;
   size_t length;
-  uint8_t category;   /* 0 computed, 1 used_color, 2 used_if_applies, 3 used_if_positioned, 4 line_height, 5 used, 6 animation_duration, 7 min_size_auto, 8 border_width, 9 shortest, 10 count */
+  uint8_t category;   /* 0 computed, 1 used_color, 2 used_if_applies, 3 used_if_positioned, 4 line_height, 5 used, 6 animation_duration, 7 min_size_auto, 8 border_width, 9 shortest, 10 used_if_grid, 11 count */
 } css_resolved_row;
 
 #define CSS_RESOLVED_ROW_COUNT 64
@@ -68,8 +68,8 @@ static const css_resolved_row css_resolved_rows[CSS_RESOLVED_ROW_COUNT] = {
   {"box-shadow-color", 16, 1},
   {"caret-color", 11, 1},
   {"color", 5, 1},
-  {"grid-template-columns", 21, 2},
-  {"grid-template-rows", 18, 2},
+  {"grid-template-columns", 21, 10},
+  {"grid-template-rows", 18, 10},
   {"height", 6, 2},
   {"inline-size", 11, 2},
   {"inset-block-end", 15, 3},

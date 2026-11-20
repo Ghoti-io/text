@@ -1244,12 +1244,12 @@ TEST(CssomComputed, ATopLevelNestingSelectorHasNoSpecificity) {
    layout does (a percentage in a translation needs the reference box); CSS Grid 2: a grid container's track lists are the used value, "Otherwise ... the resolved value is simply the
    computed value". */
 TEST(CssomComputed, TheTransformAndTheTrackListsAreTheLayoutsAndTheComputedValueStandsInWithoutOne) {
-  const char * page = "<!DOCTYPE html><html><head><style>p{transform:rotate(45deg);grid-template-columns:10px 1fr;transform-origin:10% 20%}</style></head><body><p id=a>x</p></body></html>";
+  const char * page = "<!DOCTYPE html><html><head><style>p{display:grid;transform:rotate(45deg);grid-template-columns:10px 1fr;transform-origin:10% 20%}</style></head><body><p id=a>x</p></body></html>";
   Cs bare(page);
   Decl none = bare.computed("#a");
   EXPECT_EQ(get(none.d, "transform"), "rotate(45deg)");
   EXPECT_EQ(origin(none.d, "transform"), "absent-layout");
-  EXPECT_EQ(origin(none.d, "grid-template-columns"), "absent-layout");
+  EXPECT_EQ(origin(none.d, "grid-template-columns"), "absent-layout") << "a grid container's track list is the used value";
   EXPECT_EQ(origin(none.d, "transform-origin"), "absent-layout");
   Layout lay;
   lay.used["transform"] = "matrix(0.707107, 0.707107, -0.707107, 0.707107, 0, 0)";
@@ -1262,6 +1262,44 @@ TEST(CssomComputed, TheTransformAndTheTrackListsAreTheLayoutsAndTheComputedValue
   EXPECT_EQ(get(d.d, "transform-origin"), "10% 20% 0px") << "does not apply: the computed value";
   EXPECT_EQ(origin(d.d, "transform"), "used");
   EXPECT_EQ(origin(d.d, "transform-origin"), "computed");
+}
+
+/* Transforms 2: "When the computed value is a <transform-list>, the resolved value is one <matrix()> function or one <matrix3d()> function": `none` is not a list, so it is its own resolved value and no layout is
+   asked, with or without one (the pinned animation-play-state-005 page reads the `transform` of a box whose animation has ended). */
+TEST(CssomComputed, TheTransformNoneNeedsNoLayout) {
+  const char * page = "<!DOCTYPE html><html><head><style>p{transform:none}</style></head><body><p id=a>x</p></body></html>";
+  Cs bare(page);
+  Decl none = bare.computed("#a");
+  EXPECT_EQ(get(none.d, "transform"), "none");
+  EXPECT_EQ(origin(none.d, "transform"), "computed");
+  Layout lay;
+  lay.used["transform"] = "matrix(1, 0, 0, 1, 0, 0)";
+  Cs m(page, [&](GTEXT_CSSOM_Config & c) { lay.install(c); });
+  Decl d = m.computed("#a");
+  EXPECT_EQ(get(d.d, "transform"), "none") << "the layout is not asked";
+  EXPECT_EQ(origin(d.d, "transform"), "computed");
+}
+
+/* CSS Grid 2: "When an element generates a grid container box, the resolved value of its grid-template-rows or grid-template-columns property ... is the used value": an element that does not
+   generate one (the pinned grid-template-*-neutral-keyframe pages read the track list of a block) has the computed value, which needs no layout, whether or not the layout gives one. */
+TEST(CssomComputed, TheTrackListsOfAnElementThatIsNoGridContainerAreTheComputedValue) {
+  const char * block = "<!DOCTYPE html><html><head><style>p{grid-template-columns:10px minmax(20px, 1fr);grid-template-rows:[a] 5px}</style></head><body><p id=a>x</p></body></html>";
+  Layout lay;
+  lay.used["grid-template-columns"] = "10px 90px";
+  lay.used["grid-template-rows"] = "5px";
+  for (int with_layout = 0; with_layout < 2; with_layout++) {
+    Cs m(block, [&](GTEXT_CSSOM_Config & c) { if (with_layout) { lay.install(c); } });
+    Decl d = m.computed("#a");
+    EXPECT_EQ(get(d.d, "grid-template-columns"), "10px minmax(20px, 1fr)") << with_layout;
+    EXPECT_EQ(get(d.d, "grid-template-rows"), "[a] 5px") << with_layout;
+    EXPECT_EQ(origin(d.d, "grid-template-columns"), "computed") << with_layout;
+    EXPECT_EQ(origin(d.d, "grid-template-rows"), "computed") << with_layout;
+  }
+  for (const char * display : {"inline-grid", "grid"}) {
+    Cs m(std::string("<!DOCTYPE html><html><head><style>p{display:") + display + ";grid-template-columns:10px 1fr}</style></head><body><p id=a>x</p></body></html>");
+    Decl d = m.computed("#a");
+    EXPECT_EQ(origin(d.d, "grid-template-columns"), "absent-layout") << display;
+  }
 }
 
 /* CSSOM 7.2: "elt is connected": an element that is not in the document the match options name (its chain ends at another top) has the empty declaration. */
