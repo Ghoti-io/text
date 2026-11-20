@@ -222,3 +222,4 @@ anim-cancel-forgets-the-time-it-had	animation.c	    a->idle_from = current_time(
 anim-losing-a-timeline-forgets-the-time-it-had	animation.c	  if (kind == GTEXT_ANIM_TIMELINE_NONE && play_state(a, now) != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {	  if (0) {	animanim
 anim-css-cancel-reports-the-last-frame-not-the-cancel	css_animations.c	active_time_both_at(c, idle_from) : c->active_both;	c->active_both : c->active_both;	animworld
 anim-css-active-time-of-an-idled-animation-is-zero	css_animations.c	  if (!cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	  if (0 && !cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	animworld
+compute-border-width-snapped-in-double	css_compute_algo.c	    dev = (double)(float)dev;	    dev = dev;	compute

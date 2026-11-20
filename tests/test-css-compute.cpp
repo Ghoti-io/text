@@ -63,6 +63,8 @@ TEST(CssCompute, TheMatrixOfTheSlice) {
     {"", "width: 10px", "margin-left", "0px"},                                    // and takes the initial value otherwise
     {"", "border-style: none; border-width: 5px", "border-top-width", "5px"},     // a border width under none stays the length: only the used (resolved) value is 0
     {"", "border-style: solid; border-width: 5px", "border-top-width", "5px"},
+    {"", "border-style: solid; border-top-width: 12.999999999999998px", "border-top-width", "13px"},      // the rounding error of an interpolation does not make the width the whole pixel below it (both browsers hold a single)
+    {"", "border-style: solid; border-top-width: 12.9px", "border-top-width", "12px"},                   // a width that is a whole pixel less something a single can tell is still snapped down
     {"", "margin: 1px 2px", "margin-bottom", "1px"},                              // a shorthand is four longhands
     {"", "margin: 1px 2px", "margin-left", "2px"},
   });

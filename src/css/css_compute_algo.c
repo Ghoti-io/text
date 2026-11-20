@@ -449,6 +449,11 @@ static double snap_border(css_state * st, double px) {
   }
   const double dpr = st->env->device_pixel_ratio;
   double dev = px * dpr;
+  if (dev < 16777216.0) {
+    /* Both pinned browsers hold a length in single precision, so a width that is a whole device pixel less the rounding error of the interpolation that made it (a transition's 13px as 12.999999999999998) is that
+       pixel and not the one below. The text says "snapped" and no more; below 2^24 every whole number is one a single has. */
+    dev = (double)(float)dev;
+  }
   if (dev < 1.0) {
     dev = 1.0;
   }
