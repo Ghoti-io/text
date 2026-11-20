@@ -60,7 +60,7 @@ join-style-cancel-leaves-the-animation-running	css_transition.c	    after->items
 join-update-makes-no-room-for-the-cancels	css_transition.c	for (size_t i = 0; st == GTEXT_CSS_OK && i < w->pc.n; i++) {\n    const GTEXT_Anim_Status as	for (size_t i = 0; st == GTEXT_CSS_OK && i < 0; i++) {\n    const GTEXT_Anim_Status as	animworld
 join-frame-readies-a-script-task-at-the-style-events-time	css_transition.c	t->css_task && ms.ready_generation == t->css_task_gen ? tr_event_time(t) : time_ms	t->css_task ? tr_event_time(t) : time_ms	animworld
 join-frame-readies-a-style-task-at-the-frame	css_transition.c	t->css_task && ms.ready_generation == t->css_task_gen ? tr_event_time(t) : time_ms	time_ms	animworld
-join-script-cancel-owes-no-transitioncancel	css_transition.c	        n = from != GTEXT_CSS_TRANSITION_PHASE_IDLE && from != GTEXT_CSS_TRANSITION_PHASE_AFTER ? 1 : 0;	        n = 0;	animworld
+join-script-cancel-owes-no-transitioncancel	css_transition.c	        n = owes_cancel ? 1 : 0;	        n = 0;	animworld
 join-snapshot-ignores-the-animations-current-time	css_transition.c	    out->current_time_ms = out->animation.current_time.resolved ? out->animation.current_time.ms : 0.0;	    out->current_time_ms = time_ms - event_time;	animworld
 join-reversal-ignores-the-seek	css_transition.c	const bool old_live = tr_time(&old, time_ms, &old_time);	const bool old_live = (old_time = time_ms, true);	animworld
 join-completion-ignores-the-animations-time	css_transition.c	tr_time(t, now, &over_at) && t->end_time <= over_at	t->end_time <= now	animworld
