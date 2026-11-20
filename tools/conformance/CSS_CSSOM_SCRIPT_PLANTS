@@ -69,3 +69,8 @@ anim-start-time-set-as-current-time	runner:	      st = gtext_anim_animation_set_
 anim-style-not-brought-up-to-date-before-a-method	runner:	  {\n    char * recalc_failure = style_recalc(w);\n    if (recalc_failure) {\n      return recalc_failure;\n    }\n  }\n  ctl * c = ctl_get(w, h);	  ctl * c = ctl_get(w, h);	fail
 addition-of-filter-lists-is-accumulation	css_anim_sample.c	  const char separator = ra && rb && op == CSS_BLEND_ADD ? concatenation_separator(s, k) : 0;	  const char separator = 0;	fail
 anim-parse-float-reads-nothing	runner:	      r = js_parse_float(a.s);	      r = NAN;	fail
+js-space-forgets-the-no-break-space	runner:	c == 0xa0 || c == 0x1680	c == 0x1680	fail
+index-of-counts-bytes-and-not-utf-16-units	runner:	(long)utf16_units(a.s, a.n, (size_t)found)	found	fail
+frame-callbacks-of-listeners-never-run	runner:	return run_deferred(w);   /* "run the animation frame callbacks"	return NULL;   /* "run the animation frame callbacks"	fail
+removed-block-listener-still-runs	runner:	if (w->listeners[i].kind == 3 && w->listeners[i].id && strcmp(w->listeners[i].id, o->f[1]) == 0) {	if (0 && w->listeners[i].kind == 3 && w->listeners[i].id && strcmp(w->listeners[i].id, o->f[1]) == 0) {	fail
+block-listener-does-not-get-the-event	runner:	      put_event_regs(w, (const char * const *)w->blocks[l->block].regs, e);\n      char * failure = run_lines	      char * failure = run_lines	fail

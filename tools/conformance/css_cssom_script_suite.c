@@ -43,7 +43,7 @@
  * after|replacewith NODE ARG... (an ARG is `e:name` or `s:text`); appendchild PARENT CHILD; insertbefore PARENT CHILD REF (`N:` for none); removechild PARENT CHILD; replacechild PARENT
  * NEW OLD; remove NODE; tcget R NODE; tcset NODE VALUE; dset NODE VALUE; ihget|ohget R NODE; ihset NODE VALUE; nread R NODE nodeType|nodeName|tagName|localName|namespaceURI|nodeValue|
  * data|isConnected|hasChildNodes|childElementCount; contains R A B; matches R E SEL; closest E2 E SEL; child E PARENT elements|nodes INDEX; nchildren R PARENT elements|nodes; qlen R ROOT SEL;
- * the nav of elem also takes firstChild|lastChild|nextSibling|previousSibling|parentNode. After a change of the tree the Markup binding is synced, so a style element made by the script has
+ * hl ID E TYPE R R R R, the ops of a listener's body, hend (a listener of the page with a body, run at every dispatch of the event, the four registers holding the event's type, propertyName or animationName, elapsedTime and pseudoElement; inside it hraf ... hend is a requestAnimationFrame callback, run when the frame's events have all been dispatched, iftrue/iffalse/else/endif are the guards of the program, hpush CELL VALUE pushes onto an array of the page, hfail MESSAGE fails the test and hrm ID removes the listener) -- smeth R A METHOD [ARG] (a method of String.prototype on a string the library gave: trim, trimStart, trimEnd, startsWith, endsWith, includes and indexOf of one string, and length); the nav of elem also takes firstChild|lastChild|nextSibling|previousSibling|parentNode|templateContent (the fragment of a template's contents). After a change of the tree the Markup binding is synced, so a style element made by the script has
  * its sheet.
  * Time and events (a promise_test; tools/css/cssom_eval.py, Loop, writes them where the page waits): ptest (the test is a promise_test: a read of a computed style is a style update of the whole document, as
  * in a browser); frame R (one frame of 16 ms: the style recalc that starts and stops transitions, the time moves on, the events the transition tracker owes are dispatched; R is the time, as the
@@ -182,6 +182,8 @@ typedef struct {
 
 /* ---- the world ---------------------------------------------------------------------------------------------------------------------------- */
 
+typedef struct testrun testrun;
+
 typedef struct {
   char * name;
   GTEXT_Markup_Node * node;   /* NULL: a lookup that found nothing */
@@ -245,7 +247,26 @@ typedef struct {
   double delta;
   int field;       /* 0 type, 1 propertyName (or animationName), 2 elapsedTime, 3 pseudoElement */
   int active;
+  size_t block;    /* kind 3: the block of ops the listener runs at every dispatch */
+  char * id;       /* kind 3: its name (`hrm` removes it) */
 } listener;
+
+/* The block of ops a listener of the page runs at every dispatch (`hl ID E TYPE R R R R`, its ops, `hend`): the lines of its ops (the nested `hraf` blocks inside), and the four registers the fields of the
+   event are put in (type, propertyName or animationName, elapsedTime, pseudoElement) before it runs. A `hraf` block is the callback of a requestAnimationFrame the listener made: it runs when the frame's
+   events have all been dispatched, with the event as it was. */
+typedef struct {
+  char * id;
+  char * element;
+  char * type;
+  char * regs[4];
+  char ** lines;
+  size_t n, cap;
+} blk;
+
+typedef struct {
+  size_t block, from, to;
+  qevent ev;
+} deferred_run;
 
 /* A variable of the page that handlers change as the events come (ops cnew, lcnt, lcol, lrm, cget, clen, carr): a number, or an array of what each event gave (a string, or a number as written). */
 typedef struct {
@@ -352,6 +373,18 @@ typedef struct {
   int async;                   /* a promise_test has run in this world: a read of a computed style is an update of the style of the whole document, as it is in a browser (a style change event for every element) */
   int recalc_done;             /* the style of every element has been brought up to date at these generations of the Markup and CSSOM documents */
   uint64_t recalc_markup, recalc_cssom;
+  /* The elements a change reached (C5e34). An op that changes the inline style of one element (dirty_begin, dirty_end) leaves the generations of the two documents where its own change put them
+     (expl_markup, expl_cssom) and the element in dirty[]; a style recalc that finds the generations as that op left them brings up to date the element and the elements below it, which inherit from
+     it, and nothing else. A change of anything else (the tree, a class, an attribute, a sheet) moves a generation the ops did not account for, or sets dirty_full, and the recalc is the whole document's. */
+  uint64_t expl_markup, expl_cssom;
+  int dirty_full;
+  GTEXT_Markup_Node ** dirty;
+  size_t ndirty, capdirty;
+  /* What was flushed at what state. `stamp` moves at every op that is not a read (and at every frame, which moves the time): an element flushed at the stamp the world has now, with nothing of
+     its own or of an element above it changed since (dirty[]), has nothing a flush would find, and a read of its computed style does not flush it again (clean_at_stamp). */
+  uint64_t stamp;
+  struct { const GTEXT_Markup_Node * node; uint64_t at; } * stamped;
+  size_t nstamped, capstamped;
   GTEXT_Markup_Node ** tracked;   /* the elements of the document as of the last style recalc, in tree order: the elements the tracker knows */
   size_t ntracked, captracked;
   GTEXT_Markup_Node ** known;     /* every element the tracker has been told of, for the target of an event of an element that has left the document since */
@@ -360,6 +393,13 @@ typedef struct {
   size_t nskipped, capskipped;
   listener * listeners;
   size_t nlisteners, caplisteners;
+  blk * blocks;                   /* the blocks of the listeners made by `hl` */
+  size_t nblocks, capblocks;
+  blk * building;                 /* the block `hl` has begun and `hend` has not ended */
+  int build_depth;
+  deferred_run * deferred;        /* the requestAnimationFrame callbacks listeners made, run when the frame's events are dispatched */
+  size_t ndeferred, capdeferred;
+  testrun * run_t;                /* the test the ops of a block are run for */
   cell * cells;
   size_t ncells, capcells;
   watcher * watchers;
@@ -1378,14 +1418,14 @@ static GTEXT_Markup_Node * element_sibling(GTEXT_Markup_Node * n, int forward) {
 
 /* ---- the declaration ops -------------------------------------------------------------------------------------------------------------------- */
 
-typedef struct {
+struct testrun {
   int failed;
   char * message;
   int layout;
   char * layout_property;
   int timeline;
   char * timeline_property;
-} testrun;
+};
 
 /* `backgroundColor` -> `background-color`; `cssFloat` -> `float`; `webkitX` -> `-webkit-x`. */
 static char * idl_to_css(const char * s, size_t n) {
@@ -3221,12 +3261,50 @@ static void cells_clear(world * w) {
   w->ncells = 0;
 }
 
+static void blocks_clear(world * w) {
+  for (size_t i = 0; i < w->nblocks; i++) {
+    blk * b = &w->blocks[i];
+    free(b->id);
+    free(b->element);
+    free(b->type);
+    for (int k = 0; k < 4; k++) {
+      free(b->regs[k]);
+    }
+    for (size_t k = 0; k < b->n; k++) {
+      free(b->lines[k]);
+    }
+    free(b->lines);
+  }
+  w->nblocks = 0;
+  if (w->building) {
+    blk * b = w->building;
+    free(b->id);
+    free(b->element);
+    free(b->type);
+    for (int k = 0; k < 4; k++) {
+      free(b->regs[k]);
+    }
+    for (size_t k = 0; k < b->n; k++) {
+      free(b->lines[k]);
+    }
+    free(b->lines);
+    free(b);
+    w->building = NULL;
+  }
+  for (size_t i = 0; i < w->ndeferred; i++) {
+    qevent_free(&w->deferred[i].ev);
+  }
+  w->ndeferred = 0;
+}
+
 static void listeners_clear(world * w) {
   for (size_t i = 0; i < w->nlisteners; i++) {
     free(w->listeners[i].type);
     free(w->listeners[i].message);
+    free(w->listeners[i].id);
   }
   w->nlisteners = 0;
+  blocks_clear(w);
   cells_clear(w);
   for (size_t i = 0; i < w->nwatchers; i++) {
     free(w->watchers[i].name);
@@ -3252,6 +3330,8 @@ static void events_free(world * w) {
   free(w->queue);
   listeners_clear(w);
   free(w->listeners);
+  free(w->blocks);
+  free(w->deferred);
   free(w->watchers);
   free(w->tracked);
   free(w->known);
@@ -3293,6 +3373,150 @@ static void collect_elements(GTEXT_Markup_Node * n, GTEXT_Markup_Node *** list, 
 /* "Update the rendering", for the part that starts and stops transitions: a style change event for every element and pseudo-element of the document (when the page has made changes since the
    last; otherwise nothing needs doing), and the elements that left the document are forgotten ("If an element is no longer in the document, implementations must cancel any running transitions
    on it"). */
+/* The most elements a change may have reached for the recalc to be the dirty ones' alone (past it the whole document is cheaper than finding them). */
+#define MAX_DIRTY 64
+
+static int node_is_dirty(const world * w, const GTEXT_Markup_Node * n) {
+  for (size_t i = 0; i < w->ndirty; i++) {
+    if (w->dirty[i] == n) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+/* The elements at and below the dirty ones, in tree order. */
+static void collect_dirty(const world * w, GTEXT_Markup_Node * n, int inside, GTEXT_Markup_Node *** list, size_t * count, size_t * cap) {
+  for (GTEXT_Markup_Node * c = gtext_markup_node_first_child(n); c; c = gtext_markup_node_next_sibling(c)) {
+    if (!is_element(c)) {
+      continue;
+    }
+    const int in = inside || node_is_dirty(w, c);
+    if (in) {
+      if (*count == *cap) {
+        *cap = *cap ? *cap * 2 : 32;
+        *list = realloc(*list, *cap * sizeof **list);
+        if (!*list) {
+          abort();
+        }
+      }
+      (*list)[(*count)++] = c;
+    }
+    collect_dirty(w, c, in, list, count, cap);
+  }
+}
+
+static void stamp_set(world * w, const GTEXT_Markup_Node * n) {
+  if ((w->nstamped + 1) * 2 > w->capstamped) {
+    const size_t old_cap = w->capstamped;
+    __typeof__(w->stamped) old = w->stamped;
+    w->capstamped = old_cap ? old_cap * 2 : 256;
+    w->stamped = calloc(w->capstamped, sizeof *w->stamped);
+    if (!w->stamped) {
+      abort();
+    }
+    w->nstamped = 0;
+    for (size_t i = 0; i < old_cap; i++) {
+      if (old[i].node) {
+        size_t h = ((uintptr_t)old[i].node >> 4) & (w->capstamped - 1);
+        while (w->stamped[h].node) {
+          h = (h + 1) & (w->capstamped - 1);
+        }
+        w->stamped[h] = old[i];
+        w->nstamped++;
+      }
+    }
+    free(old);
+  }
+  size_t h = ((uintptr_t)n >> 4) & (w->capstamped - 1);
+  while (w->stamped[h].node && w->stamped[h].node != n) {
+    h = (h + 1) & (w->capstamped - 1);
+  }
+  if (!w->stamped[h].node) {
+    w->stamped[h].node = n;
+    w->nstamped++;
+  }
+  w->stamped[h].at = w->stamp;
+}
+
+static int stamp_current(const world * w, const GTEXT_Markup_Node * n) {
+  if (!w->capstamped) {
+    return 0;
+  }
+  size_t h = ((uintptr_t)n >> 4) & (w->capstamped - 1);
+  while (w->stamped[h].node) {
+    if (w->stamped[h].node == n) {
+      return w->stamped[h].at == w->stamp;
+    }
+    h = (h + 1) & (w->capstamped - 1);
+  }
+  return 0;
+}
+
+/* One element's style change event, and its pseudo-elements' where one can have a style of its own (gtext_cssom_transition_tracker_pseudo_possible()). */
+static char * flush_element(world * w, GTEXT_Markup_Node * el) {
+  static const char * const pseudos[] = {NULL, "::before", "::after", "::marker"};
+  for (size_t k = 0; k < sizeof pseudos / sizeof *pseudos; k++) {
+    if (pseudos[k] && !gtext_cssom_transition_tracker_pseudo_possible(w->tracker, gtext_css_markup_handle(el), pseudos[k], strlen(pseudos[k]))) {
+      continue;
+    }
+    const GTEXT_CSS_Status st = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(el), pseudos[k], pseudos[k] ? strlen(pseudos[k]) : 0);
+    if (st != GTEXT_CSS_OK) {
+      return status_failure("style change event", st);
+    }
+  }
+  stamp_set(w, el);
+  return NULL;
+}
+
+/* Whether a flush of this element, made now, would find nothing: it was flushed at this stamp, and neither it nor an element above it has had its inline style changed since, and nothing else
+   has changed in either document since the last recalc. */
+static int clean_at_stamp(const world * w, const GTEXT_Markup_Node * n) {
+  if (!w->recalc_done || w->dirty_full || !stamp_current(w, n) || gtext_markup_document_generation(w->markup) != w->expl_markup || gtext_cssom_document_generation(w->doc) != w->expl_cssom) {
+    return 0;
+  }
+  for (const GTEXT_Markup_Node * a = n; a; a = gtext_markup_node_parent(a)) {
+    if (node_is_dirty(w, a)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+/* An op that changes the inline style of one element is about to run (dirty_begin) and has run (dirty_end). A change nobody accounted for before it makes the next recalc the whole document's. */
+static void dirty_begin(world * w) {
+  if (!w->tracker) {
+    return;
+  }
+  if (!w->recalc_done || gtext_markup_document_generation(w->markup) != w->expl_markup || gtext_cssom_document_generation(w->doc) != w->expl_cssom) {
+    w->dirty_full = 1;
+  }
+}
+
+static void dirty_end(world * w, GTEXT_Markup_Node * el) {
+  if (!w->tracker) {
+    return;
+  }
+  sync_world(w);   /* the binding's sync of this change is the op's own */
+  w->expl_markup = gtext_markup_document_generation(w->markup);
+  w->expl_cssom = gtext_cssom_document_generation(w->doc);
+  if (w->dirty_full || node_is_dirty(w, el)) {
+    return;
+  }
+  if (w->ndirty == MAX_DIRTY) {
+    w->dirty_full = 1;
+    return;
+  }
+  if (w->ndirty == w->capdirty) {
+    w->capdirty = w->capdirty ? w->capdirty * 2 : 8;
+    w->dirty = realloc(w->dirty, w->capdirty * sizeof *w->dirty);
+    if (!w->dirty) {
+      abort();
+    }
+  }
+  w->dirty[w->ndirty++] = el;
+}
+
 static char * style_recalc(world * w) {
   if (!w->tracker) {
     return NULL;
@@ -3300,6 +3524,31 @@ static char * style_recalc(world * w) {
   const uint64_t mg = gtext_markup_document_generation(w->markup);
   const uint64_t cg = gtext_cssom_document_generation(w->doc);
   if (w->recalc_done && mg == w->recalc_markup && cg == w->recalc_cssom) {
+    return NULL;
+  }
+  static int full_always = -1;
+  if (full_always < 0) {
+    full_always = getenv("CSSOM_RUNNER_FULLFLUSH") != NULL;   /* the control: every recalc the whole document's, as before the dirty sets */
+  }
+  if (w->recalc_done && !full_always && !w->dirty_full && mg == w->expl_markup && cg == w->expl_cssom && w->ndirty) {
+    /* what changed since the last recalc is the inline style of the elements in dirty[]: no element outside them or their descendants has a different style, and none left the document or came */
+    sync_world(w);
+    GTEXT_Markup_Node ** subset = NULL;
+    size_t count = 0, cap = 0;
+    collect_dirty(w, (GTEXT_Markup_Node *)gtext_markup_document_root(w->markup), 0, &subset, &count, &cap);
+    for (size_t i = 0; i < count; i++) {
+      char * failure = flush_element(w, subset[i]);
+      if (failure) {
+        free(subset);
+        return failure;
+      }
+    }
+    free(subset);
+    w->ndirty = 0;
+    w->recalc_markup = gtext_markup_document_generation(w->markup);
+    w->recalc_cssom = gtext_cssom_document_generation(w->doc);
+    w->expl_markup = w->recalc_markup;
+    w->expl_cssom = w->recalc_cssom;
     return NULL;
   }
   sync_world(w);
@@ -3320,14 +3569,11 @@ static char * style_recalc(world * w) {
       }
     }
   }
-  static const char * const pseudos[] = {NULL, "::before", "::after", "::marker"};
   for (size_t i = 0; i < count; i++) {
-    for (size_t k = 0; k < sizeof pseudos / sizeof *pseudos; k++) {
-      const GTEXT_CSS_Status st = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(list[i]), pseudos[k], pseudos[k] ? strlen(pseudos[k]) : 0);
-      if (st != GTEXT_CSS_OK) {
-        free(list);
-        return status_failure("style change event", st);
-      }
+    char * failure = flush_element(w, list[i]);
+    if (failure) {
+      free(list);
+      return failure;
     }
   }
   for (size_t i = 0; i < count; i++) {
@@ -3353,6 +3599,10 @@ static char * style_recalc(world * w) {
   w->recalc_done = 1;
   w->recalc_markup = gtext_markup_document_generation(w->markup);
   w->recalc_cssom = gtext_cssom_document_generation(w->doc);
+  w->expl_markup = w->recalc_markup;
+  w->expl_cssom = w->recalc_cssom;
+  w->dirty_full = 0;
+  w->ndirty = 0;
   return NULL;
 }
 
@@ -3388,6 +3638,7 @@ static char * run_frame(world * w) {
     return NULL;
   }
   gtext_cssom_transition_tracker_set_time(w->tracker, w->now_ms);
+  w->stamp++;
   if (w->headqueue == w->nqueue) {   /* everything queued has been dispatched: start again from the front, so that the events of this frame are the ones from `first` on */
     w->headqueue = w->nqueue = 0;
   }
@@ -3496,6 +3747,165 @@ static watcher * find_watcher(world * w, const char * name) {
   return NULL;
 }
 
+/* ---- the blocks of a listener: ops that run at every dispatch (`hl`) ------------------------------------------------------------------------------------------------------------- */
+
+static char * run_op(world * w, const op * o, testrun * t, int * program_error);
+
+/* The line of `hend` that ends the block begun by the `hraf` at `at`. */
+static size_t blk_end_of(const blk * b, size_t at) {
+  int depth = 0;
+  for (size_t i = at + 1; i < b->n; i++) {
+    if (strncmp(b->lines[i], "hraf", 4) == 0 && (b->lines[i][4] == '\0' || b->lines[i][4] == '\t')) {
+      depth++;
+    }
+    else if (strcmp(b->lines[i], "hend") == 0) {
+      if (depth == 0) {
+        return i;
+      }
+      depth--;
+    }
+  }
+  return b->n;
+}
+
+static void push_deferred(world * w, size_t block, size_t from, size_t to, const qevent * ev) {
+  if (w->ndeferred == w->capdeferred) {
+    w->capdeferred = w->capdeferred ? w->capdeferred * 2 : 8;
+    w->deferred = realloc(w->deferred, w->capdeferred * sizeof *w->deferred);
+    if (!w->deferred) {
+      abort();
+    }
+  }
+  deferred_run * d = &w->deferred[w->ndeferred++];
+  d->block = block;
+  d->from = from;
+  d->to = to;
+  d->ev = *ev;
+  d->ev.property = ev->property ? dups(ev->property) : NULL;
+  d->ev.pseudo = ev->pseudo ? dups(ev->pseudo) : NULL;
+}
+
+/* The ops of lines [from, to) of a block, with the guards (`iftrue`, `iffalse`, `else`, `endif`) the program has, `hraf` (the rest of the block up to its `hend` is queued to run when the frame's events have all been
+   dispatched, with this event), `hpush CELL VALUE` (a value onto an array of the page), `hfail MESSAGE` (the page's promise is rejected: the test fails) and `hrm ID` (the listener is removed). A failure is the message. */
+static char * run_lines(world * w, size_t block, size_t from, size_t to, const qevent * ev) {
+  char gparent[32], gcond[32], gact[32];
+  int gdepth = 0;
+  for (size_t i = from; i < to; i++) {
+    blk * b = &w->blocks[block];
+    char * copy = dups(b->lines[i]);
+    op o;
+    if (!parse_op(copy, &o) || o.n == 0) {
+      free(copy);
+      return dups("a block of a listener has a line the runner cannot read");
+    }
+    const char * nm = o.f[0];
+    char * failure = NULL;
+    if (strcmp(nm, "iftrue") == 0 || strcmp(nm, "iffalse") == 0) {
+      if (gdepth < 32 && o.n == 2) {
+        const int parent = gdepth == 0 ? 1 : gact[gdepth - 1];
+        int cond = 0;
+        if (parent) {
+          int ok = 0;
+          value v = operand(w, o.f[1], o.l[1], &ok);
+          const int truth = !ok ? 0 : v.kind == 'b' ? strcmp(v.s, "true") == 0 : v.kind == 's' ? v.n > 0 : v.kind == 'n' ? (strtod(v.s, NULL) != 0 && strtod(v.s, NULL) == strtod(v.s, NULL)) : v.kind == 'e';
+          value_free(&v);
+          cond = nm[2] == 't' ? truth : !truth;
+        }
+        gparent[gdepth] = (char)parent;
+        gcond[gdepth] = (char)cond;
+        gact[gdepth] = (char)(parent && cond);
+        gdepth++;
+      }
+    }
+    else if (strcmp(nm, "else") == 0) {
+      if (gdepth > 0) {
+        gact[gdepth - 1] = gparent[gdepth - 1] && !gcond[gdepth - 1];
+      }
+    }
+    else if (strcmp(nm, "endif") == 0) {
+      if (gdepth > 0) {
+        gdepth--;
+      }
+    }
+    else if (strcmp(nm, "hraf") == 0) {
+      const size_t end = blk_end_of(b, i);
+      if (gdepth == 0 || gact[gdepth - 1]) {
+        push_deferred(w, block, i + 1, end, ev);
+      }
+      i = end;
+    }
+    else if (gdepth > 0 && !gact[gdepth - 1]) {
+      /* an op of a branch not taken */
+    }
+    else if (strcmp(nm, "hpush") == 0 && o.n == 3) {
+      cell * cl = find_cell(w, o.f[1]);
+      int ok = 0;
+      value v = operand(w, o.f[2], o.l[2], &ok);
+      if (!cl || !cl->list || !ok) {
+        failure = dups("hpush names a cell or an operand the program did not make");
+      }
+      else {
+        if (cl->nitems == cl->capitems) {
+          cl->capitems = cl->capitems ? cl->capitems * 2 : 8;
+          cl->items = realloc(cl->items, cl->capitems * sizeof *cl->items);
+          cl->kinds = realloc(cl->kinds, cl->capitems);
+          if (!cl->items || !cl->kinds) {
+            abort();
+          }
+        }
+        cl->kinds[cl->nitems] = v.kind == 'n' ? 'n' : 's';
+        cl->items[cl->nitems++] = dups(v.s ? v.s : "");
+      }
+      value_free(&v);
+    }
+    else if (strcmp(nm, "hfail") == 0 && o.n == 2) {
+      failure = dups(o.f[1]);
+    }
+    else if (strcmp(nm, "hrm") == 0 && o.n == 2) {
+      for (size_t k = 0; k < w->nlisteners; k++) {
+        if (w->listeners[k].kind == 3 && w->listeners[k].id && strcmp(w->listeners[k].id, o.f[1]) == 0) {
+          w->listeners[k].active = 0;
+        }
+      }
+    }
+    else {
+      int program_error = 0;
+      failure = run_op(w, &o, w->run_t, &program_error);
+    }
+    free(copy);
+    if (failure) {
+      return failure;
+    }
+  }
+  return NULL;
+}
+
+static void put_event_regs(world * w, const char * const * names, const qevent * e);
+
+/* The callbacks of requestAnimationFrame that listeners made while the events were dispatched: run now, in the order they were made, with the events they were made for. Those they make are for the next frame. */
+static char * run_deferred(world * w) {
+  const size_t n = w->ndeferred;
+  if (!n) {
+    return NULL;
+  }
+  deferred_run * batch = malloc(n * sizeof *batch);
+  if (!batch) {
+    abort();
+  }
+  memcpy(batch, w->deferred, n * sizeof *batch);
+  w->ndeferred = 0;
+  char * failure = NULL;
+  for (size_t i = 0; i < n; i++) {
+    if (!failure) {
+      put_event_regs(w, (const char * const *)w->blocks[batch[i].block].regs, &batch[i].ev);
+      failure = run_lines(w, batch[i].block, batch[i].from, batch[i].to, &batch[i].ev);
+    }
+    qevent_free(&batch[i].ev);
+  }
+  free(batch);
+  return failure;
+}
+
 static void add_listener(world * w, listener l) {
   if (w->nlisteners == w->caplisteners) {
     w->caplisteners = w->caplisteners ? w->caplisteners * 2 : 16;
@@ -3514,6 +3924,18 @@ static char * dispatch_event(world * w, const qevent * e) {
   for (size_t i = 0; i < w->nlisteners; i++) {
     const listener * l = &w->listeners[i];
     if (strcmp(l->type, e->type) != 0 || !e->target || !node_is_inclusive_ancestor(l->node, e->target)) {
+      continue;
+    }
+    if (l->kind == 3) {
+      /* a handler of the page with a body: its ops run at every dispatch, until it is removed */
+      if (!l->active) {
+        continue;
+      }
+      put_event_regs(w, (const char * const *)w->blocks[l->block].regs, e);
+      char * failure = run_lines(w, l->block, 0, w->blocks[l->block].n, e);
+      if (failure) {
+        return failure;
+      }
       continue;
     }
     if (l->kind == 2) {
@@ -3596,7 +4018,7 @@ static char * dispatch_queue(world * w) {
       return failure;
     }
   }
-  return NULL;
+  return run_deferred(w);   /* "run the animation frame callbacks": the callbacks the listeners made are the last of the rendering update */
 }
 
 static void put_event_regs(world * w, const char * const * names, const qevent * e) {
@@ -3707,6 +4129,10 @@ static char * events_wait(world * w, const op * o, int * program_error) {
       }
     }
     if (failure || done || (wt && wt->finished)) {
+      break;
+    }
+    failure = run_deferred(w);   /* the frame's events are all dispatched: the callbacks the listeners made run (and not when the page's wait ended with an event, which the page goes on from first) */
+    if (failure) {
       break;
     }
     if (budget && frames_used >= budget) {
@@ -4059,6 +4485,19 @@ static char * events_op(world * w, const op * o, int * program_error) {
     add_listener(w, l);
     return NULL;
   }
+  if (strcmp(name, "hrm") == 0) {
+    /* hrm ID: the listener with a body that `hl` made is removed (outside the block: a once listener of the page removed it, or the page did) */
+    if (o->n != 2) {
+      *program_error = 1;
+      return dups("hrm has the wrong number of fields");
+    }
+    for (size_t i = 0; i < w->nlisteners; i++) {
+      if (w->listeners[i].kind == 3 && w->listeners[i].id && strcmp(w->listeners[i].id, o->f[1]) == 0) {
+        w->listeners[i].active = 0;
+      }
+    }
+    return NULL;
+  }
   if (strcmp(name, "lrm") == 0) {
     cell * c = o->n == 2 ? find_cell(w, o->f[1]) : NULL;
     if (!c) {
@@ -4082,6 +4521,33 @@ static char * events_op(world * w, const op * o, int * program_error) {
     snprintf(num, sizeof num, "%.17g", c->list ? (double)c->nitems : c->number);
     put_reg(w, o->f[1], val('n', num, strlen(num)));
     return NULL;
+  }
+  if (strcmp(name, "carr2") == 0) {
+    /* carr2 CELL CELL MSG: assert_array_equals(list, list, MSG) of two arrays handlers collected */
+    cell * ca = o->n == 4 ? find_cell(w, o->f[1]) : NULL;
+    cell * cb = o->n == 4 ? find_cell(w, o->f[2]) : NULL;
+    if (!ca || !cb || !ca->list || !cb->list) {
+      *program_error = 1;
+      return dups("carr2 names a list the program did not make, or has the wrong number of fields");
+    }
+    char * got = join_items(ca->items, ca->kinds, ca->nitems);
+    char * expected = join_items(cb->items, cb->kinds, cb->nitems);
+    const char * msg = o->f[3];
+    char * failure = NULL;
+    if (ca->nitems != cb->nitems) {
+      failure = fmt("assert_array_equals: %s%slengths differ, expected array %s length %zu, got %s length %zu", msg, *msg ? " " : "", expected, cb->nitems, got, ca->nitems);
+    }
+    else {
+      for (size_t i = 0; i < ca->nitems && !failure; i++) {
+        const int equal = ca->kinds[i] == cb->kinds[i] && (ca->kinds[i] == 'n' ? strtod(ca->items[i], NULL) == strtod(cb->items[i], NULL) : strcmp(ca->items[i], cb->items[i]) == 0);
+        if (!equal) {
+          failure = fmt("assert_array_equals: %sexpected array %s got %s", msg, expected, got);
+        }
+      }
+    }
+    free(got);
+    free(expected);
+    return failure;
   }
   if (strcmp(name, "carr") == 0) {
     /* carr CELL N ITEM... MSG: assert_array_equals(list, [items], MSG) */
@@ -4148,7 +4614,7 @@ static char * events_op(world * w, const op * o, int * program_error) {
 }
 
 static int is_events_op(const char * name) {
-  static const char * const names[] = {"ptest", "frame", "advance", "ewait", "ewaito", "earm", "ecoll", "cnew", "lcnt", "lcol", "lrm", "cget", "clen", "carr", "lw", "lf", "lstop", "ebatch", "tlnow"};
+  static const char * const names[] = {"ptest", "frame", "advance", "ewait", "ewaito", "earm", "ecoll", "cnew", "lcnt", "lcol", "lrm", "hrm", "cget", "clen", "carr", "carr2", "lw", "lf", "lstop", "ebatch", "tlnow"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
       return 1;
@@ -6392,10 +6858,65 @@ static char * normalize_value_c(const char * s, size_t n, size_t * outn) {
   return out;
 }
 
+/* ---- the string methods of the page, on a string the library gave ------------------------------------------------------------------------------ */
+
+/* The code point at `s[i]` of a WTF-8 string and its length in bytes (a malformed lead byte is one byte of itself). */
+static unsigned long wtf8_at(const char * s, size_t n, size_t i, size_t * len) {
+  const unsigned char c = (unsigned char)s[i];
+  size_t k = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : c >= 0xc0 ? 2 : 1;
+  if (i + k > n) {
+    k = 1;
+  }
+  *len = k;
+  if (k == 1) {
+    return c;
+  }
+  unsigned long cp = c & (0xffu >> (k + 1));
+  for (size_t j = 1; j < k; j++) {
+    cp = (cp << 6) | ((unsigned char)s[i + j] & 0x3f);
+  }
+  return cp;
+}
+
+/* ECMAScript WhiteSpace and LineTerminator, the characters String.prototype.trim() takes off. */
+static int js_space(unsigned long c) {
+  return c == 0x09 || c == 0x0a || c == 0x0b || c == 0x0c || c == 0x0d || c == 0x20 || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a) || c == 0x2028 || c == 0x2029 || c == 0x202f ||
+      c == 0x205f || c == 0x3000 || c == 0xfeff;
+}
+
+/* The length in UTF-16 code units of the first `bytes` bytes of a WTF-8 string (a character outside the Basic Multilingual Plane is two). */
+static size_t utf16_units(const char * s, size_t n, size_t bytes) {
+  size_t units = 0;
+  for (size_t i = 0; i < bytes && i < n;) {
+    size_t k;
+    const unsigned long cp = wtf8_at(s, n, i, &k);
+    units += cp > 0xffff ? 2 : 1;
+    i += k;
+  }
+  return units;
+}
+
+/* The ops that read and nothing else, and the two that write the inline style of one element (which say so themselves, dirty_begin): the others may change what a flush would find, and move the stamp. */
+static int op_is_quiet(const char * name) {
+  static const char * const names[] = {"elem", "gcs", "style", "sget", "sattr", "sprio", "sitem", "slen", "scss", "getattr", "hasattr", "classhas", "cmp", "not", "assert_equals", "assert_not_equals",
+                                       "assert_true", "assert_false", "assert_in_array", "assert_approx_equals", "assert_greater_than", "assert_less_than", "assert_greater_than_equal",
+                                       "assert_less_than_equal", "nread", "contains", "matches", "child", "nchildren", "qlen", "tcget", "ihget", "ohget", "tlnow", "cget", "clen", "carr", "carr2", "test",
+                                       "fail", "smeth", "sset", "sattrset"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    if (strcmp(name, names[i]) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
 static char * run_op(world * w, const op * o, testrun * t, int * program_error) {
   const char * name = o->f[0];
   *program_error = 0;
   int ok;
+  if (!op_is_quiet(name)) {
+    w->stamp++;
+  }
   {
     static const char * const family[] = {"anew", "enew", "animnew", "ecopy", "asettl", "aeff", "aseteff", "am", "pgen", "pwait", "asetv", "frame", "advance", "eupdate", "esetkf", "esettarget"};
     for (size_t fi_ = 0; fi_ < sizeof family / sizeof family[0]; fi_++) {
@@ -6410,10 +6931,10 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   if (!var->node) { return dups("TypeError: the element is null"); } \
   if (!is_element(var->node)) { return dups("TypeError: the node is not an element"); }
 #define STYLE(var, fld) style * var = find_style(w, o->f[fld]); if (!var) { *program_error = 1; return fmt("the op %s names the style %s, which the program did not make", name, o->f[fld]); } \
-  if (var->computed && w->tracker) { sync_world(w); if (w->async || w->animates) { char * recalc_failure = style_recalc(w); if (recalc_failure) { return recalc_failure; } } const GTEXT_CSS_Status flushed = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), var->pseudo, strlen(var->pseudo)); if (flushed != GTEXT_CSS_OK) { return status_failure("style change event", flushed); } \
-    if (!*var->pseudo) { /* a read of a computed style is a style update of the document, and the pseudo-elements of the element are part of it: the transitions of its ::before, ::after and ::marker start at the same event */ \
+  if (var->computed && w->tracker) { sync_world(w); if (w->async || w->animates) { char * recalc_failure = style_recalc(w); if (recalc_failure) { return recalc_failure; } } const int clean_ = !*var->pseudo && clean_at_stamp(w, var->node); if (!clean_) { const GTEXT_CSS_Status flushed = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), var->pseudo, strlen(var->pseudo)); if (flushed != GTEXT_CSS_OK) { return status_failure("style change event", flushed); } } \
+    if (!*var->pseudo && !clean_) { /* a read of a computed style is a style update of the document, and the pseudo-elements of the element are part of it: the transitions of its ::before, ::after and ::marker start at the same event */ \
       static const char * const pe_[] = {"::before", "::after", "::marker"}; \
-      for (size_t pi_ = 0; pi_ < 3; pi_++) { const GTEXT_CSS_Status pf_ = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), pe_[pi_], strlen(pe_[pi_])); if (pf_ != GTEXT_CSS_OK) { return status_failure("style change event", pf_); } } } }
+      for (size_t pi_ = 0; pi_ < 3; pi_++) { if (!gtext_cssom_transition_tracker_pseudo_possible(w->tracker, gtext_css_markup_handle(var->node), pe_[pi_], strlen(pe_[pi_]))) { continue; } const GTEXT_CSS_Status pf_ = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), pe_[pi_], strlen(pe_[pi_])); if (pf_ != GTEXT_CSS_OK) { return status_failure("style change event", pf_); } } stamp_set(w, var->node); } }
 
   {
     char * failure = NULL;
@@ -6585,6 +7106,14 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         const shadow * sh = slot ? shadow_by_host(w, gtext_markup_node_parent(n)) : NULL;
         found = sh && sh->open ? slot : NULL;
       }
+      else if (strcmp(what, "templateContent") == 0) {
+        /* `template.content`: the fragment a template keeps its contents in (the same fragment at every read, as the property is) */
+        found = is_element(n) ? gtext_markup_element_template_content(n) : NULL;
+        if (!found) {
+          *program_error = 1;
+          return dups("elem nav templateContent on a node that is not a template");
+        }
+      }
       else if (strcmp(what, "nextElementSibling") == 0) {
         found = element_sibling(n, 1);
       }
@@ -6728,7 +7257,9 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   if (strcmp(name, "sset") == 0) {
     NEED(5);
     STYLE(s, 1);
+    if (s->node && !s->computed) { dirty_begin(w); } else { w->stamp++; }
     GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], o->f[3], o->l[3], o->f[4], o->l[4], NULL);
+    if (s->node && !s->computed) { dirty_end(w, s->node); }
     return st == GTEXT_CSS_OK ? NULL : status_failure("setProperty", st);
   }
   if (strcmp(name, "sattrset") == 0) {
@@ -6737,7 +7268,9 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     if (!gtext_cssom_decl_has_attribute(s->decl, o->f[2], o->l[2])) {
       return NULL;   /* an expando of the script object: nothing happens to the declaration */
     }
+    if (s->node && !s->computed) { dirty_begin(w); } else { w->stamp++; }
     GTEXT_CSS_Status st = gtext_cssom_decl_idl_set(s->decl, o->f[2], o->l[2], o->f[3], o->l[3], NULL);
+    if (s->node && !s->computed) { dirty_end(w, s->node); }
     return st == GTEXT_CSS_OK ? NULL : status_failure("style attribute", st);
   }
   if (strcmp(name, "scsstext") == 0) {
@@ -6900,6 +7433,109 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       return status_failure("CSS.escape", st);
     }
     put_reg(w, o->f[1], take_string(w, out, n));
+    return NULL;
+  }
+  if (strcmp(name, "smeth") == 0) {
+    /* smeth R A METHOD [ARG]: a method of String.prototype that the page calls on a string the library gave (`getComputedStyle(e).getPropertyValue('--x').trim()`): trim, trimStart, trimEnd,
+       startsWith, endsWith, includes and indexOf (one argument, a string), and `length` (the number of UTF-16 code units) */
+    if (o->n < 4 || o->n > 5) {
+      *program_error = 1;
+      return dups("smeth has the wrong number of fields");
+    }
+    value a = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("smeth: an operand the program did not make");
+    }
+    if (a.kind != 's') {
+      value_free(&a);
+      return fmt("TypeError: Cannot read properties of %s (reading '%s')", a.kind == 'N' ? "null" : "a value that is not a string", o->f[3]);
+    }
+    const char * m = o->f[3];
+    if (strcmp(m, "trim") == 0 || strcmp(m, "trimStart") == 0 || strcmp(m, "trimEnd") == 0) {
+      size_t from = 0, to = a.n;
+      const int front = strcmp(m, "trimEnd") != 0, back = strcmp(m, "trimStart") != 0;
+      while (front && from < to) {
+        size_t k;
+        if (!js_space(wtf8_at(a.s, a.n, from, &k))) {
+          break;
+        }
+        from += k;
+      }
+      while (back && to > from) {
+        size_t start = to - 1;
+        while (start > from && ((unsigned char)a.s[start] & 0xc0) == 0x80) {
+          start--;
+        }
+        size_t k;
+        if (!js_space(wtf8_at(a.s, a.n, start, &k)) || start + k != to) {
+          break;
+        }
+        to = start;
+      }
+      put_reg(w, o->f[1], val('s', a.s + from, to - from));
+    }
+    else if (strcmp(m, "length") == 0) {
+      char num[32];
+      snprintf(num, sizeof num, "%zu", utf16_units(a.s, a.n, a.n));
+      put_reg(w, o->f[1], val('n', num, strlen(num)));
+    }
+    else if (strcmp(m, "startsWith") == 0 || strcmp(m, "endsWith") == 0 || strcmp(m, "includes") == 0 || strcmp(m, "indexOf") == 0) {
+      value b;
+      b.s = NULL;
+      if (o->n != 5) {
+        value_free(&a);
+        *program_error = 1;
+        return fmt("smeth %s needs its argument", m);
+      }
+      b = operand(w, o->f[4], o->l[4], &ok);
+      if (!ok) {
+        value_free(&a);
+        *program_error = 1;
+        return dups("smeth: an operand the program did not make");
+      }
+      if (b.kind != 's') {
+        value_free(&a);
+        value_free(&b);
+        *program_error = 1;
+        return fmt("smeth %s: the argument is not a string, which the runner does not fold", m);
+      }
+      long found = -1;
+      if (b.n <= a.n) {
+        for (size_t i = 0; i + b.n <= a.n; i++) {
+          if (memcmp(a.s + i, b.s, b.n) == 0 && (i == a.n || ((unsigned char)a.s[i] & 0xc0) != 0x80 || b.n == 0)) {
+            found = (long)i;
+            break;
+          }
+        }
+      }
+      if (strcmp(m, "indexOf") == 0) {
+        char num[32];
+        snprintf(num, sizeof num, "%ld", found < 0 ? -1L : (long)utf16_units(a.s, a.n, (size_t)found));
+        put_reg(w, o->f[1], val('n', num, strlen(num)));
+      }
+      else {
+        int r;
+        if (strcmp(m, "startsWith") == 0) {
+          r = b.n <= a.n && memcmp(a.s, b.s, b.n) == 0;
+        }
+        else if (strcmp(m, "endsWith") == 0) {
+          r = b.n <= a.n && memcmp(a.s + a.n - b.n, b.s, b.n) == 0;
+        }
+        else {
+          r = found >= 0;
+        }
+        put_reg(w, o->f[1], val('b', r ? "true" : "false", r ? 4 : 5));
+      }
+      value_free(&b);
+    }
+    else {
+      value_free(&a);
+      *program_error = 1;
+      return fmt("smeth %s is not a method the runner has", m);
+    }
+    inherit_taint(w, o->f[1], o->f[2], NULL);
+    value_free(&a);
     return NULL;
   }
   if (strcmp(name, "normv") == 0) {
@@ -7365,8 +8001,95 @@ int main(void) {
     }
     else if (line[0] == 'O' && line[1] == '\t' && p.file) {
       op o;
+      char * raw = p.w.building ? dups(line + 2) : NULL;   /* a block of a listener keeps the line as it was read */
       if (!parse_op(line + 2, &o)) {
         printf("E\t%s\ttoo many fields\n", p.file);
+        free(raw);
+        continue;
+      }
+      if (p.w.building) {
+        /* the ops of a listener's block, up to the `hend` that ends it (`hraf` blocks inside it end with an `hend` of their own) */
+        blk * b = p.w.building;
+        if (strcmp(o.f[0], "hend") == 0 && p.w.build_depth == 0) {
+          free(raw);
+          const int live = p.open && !(p.in_test && p.t.failed && !p.in_cleanup);
+          if (live) {
+            if (p.w.nblocks == p.w.capblocks) {
+              p.w.capblocks = p.w.capblocks ? p.w.capblocks * 2 : 8;
+              p.w.blocks = realloc(p.w.blocks, p.w.capblocks * sizeof *p.w.blocks);
+              if (!p.w.blocks) {
+                abort();
+              }
+            }
+            p.w.blocks[p.w.nblocks] = *b;
+            elem * target = find_elem(&p.w, b->element);
+            if (target && target->node) {
+              listener l;
+              memset(&l, 0, sizeof l);
+              l.kind = 3;
+              l.node = target->node;
+              l.type = dups(b->type);
+              l.block = p.w.nblocks;
+              l.id = dups(b->id);
+              add_listener(&p.w, l);
+              p.w.nblocks++;
+              free(b);
+            }
+            else {
+              printf("E\t%s\thl names an element the program did not make\n", p.file);
+              p.w.nblocks++;   /* the block is kept (and freed with the others) though nothing listens */
+              free(b);
+            }
+          }
+          else {
+            for (size_t k = 0; k < b->n; k++) {
+              free(b->lines[k]);
+            }
+            free(b->lines);
+            free(b->id);
+            free(b->element);
+            free(b->type);
+            for (int k = 0; k < 4; k++) {
+              free(b->regs[k]);
+            }
+            free(b);
+          }
+          p.w.building = NULL;
+          continue;
+        }
+        if (strcmp(o.f[0], "hend") == 0) {
+          p.w.build_depth--;
+        }
+        else if (strcmp(o.f[0], "hraf") == 0) {
+          p.w.build_depth++;
+        }
+        if (b->n == b->cap) {
+          b->cap = b->cap ? b->cap * 2 : 16;
+          b->lines = realloc(b->lines, b->cap * sizeof *b->lines);
+          if (!b->lines) {
+            abort();
+          }
+        }
+        b->lines[b->n++] = raw;
+        continue;
+      }
+      if (strcmp(o.f[0], "hl") == 0 && o.n == 8) {
+        /* hl ID E TYPE R1 R2 R3 R4: a listener of the page with a body; the ops up to the matching `hend` are its block */
+        if (!p.open && p.html && !program_open(&p, p.html_len)) {
+          printf("E\t%s\tcould not open the document\n", p.file);
+        }
+        blk * b = calloc(1, sizeof *b);
+        if (!b) {
+          abort();
+        }
+        b->id = dups(o.f[1]);
+        b->element = dups(o.f[2]);
+        b->type = dups(o.f[3]);
+        for (int k = 0; k < 4; k++) {
+          b->regs[k] = dups(o.f[4 + k]);
+        }
+        p.w.building = b;
+        p.w.build_depth = 0;
         continue;
       }
       if (strcmp(o.f[0], "test") == 0 && o.n >= 2) {
@@ -7483,6 +8206,7 @@ int main(void) {
         continue;
       }
       int program_error = 0;
+      p.w.run_t = &p.t;
       char * msg = run_op(&p.w, &o, &p.t, &program_error);
       if (msg && !p.t.layout) {
         /* a read that failed for want of a font metric, a container's size, scroll state or anchored fallback is a read that needs a layout, whatever the page asserts */

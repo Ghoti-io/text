@@ -188,9 +188,37 @@ def options_js(text):
     return '{' + ', '.join('%s: %s' % (k, js_value(x)) for k, x in members) + '}'
 
 
+HSTACK = []   # the blocks of a listener's body that are open: ('hl', id, event registers) for the listener, ('hraf', None, None) for a requestAnimationFrame callback made inside it
+
+
+def event_regs(regs, ev, etype):
+    """The statements that put the fields of the event `ev` in the registers of a listener's block (type, propertyName or animationName, elapsedTime, pseudoElement)."""
+    fields = ('type', 'propertyName', 'elapsedTime', 'pseudoElement')
+    return ' '.join('%s = %s;' % (Rg(r), event_field(ev, f)) for r, f in zip(regs, fields))
+
+
 def translate(op):
     """The JavaScript statement of one op (a list of fields, the op name first)."""
     n, a = op[0], op[1:]
+    if n == 'hl':
+        # a listener with a body: the function of the listener is written open, the ops of the block are its statements, and `hend` closes it and adds it
+        HSTACK.append(('hl', a[0], a[3:7]))
+        return 'R.f[%s] = {el: %s, type: %s, fn: t.step_func(function (ev) { %s' % (jstr(a[0]), E(a[1]), jstr(a[2]), event_regs(a[3:7], 'ev', a[2]))
+    if n == 'hraf':
+        regs = next(e for e in reversed(HSTACK) if e[0] == 'hl')[2]
+        HSTACK.append(('hraf', None, None))
+        return '(function (ev) { requestAnimationFrame(t.step_func(function () { %s' % event_regs(regs, 'ev', '')
+    if n == 'hend':
+        kind, ident, regs = HSTACK.pop()
+        if kind == 'hraf':
+            return '})); })(ev);'
+        return '})}; R.f[%s].el.addEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(ident), jstr(ident), jstr(ident))
+    if n == 'hpush':
+        return 'R.c[%s].push(%s);' % (jstr(a[0]), lit(a[1]))
+    if n == 'hfail':
+        return 'assert_unreached(%s);' % jstr(a[0])
+    if n == 'hrm':
+        return 'R.f[%s].el.removeEventListener(R.f[%s].type, R.f[%s].fn);' % (jstr(a[0]), jstr(a[0]), jstr(a[0]))
     if n == 'elem':
         r, how = a[0], a[1]
         if how == 'byid':
@@ -209,7 +237,7 @@ def translate(op):
         if how == 'qsa':
             return '%s = %s.querySelectorAll(%s)[%s] || null;' % (E(r), root, jstr(a[3]), a[4] if len(a) > 4 else '0')
         if how == 'nav':
-            return '%s = %s.%s;' % (E(r), E(a[2]), a[3])
+            return '%s = %s.%s;' % (E(r), E(a[2]), 'content' if a[3] == 'templateContent' else a[3])
         if how == 'byidin':
             return '%s = %s.getElementById(%s);' % (E(r), E(a[2]), jstr(a[3]))
     if n == 'gcs':
@@ -502,6 +530,10 @@ def translate(op):
         return '});'
     if n == 'csssupports':
         return '%s = CSS.supports(%s);' % (Rg(a[0]), ', '.join(jstr(x) for x in a[1:]))
+    if n == 'smeth':
+        if a[2] == 'length':
+            return '%s = %s.length;' % (Rg(a[0]), lit(a[1]))
+        return '%s = %s.%s(%s);' % (Rg(a[0]), lit(a[1]), a[2], ', '.join(lit(x) for x in a[3:]))
     if n == 'normv':
         return '%s = window.normalizeValue(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'cssescape':
@@ -586,6 +618,8 @@ def translate(op):
     if n == 'carr':
         count = int(a[1])
         return 'assert_array_equals(R.c[%s], [%s], %s);' % (jstr(a[0]), ', '.join(lit(x) for x in a[2:2 + count]), jstr(a[2 + count]))
+    if n == 'carr2':
+        return 'assert_array_equals(R.c[%s], R.c[%s], %s);' % (jstr(a[0]), jstr(a[1]), jstr(a[2]))
     if n == 'ebatch':
         count = int(a[1])
         names = a[2:2 + count]
@@ -661,6 +695,7 @@ def translate_script(ops):
     """The JavaScript of one script's ops."""
     lines = ['var R = window.__R || (window.__R = {e: Object.create(null), s: Object.create(null), r: Object.create(null), l: Object.create(null), o: Object.create(null), w: Object.create(null), q: Object.create(null), c: Object.create(null), f: Object.create(null)});']
     WATCH_BUDGET.clear()
+    del HSTACK[:]
     for op in ops:
         if op[0] in ('ewait', 'earm') and int(op[2]) and op[1] not in WATCH_BUDGET:
             WATCH_BUDGET[op[1]] = int(op[2])

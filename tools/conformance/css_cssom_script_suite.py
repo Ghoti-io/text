@@ -88,6 +88,28 @@ OWNERS = [
 DEFAULT_OWNER = None
 
 
+def jobs():
+    """How many processes of the runner to run at once (CSSOM_RUNNER_JOBS; by default the machine's threads less two, at most eight)."""
+    n = os.environ.get('CSSOM_RUNNER_JOBS')
+    if n:
+        return max(1, int(n))
+    return max(1, min(8, (os.cpu_count() or 2) - 2))
+
+
+def split_for_jobs(program, n):
+    """The program file as ``n`` or fewer files of whole programs (a program starts at a line ``P TAB ...``), balanced by size with the largest first, so that no process gets the long pages together."""
+    parts = re.split(rb'(?m)^(?=P\t)', program)
+    progs = [p for p in parts if p]
+    if n <= 1 or len(progs) <= 1:
+        return [program]
+    bins = [[0, []] for _ in range(min(n, len(progs)))]
+    for p in sorted(progs, key=len, reverse=True):
+        b = min(bins, key=lambda x: x[0])
+        b[0] += len(p)
+        b[1].append(p)
+    return [b''.join(b[1]) for b in bins]
+
+
 def tsv_lines(path):
     rows = []
     if path and os.path.exists(path):
@@ -237,16 +259,36 @@ def main():
         env.pop('CSSOM_RUNNER_UA', None)
         if ua:
             env['CSSOM_RUNNER_UA'] = ua
-        proc = subprocess.run([runner], input=program, stdout=subprocess.PIPE, check=False, env=env)
-        if proc.returncode != 0:
+        # The programs are independent (each opens a world of its own), so they are run by several processes of the runner, the largest first, and the results are one set: a page of five hundred
+        # tests takes minutes, and the whole file would take hours in one.
+        chunks = split_for_jobs(program, jobs())
+        procs = [subprocess.Popen([runner], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env) for _ in chunks]
+        outs = []
+        import threading
+        def feed(p, data):
+            try:
+                p.stdin.write(data)
+            finally:
+                p.stdin.close()
+        feeders = [threading.Thread(target=feed, args=(p, c)) for p, c in zip(procs, chunks)]
+        for t in feeders:
+            t.start()
+        failed = False
+        for p in procs:
+            outs.append(p.stdout.read())
+            failed = p.wait() != 0 or failed
+        for t in feeders:
+            t.join()
+        if failed:
             return None, None
         res, errs = {}, []
-        for line in proc.stdout.decode('utf-8', 'surrogateescape').split('\n')[:-1]:
-            f = line.split('\t')
-            if f[0] == 'R':
-                res[(f[1], int(f[2]))] = (f[3], unesc(f[4]) if len(f) > 4 else '')
-            elif f[0] == 'E':
-                errs.append(line)
+        for out in outs:
+            for line in out.decode('utf-8', 'surrogateescape').split('\n')[:-1]:
+                f = line.split('\t')
+                if f[0] == 'R':
+                    res[(f[1], int(f[2]))] = (f[3], unesc(f[4]) if len(f) > 4 else '')
+                elif f[0] == 'E':
+                    errs.append(line)
         return res, errs
     results, errors = run_all()
     if results is None:

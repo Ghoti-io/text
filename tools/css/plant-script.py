@@ -50,13 +50,37 @@ def load_plants():
 
 
 def results(exe, program):
-    p = subprocess.run([exe], input=program, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=900)
+    # the programs are independent: several processes of the runner each run some of them (the same split as the gate's, tools/conformance/css_cssom_script_suite.py)
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'conformance'))
+    import css_cssom_script_suite as S
+    chunks = S.split_for_jobs(program, S.jobs())
+    procs = [subprocess.Popen([exe], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) for _ in chunks]
+    import threading
+    def feed(p, data):
+        try:
+            p.stdin.write(data)
+        except BrokenPipeError:
+            pass
+        finally:
+            try:
+                p.stdin.close()
+            except BrokenPipeError:
+                pass
+    feeders = [threading.Thread(target=feed, args=(p, c)) for p, c in zip(procs, chunks)]
+    for t in feeders:
+        t.start()
     out = {}
-    for line in p.stdout.decode('utf-8', 'replace').split('\n'):
-        f = line.split('\t')
-        if f[0] == 'R':
-            out[(f[1], f[2])] = f[3]
-    return p.returncode, out
+    rc = 0
+    for p in procs:
+        data = p.stdout.read()
+        rc = p.wait() or rc
+        for line in data.decode('utf-8', 'replace').split('\n'):
+            f = line.split('\t')
+            if f[0] == 'R':
+                out[(f[1], f[2])] = f[3]
+    for t in feeders:
+        t.join()
+    return rc, out
 
 
 def main(argv):

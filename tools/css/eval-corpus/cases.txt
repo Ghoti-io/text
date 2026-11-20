@@ -767,11 +767,135 @@ has elem|e1|byid|inside
 <!DOCTYPE html><title>t</title><div id=host><template shadowrootmode="open"><p id=inside></p></template></div><script>
 test(() => { assert_equals(document.getElementById("inside"), null); }, "t");
 </script>
-=== a-template-that-is-not-a-shadow-root-leaves-the-page-unread
-unread
+=== a-template-is-read-and-the-ids-inside-it-are-not-the-documents
+tests 1
 ---
-<!DOCTYPE html><title>t</title><template><p id=inside></p></template><script>
-test(() => { assert_true(true); }, "t");
+<!DOCTYPE html><title>t</title><template><p id=inside></p></template><div id=d></div><script>
+test(() => { assert_true(document.querySelector("#inside") === null); }, "the id of the content is not the document's");
+</script>
+=== a-template-of-the-document-has-a-content-fragment-the-page-clones
+tests 1
+has elem|e3|nav|e1|templateContent$
+has clone|e4|e3|true$
+---
+<!DOCTYPE html><title>t</title><template id=tpl><span class=x></span></template><div id=c></div><script>
+test(() => {
+  const t = document.querySelector("#tpl");
+  if (t) { c.appendChild(t.content.cloneNode(true)); }
+  assert_equals(c.childElementCount, 1);
+}, "clone");
+</script>
+=== a-template-whose-element-may-be-gone-is-a-guard-and-not-a-fact
+tests 1
+outcome 0 unmodeled:dom-element-content
+---
+<!DOCTYPE html><title>t</title><template id=tpl><span></span></template><div id=c></div><script>
+test(() => {
+  document.body.textContent = "";
+  const t = document.querySelector("#tpl");
+  c.appendChild(t.content.cloneNode(true));
+}, "gone");
+</script>
+=== the-content-of-an-element-that-is-no-template-is-unmodeled
+tests 1
+outcome 0 unmodeled:dom-element-content
+---
+<!DOCTYPE html><title>t</title><div id=d></div><script>
+test(() => { const x = d.content; assert_equals(x, undefined); }, "content");
+</script>
+=== a-string-method-on-a-string-the-library-gave-is-an-op
+tests 3
+outcome 1 unmodeled:computed-value-expression
+outcome 2 unmodeled:computed-value-expression
+has smeth|r2|r:r1|trim$
+has smeth|r4|r:r3|startsWith|s:rgb$
+has smeth|r6|r:r5|indexOf|s:b$
+---
+<!DOCTYPE html><title>t</title><div id=d style="color: red"></div><script>
+test(() => {
+  const v = getComputedStyle(d).getPropertyValue("color");
+  assert_equals(v.trim(), "rgb(255, 0, 0)");
+  assert_true(getComputedStyle(d).color.startsWith("rgb"));
+  assert_equals(getComputedStyle(d).getPropertyValue("color").indexOf("b"), 1);
+}, "methods");
+test(() => { assert_true(getComputedStyle(d).getPropertyValue("color").startsWith("rgb", 1)); }, "a position is not folded");
+test(() => { assert_equals(getComputedStyle(d).color.indexOf("b"), 1); }, "the type of a member the page reads is not known: an array has an indexOf too");
+</script>
+=== a-listener-with-a-body-that-ends-the-wait-runs-its-ops-as-the-event-comes
+tests 1
+has ewaito|e1|animationend
+has sattrset|s4|animationPlayState|paused
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { to { margin-left: 10px } }</style><div id=d style="animation: a 100ms"></div><script>
+promise_test(async t => {
+  await new Promise(resolve => {
+    d.addEventListener("animationend", () => {
+      d.style.animationPlayState = "paused";
+      getComputedStyle(d).animationPlayState;
+      resolve();
+    });
+  });
+  assert_equals(d.getAnimations().length, 0);
+}, "body");
+</script>
+=== a-listener-with-a-body-that-is-not-once-must-not-see-time-pass-again
+tests 1
+outcome 0 unmodeled:listener-body-outlives-its-wait
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { to { margin-left: 10px } }</style><div id=d style="animation: a 100ms"></div><script>
+promise_test(async t => {
+  await new Promise(resolve => {
+    d.addEventListener("animationend", () => { d.style.animationPlayState = "paused"; resolve(); });
+  });
+  await new Promise(resolve => requestAnimationFrame(resolve));
+}, "outlives");
+</script>
+=== a-listener-body-is-a-block-with-a-callback-a-branch-and-a-push
+tests 1
+has hl|h4|e1|animationiteration
+has hraf$
+has hpush|c2|r:r3$
+has hpush|c3|r:r3$
+has hfail|promise_test: Unhandled rejection with value: "bad"$
+has hrm|h4$
+has carr2|c2|c3|
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { to { margin-left: 10px } }</style><div id=d style="animation: a 1s 3"></div><script>
+promise_test(async t => {
+  let first = [], second = [];
+  const el = document.getElementById("d");
+  await new Promise((resolve, reject) => {
+    const listener = e => {
+      requestAnimationFrame(() => {
+        if (e.animationName === "a") { first.push(e.elapsedTime); } else { reject("bad"); }
+      });
+      second.push(e.elapsedTime);
+    };
+    el.addEventListener("animationiteration", listener);
+    el.addEventListener("animationend", () => { el.removeEventListener("animationiteration", listener); resolve(); }, { once: true });
+  });
+  assert_array_equals(first, second);
+}, "block");
+</script>
+=== a-listener-body-that-changes-the-pages-variables-is-unmodeled
+tests 3
+outcome 0 unmodeled:host-addEventListener-handler
+outcome 1 unmodeled:host-addEventListener-handler
+outcome 2 unmodeled:host-addEventListener-handler
+---
+<!DOCTYPE html><title>t</title><style>@keyframes a { to { margin-left: 10px } }</style><div id=d style="animation: a 1s"></div><script>
+promise_test(async t => {
+  let n = 0;
+  d.addEventListener("animationiteration", () => { n++; getComputedStyle(d).color; });
+}, "a variable");
+promise_test(async t => {
+  const o = {};
+  d.addEventListener("animationiteration", () => { o.x = 1; getComputedStyle(d).color; });
+}, "a member");
+promise_test(async t => {
+  const a = [1];
+  d.addEventListener("animationiteration", e => { a.push(e.elapsedTime); getComputedStyle(d).color; });
+}, "a list that has something in it");
 </script>
 === an-id-the-markup-does-not-have-finds-nothing-until-the-page-could-give-one
 tests 3
@@ -1139,7 +1263,7 @@ promise_test(async t => {
 </script>
 === a-listener-that-calls-another-function-is-not-modeled
 tests 1
-outcome 0 unmodeled:host-addEventListener-handler
+outcome 0 unmodeled:uncaught-in-callback
 ---
 <!DOCTYPE html><title>t</title><div id=d></div><script>
 promise_test(async t => {

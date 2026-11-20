@@ -432,3 +432,132 @@ O	assert_equals	r:r8	n:NaN	null
 O	cleanup
 O	end
 #expect	fixture/parse-float-reads-the-leading-decimal-number	0	PASS
+P	fixture/string-methods-on-a-string-the-library-gave	0	3
+H	<!DOCTYPE html><div id=a title="  hi  "></div><div id=b title="&nbsp;&#x2003;x&#xFEFF;&nbsp;"></div><div id=c title="&#x1F600;ab"></div><script></script>
+O	script	153
+O	doc	153
+O	test	0	trim family
+O	elem	e1	byid	a
+O	getattr	r1	e1	title
+O	smeth	r2	r:r1	trim
+O	assert_equals	r:r2	s:hi	trim
+O	smeth	r3	r:r1	trimStart
+O	assert_equals	r:r3	s:hi  	trimStart
+O	smeth	r4	r:r1	trimEnd
+O	assert_equals	r:r4	s:  hi	trimEnd
+O	elem	e2	byid	b
+O	getattr	r5	e2	title
+O	smeth	r6	r:r5	trim
+O	assert_equals	r:r6	s:x	the white space of ECMAScript: no-break space, em quad, the byte order mark
+O	cleanup
+O	end
+O	test	1	predicates
+O	elem	e3	byid	c
+O	getattr	r7	e3	title
+O	smeth	r8	r:r7	startsWith	s:😀
+O	assert_equals	r:r8	b:true	startsWith
+O	smeth	r9	r:r7	endsWith	s:ab
+O	assert_equals	r:r9	b:true	endsWith
+O	smeth	r10	r:r7	includes	s:a
+O	assert_equals	r:r10	b:true	includes
+O	smeth	r11	r:r7	includes	s:z
+O	assert_equals	r:r11	b:false	includes
+O	smeth	r12	r:r7	indexOf	s:b
+O	assert_equals	r:r12	n:3	indexOf counts UTF-16 code units: the emoji is two
+O	smeth	r13	r:r7	indexOf	s:z
+O	assert_equals	r:r13	n:-1	indexOf of what is not there
+O	smeth	r14	r:r7	length
+O	assert_equals	r:r14	n:4	length in code units
+O	smeth	r15	r:r7	indexOf	s:
+O	assert_equals	r:r15	n:0	the empty string is at 0
+O	cleanup
+O	end
+O	test	2	a null has no method
+O	elem	e4	byid	c
+O	getattr	r16	e4	nope
+O	smeth	r17	r:r16	trim
+O	assert_equals	r:r17	s:x	not reached: the TypeError of the page
+O	cleanup
+O	end
+#expect	fixture/string-methods-on-a-string-the-library-gave	0	PASS
+#expect	fixture/string-methods-on-a-string-the-library-gave	1	PASS
+#expect	fixture/string-methods-on-a-string-the-library-gave	2	FAIL
+P	fixture/a-listener-with-a-body-runs-at-every-dispatch-and-queues-callbacks	0	1
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d { animation: a 1s 3 linear }</style><div id=d></div><script></script>
+O	script	149
+O	doc	149
+O	test	0	a listener with a body, and the callback it queues
+O	ptest
+O	elem	e1	byid	d
+O	cnew	c1	a	
+O	cnew	c2	a	
+O	hl	h1	e1	animationiteration	r1	r2	r3	r4
+O	hraf
+O	hpush	c1	r:r3
+O	hend
+O	hpush	c2	r:r2
+O	hend
+O	ewaito	e1	animationend	r5	r6	r7	r8
+O	hrm	h1
+O	carr	c1	2	n:1	n:2	the callbacks of the frames before the end ran, each with its event
+O	carr2	c1	c1	
+O	carr	c2	2	s:a	s:a	the body ran at every dispatch
+O	cleanup
+O	end
+#expect	fixture/a-listener-with-a-body-runs-at-every-dispatch-and-queues-callbacks	0	PASS
+P	fixture/a-listener-removed-does-not-run	0	1
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d { animation: a 1s 3 linear }</style><div id=d></div><script></script>
+O	script	149
+O	doc	149
+O	test	0	a listener removed
+O	ptest
+O	elem	e2	byid	d
+O	cnew	c3	a	
+O	hl	h2	e2	animationstart	r11	r12	r13	r14
+O	hpush	c3	r:r12
+O	hend
+O	hrm	h2
+O	ewaito	e2	animationend	r15	r16	r17	r18
+O	carr	c3	0	removed
+O	cleanup
+O	end
+#expect	fixture/a-listener-removed-does-not-run	0	PASS
+P	fixture/a-block-can-fail-the-test	0	1
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d { animation: a 1s 3 linear }</style><div id=d></div><script></script>
+O	script	149
+O	doc	149
+O	test	0	a block can fail the test
+O	ptest
+O	elem	e3	byid	d
+O	hl	h3	e3	animationstart	r21	r22	r23	r24
+O	cmp	r25	eq	r:r22	s:a
+O	iftrue	r:r25
+O	hfail	Unexpected animationName
+O	endif
+O	hend
+O	ewaito	e3	animationend	r26	r27	r28	r29
+O	cleanup
+O	end
+#expect	fixture/a-block-can-fail-the-test	0	FAIL
+P	fixture/two-lists-that-two-handlers-made	0	1
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d { animation: a 1s 3 linear }</style><div id=d></div><script></script>
+O	script	149
+O	doc	149
+O	test	0	two lists that two handlers made
+O	ptest
+O	elem	e4	byid	d
+O	cnew	c4	a	
+O	cnew	c5	a	
+O	hl	h4	e4	animationiteration	r31	r32	r33	r34
+O	hpush	c4	r:r33
+O	hend
+O	hl	h5	e4	animationiteration	r35	r36	r37	r38
+O	hpush	c5	r:r37
+O	hend
+O	ewaito	e4	animationend	r39	r40	r41	r42
+O	carr2	c4	c5	the same
+O	cnew	c6	a	
+O	carr2	c4	c6	the two lists differ
+O	cleanup
+O	end
+#expect	fixture/two-lists-that-two-handlers-made	0	FAIL
