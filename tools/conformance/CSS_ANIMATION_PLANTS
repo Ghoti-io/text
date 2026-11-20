@@ -225,3 +225,9 @@ anim-css-active-time-of-an-idled-animation-is-zero	css_animations.c	  if (!cur.r
 compute-border-width-snapped-in-double	css_compute_algo.c	    dev = (double)(float)dev;	    dev = dev;	compute
 interp-display-from-none-flips-at-the-middle	css_anim_sample.c	  return is_none(a) ? 1.0 : 0.0;	  return p;	sample
 tracker-unrender-by-the-animated-display	cssom_computed.c	        unrendered = st == GTEXT_CSS_OK && (!declared || style_is_not_rendered(core, declared));	        unrendered = st == GTEXT_CSS_OK;	animworld
+interp-endpoint-ignores-a-mixed-percentage	css_anim_interp.c	  const bool mixed = op == CSS_BLEND_LERP && (p == 0.0 || p == 1.0) && compat(a, b, 0, op) && mixes_percentage(a, b, 0);	  const bool mixed = false;	interp,sample
+interp-zero-length-term-is-kept	css_anim_interp.c	  return length && (v->number == 0.0 || weight == 0.0);	  return false;	interp,sample
+interp-single-member-is-not-a-pair	css_anim_interp.c	  if (!single || a_is_pair == is_pair(b) || !is_lp(single) || is_pair(single)) {	  if (1) {	interp,sample
+interp-list-of-one-is-not-its-member	css_anim_interp.c	  return v->kind == GTEXT_CSS_VAL_LIST && v->child_count == 1 ? &v->children[0] : v;	  return v;	interp,sample
+sample-pair-property-by-prose-not-asked	css_anim_sample.c	  return pi.computed_value && (strcmp(pi.computed_value, one) == 0 || strcmp(pi.computed_value, two) == 0);	  return false;	sample
+sample-text-decoration-inset-is-not-a-pair	css_anim_sample.c	"text-decoration-inset", 21) == 0) {\n    return true;	"text-decoration-inset", 21) == 0) {\n    return false;	sample

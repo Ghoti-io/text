@@ -251,6 +251,21 @@ TEST(CssAnimationSample, DisplayBetweenNoneAndAnotherValueIsTheOtherForAllOfTheA
   EXPECT_EQ(Sampled(other, "animation: a 10s linear both", {{"a", 6000.0}}).value("display"), "flex");
 }
 
+/* Backgrounds 3: the computed value of `border-top-left-radius` is "a pair of computed <length-percentage> values", so `20px` and `10px 30px` are two pairs and not a discrete pair of values (the
+   pinned border-radius-interpolation page, which both engines pass); the pair of a property whose computed value is not one (`gap`) is not made. A length and a percentage keep the percentage
+   at the first progress and the length that is nothing is dropped at the last (`10px` and `0%` at 0, `100%` at the end). */
+TEST(CssAnimationSample, ThePairOfAPropertyWhoseComputedValueIsAPairIsCombinedMemberByMember) {
+  const char * kf = "@keyframes a { from { border-top-left-radius: 20px } to { border-top-left-radius: 10px 30px } }";
+  EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 3000.0}}).value("border-top-left-radius"), "17px 23px");
+  EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 0.0}}).value("border-top-left-radius"), "20px 20px") << "a pair of one value; the CSSOM getter writes it as that value";
+  EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 10000.0}}).value("border-top-left-radius"), "10px 30px");
+  const char * mixed = "@keyframes a { from { border-top-left-radius: 10px } to { border-top-left-radius: 100% } }";
+  EXPECT_EQ(Sampled(mixed, "animation: a 10s linear both", {{"a", 0.0}}).value("border-top-left-radius"), "calc(0% + 10px)") << "the percentage stays at nothing (the computed layer writes the terms in its own order)";
+  EXPECT_EQ(Sampled(mixed, "animation: a 10s linear both", {{"a", 10000.0}}).value("border-top-left-radius"), "100%");
+  const char * other = "@keyframes a { from { text-decoration-inset: 0px } to { text-decoration-inset: 10px -20px } }";
+  EXPECT_EQ(Sampled(other, "animation: a 8s linear both", {{"a", 1000.0}}).value("text-decoration-inset"), "1.25px -2.5px") << "the property with one or two <length-percentage>";
+}
+
 TEST(CssAnimationSample, ADiscretePropertyFlipsAtTheMiddleOfTheSegment) {
   const char * kf = "@keyframes a { from { float: left } to { float: right } }";
   EXPECT_EQ(Sampled(kf, "animation: a 10s linear both", {{"a", 4999.0}}).value("float"), "left");

@@ -57,6 +57,11 @@ bool css_interp_compatible(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b)
 GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color, char ** text,
     size_t * length, bool * discrete);
 
+/// css_interp_text() for a property whose computed value is a pair (`border-top-left-radius`: "pair of computed <length-percentage> values"): a value written with one member is that pair of it
+/// twice, so `20px` and `10px 30px` are combined member by member. Any other two values are css_interp_text()'s.
+GTEXT_CSS_Status css_interp_pair(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color, char ** text,
+    size_t * length, bool * discrete);
+
 /// The combination of two values of a property whose animation type is "repeatable list" (css_anim_list.c; CSS Values 4 and CSS Gaps 1, "Interpolation of list values"): the comma-separated lists repeated to the
 /// length of their least common multiple and combined item by item, the integer repeaters expanded, the values of an auto repeater combined as a list of their own. `*discrete` says that the pair
 /// is not of a shape that is combined (an auto repeater in one list only, other leading or trailing values) and the result is the end that a discrete value gives. The text is released like css_interp_text()'s.

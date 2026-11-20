@@ -98,6 +98,46 @@ TEST(CssAnimationInterp, ALengthAndAPercentageMakeACalculation) {
   EXPECT_EQ(mix("margin-left", "calc(10% + 4px)", "20px", 0.5), "calc((calc(10% + 4px)) * 0.5 + (20px) * 0.5)");
 }
 
+/* A length and a percentage are a calculation at the ends too, the percentage staying where its share is nothing and the length going where its share is (the pinned border-radius and calc
+   interpolation pages, which both engines pass: `calc(10px + 0%)` at the start of `10px` to `100%`, `100%` at its end, `calc(0% + 100px)` at the end of `0%` to `100px`, `0%` at its start); two
+   lengths, and two percentages, are the value itself at the ends. */
+TEST(CssAnimationInterp, ALengthAndAPercentageAreACalculationAtTheEndsToo) {
+  EXPECT_EQ(mix("margin-left", "10px", "100%", 0.0), "calc((10px) * 1 + (100%) * 0)");
+  EXPECT_EQ(mix("margin-left", "10px", "100%", 1.0), "calc((100%) * 1)") << "the length that is nothing is not in it";
+  EXPECT_EQ(mix("margin-left", "0%", "100px", 0.0), "calc((0%) * 1)");
+  EXPECT_EQ(mix("margin-left", "0%", "100px", 1.0), "calc((0%) * 0 + (100px) * 1)");
+  EXPECT_EQ(mix("margin-left", "10px", "20px", 0.0), "10px");
+  EXPECT_EQ(mix("margin-left", "10%", "20%", 1.0), "20%");
+  EXPECT_EQ(mix("margin-left", "0px", "50%", 0.5), "calc((50%) * 0.5)") << "a length of nothing at any progress is not in the calculation";
+}
+
+std::string mix_pair(const std::string & property, const std::string & a, const std::string & b, double p) {
+  Computed x(property, a), y(property, b);
+  EXPECT_NE(x.root, nullptr) << a;
+  EXPECT_NE(y.root, nullptr) << b;
+  char * text = nullptr;
+  size_t n = 0;
+  const GTEXT_CSS_Status st = css_interp_pair(nullptr, CSS_BLEND_LERP, x.root, y.root, p, nullptr, &text, &n, nullptr);
+  if (st != GTEXT_CSS_OK) {
+    return std::string("<") + gtext_css_status_string(st) + ">";
+  }
+  std::string out(text, n);
+  gtext_css_serialize_buffer_free(nullptr, text);
+  return out;
+}
+
+/* Backgrounds 3, `border-top-left-radius`: "computed value: a pair of computed <length-percentage> values". A value written with one member is the pair of it twice, so `20px` and `10px 30px`
+   are combined member by member (both engines, and the pinned border-radius-interpolation page), in either order; two single values and two pairs are what they were. */
+TEST(CssAnimationInterp, ASingleMemberAndAPairAreCombinedAsPairs) {
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px", "10px 30px", 0.3), "17px 23px");
+  EXPECT_EQ(mix_pair("border-top-left-radius", "10px 30px", "20px", 0.3), "13px 27px");
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px", "10px 30px", -2.0), "40px 0px");
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px", "10px 30px", 0.0), "20px 20px") << "the first value as it is, as the pair it is (the computed layer writes a pair of one value as that value)";
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px", "40px", 0.5), "30px");
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px 10px", "40px 30px", 0.5), "30px 20px");
+  EXPECT_EQ(mix_pair("border-top-left-radius", "20px", "10px 30%", 0.5), "15px calc((20px) * 0.5 + (30%) * 0.5)") << "the member that is a percentage";
+}
+
 /* Color 4, "Interpolating colors": legacy sRGB colors are interpolated premultiplied. */
 TEST(CssAnimationInterp, ALegacyColorIsInterpolatedInSrgbPremultiplied) {
   EXPECT_EQ(mix("color", "rgb(0, 100, 200)", "rgb(100, 200, 0)", 0.5), "rgb(50 150 100)");

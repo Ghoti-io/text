@@ -188,6 +188,28 @@ static bool compat(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int dep
   }
 }
 
+/// Whether two values that are combined have, at some leaf, a percentage on one side and a length on the other: the leaf is then a calculation of both whatever the progress, which keeps
+/// the percentage even where its share is nothing.
+static bool mixes_percentage(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, int depth) {
+  if (depth > MAX_DEPTH) {
+    return false;
+  }
+  if (!a->math && !b->math) {
+    const bool pa = a->kind == GTEXT_CSS_VAL_PERCENTAGE, pb = b->kind == GTEXT_CSS_VAL_PERCENTAGE;
+    if (pa != pb && is_lp(a) && is_lp(b)) {
+      return true;
+    }
+  }
+  if (a->kind == b->kind && (a->kind == GTEXT_CSS_VAL_LIST || a->kind == GTEXT_CSS_VAL_FUNCTION || a->kind == GTEXT_CSS_VAL_BLOCK) && a->child_count == b->child_count) {
+    for (size_t i = 0; i < a->child_count; i++) {
+      if (mixes_percentage(&a->children[i], &b->children[i], depth + 1)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 bool css_interp_compatible(const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b) {
   return a && b && compat(a, b, 0, CSS_BLEND_LERP);
 }
@@ -243,6 +265,12 @@ static GTEXT_CSS_Value * text_node(bctx * c, const char * text, size_t n) {
   return v->text.data ? v : NULL;
 }
 
+/// Whether a value that is combined at a weight is a length that is nothing in the result: a plain length (not a percentage, not a calculation) whose share is zero.
+static bool zero_length(const GTEXT_CSS_Value * v, double weight) {
+  const bool length = !v->math && ((v->kind == GTEXT_CSS_VAL_DIMENSION && is_length_unit(v->unit)) || (v->kind == GTEXT_CSS_VAL_ZERO && (v->flags & GTEXT_CSS_VFLAG_ZERO_LENGTH)));
+  return length && (v->number == 0.0 || weight == 0.0);
+}
+
 /// A calculation of a pair that is a length and a percentage in some order: `calc((a) * wa + (b) * wb)` for the computed layer to simplify.
 static const GTEXT_CSS_Value * calc_node(bctx * c, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b) {
   size_t na = 0, nb = 0;
@@ -257,6 +285,43 @@ static const GTEXT_CSS_Value * calc_node(bctx * c, const GTEXT_CSS_Value * a, co
   }
   const double wa = c->op == CSS_BLEND_LERP ? 1.0 - c->p : 1.0;
   const double wb = c->op == CSS_BLEND_LERP ? c->p : 1.0;
+  /* a length that is nothing in the result is not in it (`100%` and not `calc(0px + 100%)` for `10px` and `100%` at the end), where a percentage that is nothing stays (`calc(10px + 0%)` at the start):
+     the result is a length-percentage because one of the two was, and both engines write it so */
+  const bool drop_a = zero_length(a, wa) && !zero_length(b, wb), drop_b = zero_length(b, wb) && !zero_length(a, wa);
+  if (drop_a || drop_b) {
+    const GTEXT_CSS_Value * keep = drop_a ? b : a;
+    const double w = drop_a ? wb : wa;
+    char one[64];
+    const size_t lo = num_text(one, sizeof one, w);
+    size_t nk = 0;
+    char * tk = value_text(al, keep, &nk);
+    if (!tk) {
+      css_vb_fail(&c->vb, GTEXT_CSS_E_OOM);
+      return NULL;
+    }
+    char * single = gtext_allocator_malloc(al, 5 + 1 + nk + 4 + lo + 1 + 1);
+    if (!single) {
+      free_text(al, tk);
+      css_vb_fail(&c->vb, GTEXT_CSS_E_OOM);
+      return NULL;
+    }
+    size_t k = 0;
+    memcpy(single, "calc((", 6);
+    k = 6;
+    memcpy(single + k, tk, nk);
+    k += nk;
+    memcpy(single + k, ") * ", 4);
+    k += 4;
+    memcpy(single + k, one, lo);
+    k += lo;
+    single[k++] = ')';
+    free_text(al, ta);
+    free_text(al, tb);
+    free_text(al, tk);
+    GTEXT_CSS_Value * v1 = text_node(c, single, k);
+    gtext_allocator_free(al, single);
+    return v1;
+  }
   char na_[64], nb_[64];
   const size_t la = num_text(na_, sizeof na_, wa), lb = num_text(nb_, sizeof nb_, wb);
   const size_t total = 5 + 2 + na + 4 + la + 3 + 2 + nb + 4 + lb + 2 + 1;
@@ -521,10 +586,13 @@ GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op,
   if (!alloc) {
     alloc = gtext_allocator_default();
   }
-  if (op == CSS_BLEND_LERP && p == 0.0) {
+  /* "the value at the first or the last progress is the value itself", except where the pair mixes a length with a percentage: the result of combining them is a calculation that has both,
+     `calc(10px + 0%)` at 0 for `10px` and `100%` (both engines: the percentage term stays when it is zero and the length term goes when it is, so the end is `100%`) */
+  const bool mixed = op == CSS_BLEND_LERP && (p == 0.0 || p == 1.0) && compat(a, b, 0, op) && mixes_percentage(a, b, 0);
+  if (op == CSS_BLEND_LERP && p == 0.0 && !mixed) {
     return finish(alloc, a, text, length);
   }
-  if (op == CSS_BLEND_LERP && p == 1.0) {
+  if (op == CSS_BLEND_LERP && p == 1.0 && !mixed) {
     return finish(alloc, b, text, length);
   }
   {
@@ -558,6 +626,48 @@ GTEXT_CSS_Status css_interp_text(const GTEXT_Allocator * alloc, css_blend_op op,
     st = GTEXT_CSS_E_INTERNAL;
   }
   css_vb_abort(&c.vb);
+  return st;
+}
+
+/* ---- a pair ----------------------------------------------------------------------------------------------------------------------------------------- */
+
+/// A pair of values: a list of two with the space separator.
+static bool is_pair(const GTEXT_CSS_Value * v) {
+  return v->kind == GTEXT_CSS_VAL_LIST && v->child_count == 2 && v->separator == GTEXT_CSS_SEP_SPACE;
+}
+
+/// The value a list of one item stands for (the declaration `20px` of a property of `<length-percentage>{1,2}` is a list of one), or the value itself.
+static const GTEXT_CSS_Value * member_of(const GTEXT_CSS_Value * v) {
+  return v->kind == GTEXT_CSS_VAL_LIST && v->child_count == 1 ? &v->children[0] : v;
+}
+
+GTEXT_CSS_Status css_interp_pair(const GTEXT_Allocator * alloc, css_blend_op op, const GTEXT_CSS_Value * a, const GTEXT_CSS_Value * b, double p, const GTEXT_CSS_Value * current_color, char ** text,
+    size_t * length, bool * discrete) {
+  const bool a_is_pair = a && is_pair(a);
+  const GTEXT_CSS_Value * single = !a || !b ? NULL : member_of(a_is_pair ? b : a);
+  if (!single || a_is_pair == is_pair(b) || !is_lp(single) || is_pair(single)) {
+    return css_interp_text(alloc, op, a, b, p, current_color, text, length, discrete);
+  }
+  /* the computed value of the property is a pair ("pair of computed <length-percentage> values"), and a value written with one of them is the pair of it twice: `20px` and `10px 30px` are two
+     pairs and are combined by their members */
+  css_vb vb;
+  if (!css_vb_begin(&vb, alloc ? alloc : gtext_allocator_default(), 0)) {
+    return vb.status;
+  }
+  GTEXT_CSS_Value * kids = css_vb_values(&vb, 2);
+  GTEXT_CSS_Value * doubled = css_vb_value(&vb);
+  if (!kids || !doubled) {
+    GTEXT_CSS_Status st = vb.status;
+    css_vb_abort(&vb);
+    return st;
+  }
+  kids[0] = *single;
+  kids[1] = *single;
+  *doubled = *(a_is_pair ? a : b);
+  doubled->children = kids;
+  doubled->child_count = 2;
+  const GTEXT_CSS_Status st = css_interp_text(alloc, op, a_is_pair ? a : doubled, a_is_pair ? doubled : b, p, current_color, text, length, discrete);
+  css_vb_abort(&vb);
   return st;
 }
 

@@ -960,6 +960,20 @@ static bool font_palette(const GTEXT_CSS_Registry * reg, const key * k) {
   return k->id && gtext_css_registry_property_info(reg, k->id, &pi) && pi.name_length == 12 && memcmp(pi.name, "font-palette", 12) == 0;
 }
 
+/// Whether the computed value of the property is a pair (the pin's prose for it says "pair of computed <length-percentage> values" or "two absolute lengths"; `text-decoration-inset` is written as one
+/// or two `<length-percentage>` and its pin says the keyword): a value written with one member is the pair of it twice when it is combined with a pair (css_interp_pair()).
+static bool pair_computed(const GTEXT_CSS_Registry * reg, const key * k) {
+  GTEXT_CSS_Property_Info pi;
+  if (!k->id || !gtext_css_registry_property_info(reg, k->id, &pi)) {
+    return false;
+  }
+  if (pi.name_length == 21 && memcmp(pi.name, "text-decoration-inset", 21) == 0) {
+    return true;
+  }
+  static const char one[] = "pair of computed <length-percentage> values", two[] = "two absolute lengths";
+  return pi.computed_value && (strcmp(pi.computed_value, one) == 0 || strcmp(pi.computed_value, two) == 0);
+}
+
 static bool track_list(const GTEXT_CSS_Registry * reg, const key * k) {
   GTEXT_CSS_Property_Info pi;
   if (!k->id || !gtext_css_registry_property_info(reg, k->id, &pi)) {
@@ -1018,7 +1032,7 @@ static GTEXT_CSS_Status combine(sampler * s, const key * k, css_blend_op op, con
   }
   if (ra && rb) {
     bool unused = false;
-    st = font_palette(s->reg, k) ? css_interp_palette(&s->al, op, ra, rb, p, &text, &n, &unused) : repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : track_list(s->reg, k) ? css_interp_tracks(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : css_interp_text(&s->al, op, ra, rb, display_progress(s->reg, k, op, ra, rb, p), current_color(s), &text, &n, NULL);
+    st = font_palette(s->reg, k) ? css_interp_palette(&s->al, op, ra, rb, p, &text, &n, &unused) : repeatable_list(s->reg, k) ? css_interp_repeatable(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : track_list(s->reg, k) ? css_interp_tracks(&s->al, op, ra, rb, p, current_color(s), &text, &n, &unused) : (pair_computed(s->reg, k) ? css_interp_pair : css_interp_text)(&s->al, op, ra, rb, display_progress(s->reg, k, op, ra, rb, p), current_color(s), &text, &n, NULL);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -2116,7 +2130,7 @@ GTEXT_CSS_Status css_blend_key_text(const GTEXT_CSS_Compute_Context * cc, const 
       st = font_palette(s.reg, &k) ? css_interp_palette(&s.al, CSS_BLEND_LERP, ra, rb, p, text, length, discrete)
          : repeatable_list(s.reg, &k) ? css_interp_repeatable(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
                                       : track_list(s.reg, &k) ? css_interp_tracks(&s.al, CSS_BLEND_LERP, ra, rb, p, current_color(&s), text, length, discrete)
-                                      : css_interp_text(&s.al, CSS_BLEND_LERP, ra, rb, display_progress(s.reg, &k, CSS_BLEND_LERP, ra, rb, p), current_color(&s), text, length, discrete);
+                                      : (pair_computed(s.reg, &k) ? css_interp_pair : css_interp_text)(&s.al, CSS_BLEND_LERP, ra, rb, display_progress(s.reg, &k, CSS_BLEND_LERP, ra, rb, p), current_color(&s), text, length, discrete);
     }
     else {
       /* a text that is no typed value of the property (the guaranteed-invalid value, a value that does not parse): discrete */
