@@ -412,6 +412,10 @@ GTEXT_Anim_Status gtext_anim_world_get_animations(GTEXT_Anim_World * world, cons
   return collect(world, element, pseudo, pseudo_length, subtree, true, out);
 }
 
+GTEXT_Anim_Status anim_world_composite_list(GTEXT_Anim_World * world, GTEXT_Anim_List ** out) {
+  return collect(world, NULL, NULL, 0, false, false, out);
+}
+
 GTEXT_Anim_Status gtext_anim_world_find(GTEXT_Anim_World * world, GTEXT_Anim_Kind kind, uint64_t id, bool * found, GTEXT_Anim_Info * out) {
   if (!world || !found || !out) {
     return GTEXT_ANIM_INVALID;

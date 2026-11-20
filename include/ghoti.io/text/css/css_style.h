@@ -128,7 +128,8 @@ typedef struct {
    *  0 an animation of no class (above the effects of the `animation-name` list), 1 the replaced effect of a CSS Transition (below them), 2 the replaced effect of a CSS Animation. */
   int css_class;
   /** For class 2: the place in the `animation-name` list of the animation it replaces, when that animation is the element's own (the effect of the list at that place is not sampled, and this one is
-   *  sampled in its place); SIZE_MAX for an effect of a CSS Animation of another element, which is sampled after the effects of the list. */
+   *  sampled in its place); SIZE_MAX for an effect of a CSS Animation of another element, which is sampled after the effects of the list. For class 1: the place of the transition in the composite order
+   *  of CSS Transitions 2 (owning element, transition generation, expanded property name), by which the replaced effects of transitions are stacked; SIZE_MAX for one that has none, stacked last. */
   size_t css_index;
 } GTEXT_CSS_Script_Effect;
 

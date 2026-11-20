@@ -112,7 +112,9 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
   *count = 0;
   const GTEXT_Anim_Time now = anim_world_now(w);
   size_t n = 0;
-  for (size_t i = 0; i < w->ncontrols; i++) {
+  GTEXT_Anim_List * order = NULL;   /* the composite order of the document's animations, made when a transition's effect needs its place */
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  for (size_t i = 0; i < w->ncontrols && st == GTEXT_CSS_OK; i++) {
     control_t * c = &w->controls[i];
     GTEXT_Anim_Effect * e = gtext_anim_animation_effect(c->animation);
     const bool css = c->kind != GTEXT_ANIM_KIND_SCRIPT;
@@ -145,13 +147,15 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     }
     GTEXT_CSS_Script_Effect * out_effect = sample_slot(w, n);
     if (!out_effect) {
-      return GTEXT_CSS_E_OOM;
+      st = GTEXT_CSS_E_OOM;
+      break;
     }
     bool in_effect = false;
     if (e && at_target) {
-      const GTEXT_Anim_Status st = anim_effect_sample(e, now, committing, out_effect, &in_effect);
-      if (st != GTEXT_ANIM_OK) {
-        return st == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
+      const GTEXT_Anim_Status as = anim_effect_sample(e, now, committing, out_effect, &in_effect);
+      if (as != GTEXT_ANIM_OK) {
+        st = as == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
+        break;
       }
     }
     else {
@@ -163,7 +167,25 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     if (in_effect && css) {
       out_effect->css_class = c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION ? 1 : 2;
       out_effect->css_index = (size_t)-1;
-      if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && at_owner) {
+      if (c->kind == GTEXT_ANIM_KIND_CSS_TRANSITION) {
+        /* Transitions 2, "Animation composite order": among CSS transitions, by the tree order of the owning elements (and the place of the pseudo-element), then the transition generation, then the
+           expanded transition property name; a replaced effect keeps the place of its transition, whatever order script held the Animations in */
+        if (!order) {
+          const GTEXT_Anim_Status ls = anim_world_composite_list(w, &order);
+          if (ls != GTEXT_ANIM_OK) {
+            st = ls == GTEXT_ANIM_OOM ? GTEXT_CSS_E_OOM : GTEXT_CSS_E_INVALID;
+            break;
+          }
+        }
+        GTEXT_Anim_Info info;
+        for (size_t k = 0; gtext_anim_list_at(order, k, &info); k++) {
+          if (info.kind == GTEXT_ANIM_KIND_CSS_TRANSITION && info.id == c->id) {
+            out_effect->css_index = k;
+            break;
+          }
+        }
+      }
+      else if (c->kind == GTEXT_ANIM_KIND_CSS_ANIMATION && at_owner) {
         bool found = false;
         GTEXT_Anim_Info info;
         if (gtext_anim_world_find(w, c->kind, c->id, &found, &info) == GTEXT_ANIM_OK && found) {
@@ -174,6 +196,10 @@ static GTEXT_CSS_Status script_hook(void * user, const void * element, const cha
     if (in_effect) {
       n++;
     }
+  }
+  gtext_anim_list_free(order);
+  if (st != GTEXT_CSS_OK) {
+    return st;
   }
   *out = w->sample;
   *count = n;

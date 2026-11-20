@@ -117,6 +117,9 @@ bool anim_effect_has_script_keyframes(const GTEXT_Anim_Effect * effect);
 /// Drop the script animations the binding released that can no longer be seen (script.c).
 void anim_script_collect(GTEXT_Anim_World * world);
 
+/// Every animation of the document with an owning element or in the global animation list, in the composite order (getAnimations() of the document, relevant or not).
+GTEXT_Anim_Status anim_world_composite_list(GTEXT_Anim_World * world, GTEXT_Anim_List ** out);
+
 /// Whether the binding released the effect, and drop an effect now (effect.c); the effect must not be held by an Animation.
 bool anim_effect_is_released(const GTEXT_Anim_Effect * effect);
 void anim_effect_drop(GTEXT_Anim_World * world, GTEXT_Anim_Effect * effect);

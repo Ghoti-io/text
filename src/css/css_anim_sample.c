@@ -1880,7 +1880,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     entry * e = &s.entries[s.nentries++];
     e->script = true;
     e->sort_class = se->css_class == 1 ? 1 : (se->css_class == 2 ? 2 : 3);
-    e->sort_index = se->css_class == 2 ? se->css_index : 0;
+    e->sort_index = se->css_class == 1 || se->css_class == 2 ? se->css_index : 0;   /* a transition's place among the transitions, an animation's in the list */
     e->own_kf.frames = se->frames;
     e->own_kf.frame_count = se->frame_count;
     e->kf = &e->own_kf;

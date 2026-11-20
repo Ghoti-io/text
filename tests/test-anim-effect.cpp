@@ -1940,3 +1940,49 @@ TEST(AnimEffectOom, TheAnimationOfACssAnimationOrTransitionIsGivenOutWithItsEffe
   }
   EXPECT_GT(failures, 4u);
 }
+
+/* Transitions 2, "Animation composite order": among CSS transitions, by owning element, then transition generation, then the expanded property name. The effects script gives transitions are stacked in the
+   order of their transitions, not in the order script first held the Animations. */
+TEST(AnimEffectReplaced, ReplacedEffectsOfTransitionsAreStackedInTheCompositeOrderOfTheTransitions) {
+  Ew w("<div id=t></div><div id=u></div>");
+  w.at(0);
+  set_style(w, "#t", "left: 0px; top: 0px; transition: left 100s linear, top 100s linear");
+  w.flush("#t");
+  set_style(w, "#t", "left: 100px; top: 100px; transition: left 100s linear, top 100s linear");
+  w.flush("#t");
+  ASSERT_EQ(w.list("#t"), "T:left T:top") << "one generation: left before top";
+  GTEXT_Anim_Animation * top = css_animation(w, "#t", 1);   /* held first */
+  GTEXT_Anim_Animation * left = css_animation(w, "#t", 0);
+  GTEXT_Anim_Effect * et = nullptr;
+  GTEXT_Anim_Effect * el = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, top, &et), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, left, &el), GTEXT_ANIM_OK);
+  Arg a;
+  a.list("margin-left", {"10px", "10px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(et, a.get()), GTEXT_ANIM_OK);
+  Arg b;
+  b.list("margin-left", {"20px", "20px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(el, b.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#t", "margin-left"), "10px") << "top's effect is above left's";
+  /* two generations: a transition of a later generation is above one of an earlier generation, whatever the names */
+  set_style(w, "#u", "left: 0px; top: 0px; transition: left 100s linear, top 100s linear");
+  w.flush("#u");
+  set_style(w, "#u", "left: 0px; top: 100px; transition: left 100s linear, top 100s linear");
+  w.flush("#u");
+  set_style(w, "#u", "left: 100px; top: 100px; transition: left 100s linear, top 100s linear");
+  w.flush("#u");
+  ASSERT_EQ(w.list("#u"), "T:top T:left");
+  GTEXT_Anim_Animation * later = css_animation(w, "#u", 1);   /* left, held first */
+  GTEXT_Anim_Animation * earlier = css_animation(w, "#u", 0);
+  GTEXT_Anim_Effect * e1 = nullptr;
+  GTEXT_Anim_Effect * e2 = nullptr;
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, later, &e1), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_world_effect_of(w.world, earlier, &e2), GTEXT_ANIM_OK);
+  Arg c;
+  c.list("margin-left", {"30px", "30px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e1, c.get()), GTEXT_ANIM_OK);
+  Arg d;
+  d.list("margin-left", {"40px", "40px"});
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(e2, d.get()), GTEXT_ANIM_OK);
+  EXPECT_EQ(w.v("#u", "margin-left"), "30px") << "the later generation's effect (left's) is above top's";
+}

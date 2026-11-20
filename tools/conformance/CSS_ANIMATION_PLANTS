@@ -205,3 +205,5 @@ before-change-style-of-the-after-change-moment	cssom_computed.c	  const GTEXT_CS
 before-change-underlying-of-a-custom-property-not-recorded	css_anim_sample.c	      texts[u->nnames - 1] = copy;	      gtext_allocator_free(&s->al, copy);	animeffect
 world-control-ignores-a-failed-effect	world.c	  st = gtext_anim_world_effect_of(world, a, &view);\n  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  *out = a;	  (void)gtext_anim_world_effect_of(world, a, &view);\n  *out = a;	animeffect
 world-control-found-without-its-effect	world.c	      if (kind != GTEXT_ANIM_KIND_SCRIPT && !gtext_anim_animation_effect(a)) {	      if (0) {	animeffect
+replaced-transitions-stacked-in-the-order-script-held-them	css_anim_sample.c	    e->sort_index = se->css_class == 1 || se->css_class == 2 ? se->css_index : 0;	    e->sort_index = se->css_class == 2 ? se->css_index : 0;	animeffect
+replaced-transition-has-no-place-among-the-transitions	script.c	            out_effect->css_index = k;	            (void)k;	animeffect
