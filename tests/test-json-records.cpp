@@ -362,6 +362,10 @@ TEST(Records, EachModeAcceptsAndRefusesTheRightInputs) {
       {"json-seq, no trailing LF", "\x1e{\"a\":1}\x1e{\"b\":2}", false, false,
           true, 2},
       {"one value, no framing", "{\"a\":1}", true, true, false, 1},
+      // A U+FEFF between records is not white space (the fuzzer's `1\n<BOM>2`): the DOM reader refuses it in the modes that frame by white space, and the stream skipped it as
+      // though it were a json-seq BOM.
+      {"a BOM between two lines", "1\n\xef\xbb\xbf" "2", false, false, false, 0},
+      {"a BOM before the next RS", "\x1e" "1\xef\xbb\xbf\x1e" "2", false, false, true, 2},
   };
 
   for (const Row & r : rows) {

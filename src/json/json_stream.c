@@ -401,8 +401,9 @@ static void json_stream_compact_buffer(GTEXT_JSON_Stream * st) {
  * white space, so the lexer refuses the byte that GTEXT_JSON_RECORDS_SEQ
  * requires; and the rules here are about *how many* of each byte appeared,
  * which a skipper that only advances cannot report. A UTF-8 BOM is also
- * skipped, because json-seq data may carry one before its first RS and the
- * lexer's own BOM handling has already been passed by then.
+ * skipped in json-seq mode, because json-seq data may carry one before an RS and
+ * the lexer's own BOM handling has already been passed by then; in the other
+ * two modes a BOM between records is not white space and the lexer refuses it.
  */
 static GTEXT_JSON_Status json_stream_consume_separator(
     GTEXT_JSON_Stream * st, int * ready, GTEXT_JSON_Error * err) {
@@ -432,10 +433,17 @@ static GTEXT_JSON_Status json_stream_consume_separator(
          names; a lone CR separator is therefore not a line end, which is the
          same reading the lexer takes. */
     }
-    else if (c == 0xEF && len - st->lexer.current_offset >= 3
+    else if (st->opts.records == GTEXT_JSON_RECORDS_SEQ && c == 0xEF && len - st->lexer.current_offset >= 3
         && (unsigned char)buf[st->lexer.current_offset + 1] == 0xBB
         && (unsigned char)buf[st->lexer.current_offset + 2] == 0xBF) {
+      /* only json-seq data carries one (before an RS, as the DOM reader's framing says too): in the other modes a U+FEFF between records is not white space and is refused where it is, as
+         the DOM reader refuses it */
       step = 3;
+    }
+    else if (st->opts.records == GTEXT_JSON_RECORDS_SEQ && c == 0xEF && len - st->lexer.current_offset < 3
+        && (len - st->lexer.current_offset < 2 || (unsigned char)buf[st->lexer.current_offset + 1] == 0xBB)) {
+      /* the start of a BOM that the buffer ends in: the rest comes with the next feed, and what is read from here is the same whatever the chunks (a feed of one byte) */
+      return GTEXT_JSON_OK;
     }
     else {
       break;
