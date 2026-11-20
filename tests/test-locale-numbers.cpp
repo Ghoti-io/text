@@ -56,6 +56,7 @@
 #include <string.h>
 #include <string>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <thread>
 #include <ghoti.io/text/allocator.h>
@@ -331,38 +332,102 @@ TEST(LocaleNumbers, ACommaLocaleIsAvailable) {
    A bystander thread formats a number whose spelling it knows and counts how
    often it gets a different one. Against the old process-wide fallback the
    count was 4,003,481 out of 300,000 conversions: setlocale is not a window,
-   it is most of the runtime. */
+   it is most of the runtime.
+
+   The bystander has to be running *while* a conversion is, or a zero below
+   means nothing, and starting a thread does not make that so. Valgrind runs
+   one thread at a time, and by default its lock is not fair: a thread whose
+   time slice ends usually takes the lock straight back, and the other runs
+   only when the running one blocks. Neither thread blocked, so the 300,000
+   conversions finished before the bystander had been scheduled once, and the
+   control reported "never ran". Making the threads block now and then does
+   not cure that: they then switch only where one blocks, which is between
+   conversions, where a process-wide locale change has already been put back.
+   Measured with setlocale() planted around the conversion, that run counted
+   245,760 bystander iterations during the conversions and 0 wrong ones - a
+   pass that could not have been a failure.
+
+   So the control asks for the window itself: the converting thread raises a
+   flag for the length of each conversion, and the bystander counts the
+   iterations it began while the flag was up. Under a scheduler that rarely
+   switches inside a conversion that count stays below kOverlap and the test
+   fails, saying so, rather than passing blind: under valgrind's default
+   scheduler it was 2,048 of 1,323,008 iterations when the 120-second bound
+   ran out. The Makefile runs valgrind with --fair-sched=yes, which switches
+   wherever a time slice ends; with the same plant there the bystander began
+   2,667,945 iterations inside a conversion and saw 2,083,482 wrong
+   separators, and natively 1.4 to 1.7 million wrong in three runs.
+
+   The conversions wait until the bystander has formatted its first number, and
+   go on, past 300,000 if they must, until it has begun kOverlap iterations
+   inside one. Both waits are bounded. Each thread sleeps for a microsecond
+   every 1,024 iterations, so that under an unfair scheduler neither holds the
+   CPU forever and the test ends, failing, instead of hanging. */
 TEST(LocaleNumbers, AConversionCannotDisturbAnotherThread) {
 	ASSERT_TRUE(EnsureCommaLocale());
 	CommaLocale loc;
 	ASSERT_TRUE(loc.active());
 
+	constexpr long kConversions = 300000;
+	constexpr long kOverlap = 20000;
+	const auto bound = std::chrono::seconds(120);
+
 	std::atomic<bool> stop{false};
+	std::atomic<bool> converting{false};
 	std::atomic<long> wrong{0};
 	std::atomic<long> seen{0};
+	std::atomic<long> inside{0};
 
 	std::thread bystander([&] {
+		long spins = 0;
 		while (!stop.load(std::memory_order_relaxed)) {
+			const bool during = converting.load();
 			char b[32];
 			snprintf(b, sizeof(b), "%.1f", 1.5);
 			seen.fetch_add(1, std::memory_order_relaxed);
+			if (during) {
+				inside.fetch_add(1, std::memory_order_relaxed);
+			}
 			if (strcmp(b, "1,5") != 0) {
 				wrong.fetch_add(1, std::memory_order_relaxed);
+			}
+			if (++spins % 1024 == 0) {
+				std::this_thread::sleep_for(std::chrono::microseconds(1));
 			}
 		}
 	});
 
+	const auto started = std::chrono::steady_clock::now();
+	while (seen.load() == 0 && std::chrono::steady_clock::now() - started < bound) {
+		std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	const bool ran = seen.load() > 0;
+
 	char buf[64];
-	for (long i = 0; i < 300000; i++) {
+	long i = 0;
+	const auto window = std::chrono::steady_clock::now();
+	while (i < kConversions
+		|| (inside.load(std::memory_order_relaxed) < kOverlap
+			&& std::chrono::steady_clock::now() - window < bound)) {
+		converting.store(true);
 		gtext_number_format_double(
 			buf, sizeof(buf), 0.1 + (double)i, GTEXT_NUMBER_GENERAL, 17);
+		converting.store(false);
+		if (++i % 1024 == 0) {
+			std::this_thread::sleep_for(std::chrono::microseconds(1));
+		}
 	}
 	stop.store(true);
 	bystander.join();
 
-	/* The control: if the bystander never ran, it cannot have seen anything,
-	   and a zero below would mean nothing at all. */
-	ASSERT_GT(seen.load(), 0L) << "the bystander thread never ran";
+	/* The control: if the bystander did not run inside a conversion, it cannot
+	   have seen anything, and a zero below would mean nothing at all. */
+	ASSERT_TRUE(ran) << "the bystander thread never ran";
+	ASSERT_GE(inside.load(), kOverlap)
+		<< "the bystander began only " << inside.load() << " of its "
+		<< seen.load() << " iterations inside one of " << i
+		<< " conversions; this scheduler never switches threads mid-conversion "
+		   "(under valgrind, pass --fair-sched=yes)";
 	EXPECT_EQ(wrong.load(), 0L)
 		<< "a number conversion changed the separator another thread sees; "
 		   "that is process-wide locale state, and it makes the concurrency "

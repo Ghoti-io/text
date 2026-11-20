@@ -450,7 +450,12 @@ endif
 TEXTLIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-archive
 
 # Valgrind configuration for memory checking
-VALGRIND_FLAGS := --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 --suppressions=tools/valgrind.supp
+# --fair-sched=yes: valgrind runs one thread at a time, and its default lock
+# lets a thread whose time slice ends take the CPU straight back, so a test of
+# what one thread can see of another's work (LocaleNumbers.
+# AConversionCannotDisturbAnotherThread) either starves one of them or sees the
+# other only where it blocks. The fair lock switches wherever a slice ends.
+VALGRIND_FLAGS := --fair-sched=yes --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 --suppressions=tools/valgrind.supp
 
 # Sanitizer flags (ASan + UBSan)
 #
