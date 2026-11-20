@@ -1681,10 +1681,13 @@ TEST(Allocator, JsonSchemaCompilesThroughTheAllocator) {
 	EXPECT_EQ(r.validate_status, GTEXT_JSON_OK);
 
 	// The compiled schema's own memory, not the document's.  A context's first
-	// arena chunk alone is larger than this, so the floor is met by
-	// construction as soon as schema->ctx comes from here at all - and not met
-	// if the context was made with json_context_new(NULL).
-	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 4096u)
+	// arena block was 64 KiB, so a floor of 4096 used to be met by construction
+	// as soon as schema->ctx came from here at all.  The first block is 512
+	// bytes now and the floor has to sit between two measurements instead:
+	// 7,640 bytes in 22 allocations with schema->ctx made from this allocator,
+	// 4,522 in 9 with it made by json_context_new(NULL) (a run that then
+	// crashes, freeing a block through the wrong allocator).
+	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 6000u)
 	    << "the compiled schema bypassed the allocator";
 
 	EXPECT_EQ(c.live_blocks, 0u) << "the schema did not free through this";
@@ -1710,16 +1713,17 @@ TEST(Allocator, JsonSchemaEmbeddedMetaschemaUsesTheAllocator) {
 	EXPECT_EQ(r.validate_status, GTEXT_JSON_OK);
 
 	/*
-	 * The floor is 400 KB, and the two measurements it sits between are the
-	 * reason: compiling this schema puts 762,350 bytes through the allocator in
-	 * 1,457 allocations with the parse options carrying it, and 237,294 bytes in
-	 * 731 without - because the compiled nodes and the resource table for the
+	 * The floor is 150 KB, and the two measurements it sits between are the
+	 * reason: compiling this schema puts 208,206 bytes through the allocator in
+	 * 1,478 allocations with the parse options carrying it, and 108,302 bytes in
+	 * 726 without - because the compiled nodes and the resource table for the
 	 * meta-schema come from here either way, and only the parsed *documents*
 	 * move. A floor of 100 KB was the first thing written here and it sat below
 	 * both figures, so it could not tell the two apart; the control is what said
-	 * so.
+	 * so. (The floor was 400 KB, between 762,350 and 237,294, while a JSON
+	 * arena's first block was 64 KiB; the documents' share shrank with it.)
 	 */
-	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 400000u)
+	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 150000u)
 	    << "the embedded meta-schema documents bypassed the allocator";
 	EXPECT_GE(r.allocations_during_compile, 1000u)
 	    << "too few allocations for nine parsed meta-schema documents";

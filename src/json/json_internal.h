@@ -484,7 +484,7 @@ typedef struct json_arena_block {
 typedef struct json_arena {
   json_arena_block * first;   ///< First block in the arena
   json_arena_block * current; ///< Current block being used
-  size_t block_size;          ///< Size of each new block
+  size_t block_size;          ///< Size of the next block (doubles per block, to 64 KiB)
   const GTEXT_Allocator * alloc; ///< Allocator for blocks (never NULL)
 } json_arena;
 

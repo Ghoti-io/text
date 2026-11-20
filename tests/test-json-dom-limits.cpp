@@ -22,12 +22,16 @@
 
 #include <pthread.h>
 
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <string>
 #include <gtest/gtest.h>
 
 #include <ghoti.io/text/json.h>
+
+#include "../src/json/json_internal.h"
 
 namespace {
 
@@ -95,10 +99,13 @@ size_t MeasureObjectDepth(const GTEXT_JSON_Value * v) {
  *
  * Reaching those depths is not the problem; paying for them is.  Every level of
  * a value built through the DOM API is a separate context with an arena of its
- * own, so depth costs about 3 KB a level of real memory - and a shared 200000
- * for all three tests came to 1.3 GB, which under ASan's redzones was enough to
- * have the run killed by the OOM killer.  That is a bad test however it
- * finishes.
+ * own, and that arena's first block was 64 KiB, so depth cost about 3 KB a
+ * level of real memory - and a shared 200000 for all three tests came to
+ * 1.3 GB, which under ASan's redzones was enough to have the run killed by the
+ * OOM killer.  That is a bad test however it finishes.  (The first block is
+ * 512 bytes now - AConstructedValueDoesNotReserveADocumentsWorthOfArena below -
+ * but a level still costs a context, an arena and a block, and the small stack
+ * keeps the test independent of what they cost.)
  *
  * So the stack is made small instead of the value large.  The property is the
  * same one - this walk's stack use is proportional to the depth of what it
@@ -473,4 +480,99 @@ TEST(JsonDomLimits, ThePatchTestOperationComparesDeeply) {
 
 	gtext_json_free(patch);
 	gtext_json_free(doc);
+}
+
+/* What a value costs. Every value built through the DOM API has a context and
+ * an arena of its own, and the arena's first block was 64 KiB: a 100,000-level
+ * value reserved 6.4 GB, touched 441 MiB of it, and under valgrind - which
+ * shadows every byte it reserved - went past 4 GiB and was killed. An arena now
+ * starts at 512 bytes and doubles per block.
+ *
+ * The public constructors take no allocator, so the cost of one is asked of
+ * json_value_new_string_on(), the same constructor with the allocator a caller
+ * inside the library passes; a parse is asked through its options. Both go
+ * through the one arena. */
+namespace {
+
+struct CountingAllocator {
+	GTEXT_Allocator allocator{};
+	size_t requested = 0; ///< Bytes asked for, in total (frees not subtracted).
+	size_t calls = 0;     ///< Allocation calls.
+	size_t blocks = 0;    ///< Of those, the ones of 512 bytes or more: an arena's blocks, and little else.
+	CountingAllocator() {
+		allocator.ctx = this;
+		allocator.malloc_fn = [](void * ctx, size_t size) -> void * {
+			auto * self = static_cast<CountingAllocator *>(ctx);
+			self->calls++;
+			self->blocks += size >= 512;
+			self->requested += size;
+			return std::malloc(size ? size : 1);
+		};
+		allocator.calloc_fn = [](void * ctx, size_t count, size_t size) -> void * {
+			auto * self = static_cast<CountingAllocator *>(ctx);
+			if (size && count > SIZE_MAX / size) {
+				return nullptr;
+			}
+			self->calls++;
+			self->blocks += count * size >= 512;
+			self->requested += count * size;
+			return std::calloc(count && size ? count : 1, count && size ? size : 1);
+		};
+		allocator.realloc_fn = [](void * ctx, void * old, size_t size) -> void * {
+			auto * self = static_cast<CountingAllocator *>(ctx);
+			self->calls++;
+			self->blocks += size >= 512;
+			self->requested += size;
+			return std::realloc(old, size ? size : 1);
+		};
+		allocator.free_fn = [](void *, void * memory) { std::free(memory); };
+	}
+};
+
+} // namespace
+
+TEST(JsonDomLimits, AConstructedValueDoesNotReserveADocumentsWorthOfArena) {
+	CountingAllocator counting;
+	GTEXT_JSON_Value * v = json_value_new_string_on("a", 1, &counting.allocator);
+	ASSERT_NE(v, nullptr);
+	/* The context, the arena, one block: a few hundred bytes of bookkeeping and
+	   the 512-byte block. 4 KiB is well clear of that and of the old 64 KiB. */
+	EXPECT_LT(counting.requested, 4096u)
+		<< "one string value asked for " << counting.requested << " bytes";
+	gtext_json_free(v);
+}
+
+TEST(JsonDomLimits, ASmallParseDoesNotReserveADocumentsWorthOfArena) {
+	CountingAllocator counting;
+	GTEXT_JSON_Parse_Options opts = gtext_json_parse_options_default();
+	opts.allocator = &counting.allocator;
+	GTEXT_JSON_Value * v = gtext_json_parse("[1,2]", 5, &opts, nullptr);
+	ASSERT_NE(v, nullptr);
+	EXPECT_LT(counting.requested, 4096u)
+		<< "parsing [1,2] asked for " << counting.requested << " bytes";
+	gtext_json_free(v);
+}
+
+/* ...and the small start is not paid for in blocks by a large document: the
+ * blocks double, so a parse reaches 64 KiB blocks after seven of them. With a
+ * fixed 512-byte block this parse would take a new block every few values -
+ * thousands of them - where it takes well under a hundred. (The parse makes
+ * other, small allocations of its own; only those of 512 bytes or more are
+ * counted.) */
+TEST(JsonDomLimits, ALargeParseGrowsItsArenaBlocks) {
+	std::string text = "[";
+	for (int i = 0; i < 100000; i++) {
+		text += i ? ",1" : "1";
+	}
+	text += "]";
+	CountingAllocator counting;
+	GTEXT_JSON_Parse_Options opts = gtext_json_parse_options_default();
+	opts.allocator = &counting.allocator;
+	GTEXT_JSON_Value * v = gtext_json_parse(text.data(), text.size(), &opts, nullptr);
+	ASSERT_NE(v, nullptr);
+	EXPECT_EQ(gtext_json_array_size(v), 100000u);
+	EXPECT_LT(counting.blocks, 500u)
+		<< "a parse of 100,000 numbers made " << counting.blocks
+		<< " allocations of 512 bytes or more";
+	gtext_json_free(v);
 }

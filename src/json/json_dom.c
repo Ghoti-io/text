@@ -41,11 +41,23 @@
 // Arena allocator implementation
 // Uses a simple linked list of blocks for efficient bulk allocation
 
-// Default block size (64KB)
-#define JSON_ARENA_DEFAULT_BLOCK_SIZE (64 * 1024)
+/* The first block of an arena, and the largest an ordinary block grows to.
+ *
+ * An arena starts small and doubles with each block it adds, up to 64 KiB.
+ * It used to start at 64 KiB, which is the right size for a parse and the
+ * wrong one for everything else: every gtext_json_new_*() value has a context
+ * and an arena of its own, so a document built through the DOM API paid
+ * 64 KiB of address space for every value in it. A 100,000-level document
+ * built that way reserved 6.4 GB and touched 441 MiB of it; under valgrind,
+ * which shadows every reserved byte, it passed 4 GiB and was killed. Starting
+ * at 512 bytes, one constructed value costs one small block, and a parse
+ * reaches the 64 KiB blocks it always had after seven doublings. */
+#define JSON_ARENA_FIRST_BLOCK_SIZE ((size_t)512)
+#define JSON_ARENA_MAX_BLOCK_SIZE ((size_t)64 * 1024)
 
 // Create a new arena allocator
-// initial_block_size: Initial block size (0 = use default)
+// initial_block_size: Size of the first block (0 = JSON_ARENA_FIRST_BLOCK_SIZE);
+// each later block doubles it, up to JSON_ARENA_MAX_BLOCK_SIZE
 // Returns: Pointer to arena, or NULL on failure
 static json_arena * json_arena_new(
     size_t initial_block_size, const GTEXT_Allocator * alloc) {
@@ -57,7 +69,7 @@ static json_arena * json_arena_new(
   arena->alloc = alloc;
 
   arena->block_size = initial_block_size > 0 ? initial_block_size
-                                             : JSON_ARENA_DEFAULT_BLOCK_SIZE;
+                                             : JSON_ARENA_FIRST_BLOCK_SIZE;
   arena->first = NULL;
   arena->current = NULL;
 
@@ -119,6 +131,15 @@ static void * json_arena_alloc(json_arena * arena, size_t size, size_t align) {
 
   block->next = NULL;
   block->size = block_size;
+
+  /* The next ordinary block is twice this arena's last one. An oversized
+     request (block_size above) does not move it: it is that value's size, not
+     a measure of what the arena will need next. */
+  if (arena->block_size < JSON_ARENA_MAX_BLOCK_SIZE) {
+    arena->block_size = arena->block_size * 2 < JSON_ARENA_MAX_BLOCK_SIZE
+                            ? arena->block_size * 2
+                            : JSON_ARENA_MAX_BLOCK_SIZE;
+  }
 
   // Align the data pointer
   size_t offset = 0;
