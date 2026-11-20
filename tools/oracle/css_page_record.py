@@ -140,11 +140,18 @@ def ask_many(engine, page, count, wpt):
     return [entry_of(r) for r in rows]
 
 
-def settle_flaky(engine, page, seen, reference, wpt):
+def replay_alternate(entry):
+    """A declared alternate of a page, as the replay of the page answers it: its tests are named `<index>|<name>` (the replay's names, tools/css/replay_gen.py)."""
+    if 'tests' not in entry:
+        return entry
+    return dict(entry, tests=[['%d|%s' % (i, t[0])] + list(t[1:]) for i, t in enumerate(entry['tests'])])
+
+
+def settle_flaky(engine, page, seen, reference, wpt, replay=False):
     """(entry to keep, unstable answers or None) for a declared flaky page, `seen` being the answers already had. With a reference the entry is the reference when every answer is the
     reference or a declared alternate and the reference was among them; otherwise the first answer that is neither (or, when only alternates came, the first alternate), so that the
     comparison fails. Without one the entry is the one answer that is not an alternate, or an error when there are several."""
-    alts = FLAKY[(page, engine)]
+    alts = [replay_alternate(a) for a in FLAKY[(page, engine)]] if replay else FLAKY[(page, engine)]
     seen = list(seen) + ask_many(engine, page, FLAKY_ASKS, wpt)
     others = [x for x in seen if x not in alts and x != reference]
     if reference is not None:
@@ -195,13 +202,14 @@ def settle(engine, pages, wpt, batch, reference=None, label=''):
 
     reference None: two passes over every page, and a page whose answers differ is asked alone until two in a row agree. reference {page: entry}: one pass, and a page that differs from
     the reference is asked once more alone; the entry kept is that second one, and the page is unstable when it is the reference's."""
+    replay = label.startswith('replay')   # the declared alternates of a flaky page are then the replay's (replay_alternate())
     header, first, slowest = one_pass(engine, pages, wpt, batch, label + 'pass 1')
     entries = dict(first)
     unstable = {}
     if reference is not None:
         for p in pages:
             if first[p] != reference.get(p) and (p, engine) in FLAKY:
-                entries[p], seen = settle_flaky(engine, p, [first[p]], reference.get(p), wpt)
+                entries[p], seen = settle_flaky(engine, p, [first[p]], reference.get(p), wpt, replay)
                 if seen is not None:
                     unstable[p] = seen
             elif first[p] != reference.get(p):
@@ -213,7 +221,7 @@ def settle(engine, pages, wpt, batch, reference=None, label=''):
         _, second, _ = one_pass(engine, pages, wpt, batch, label + 'pass 2')
         for p in pages:
             if (p, engine) in FLAKY:
-                entries[p], seen = settle_flaky(engine, p, [first[p], second[p]], None, wpt)
+                entries[p], seen = settle_flaky(engine, p, [first[p], second[p]], None, wpt, replay)
                 if seen is not None:
                     unstable[p] = seen
                 continue
@@ -586,6 +594,15 @@ def policy_controls():
             ask = scripted({'f': [X0, X2, X0] + [X0] * 40})
             _, got, unst = settle_engines(one, '.', 10, None, jobs=1)
             expect('from nothing, a declared page with two answers that are not alternates is an error', 'error' in got['chromium']['f'])
+            # the replay names its tests `<index>|<name>`, and the declaration is of the page's names: it excuses the replay only under those
+            R0 = {'status': 0, 'tests': [['0|t', 0, None]]}
+            R1 = {'status': 0, 'tests': [['0|t', 1, 'assert_equals: expected "1" but got "2"']]}
+            ask = scripted({'f': [R0, R1, R0, R1] + [R0] * 40})
+            _, got, unst = settle_engines(one, '.', 10, None, label='replay ', jobs=1)
+            expect('a declared page is excused in the replay, whose tests are named by their index', got['chromium']['f'] == entry_of(row('f', R0)) and 'f' in unst['chromium'])
+            ask = scripted({'f': [R0, R1, R0, R1] + [R0] * 40})
+            _, got, unst = settle_engines(one, '.', 10, None, jobs=1)
+            expect('and the same answers of a page record are not excused by it', 'error' in got['chromium']['f'])
         finally:
             FLAKY = saved
     finally:
