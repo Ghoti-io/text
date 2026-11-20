@@ -236,6 +236,7 @@
 #define GTEXT_YAML_Writer GHOTIIO_TEXT(GTEXT_YAML_Writer)
 #define gtext_anim_animation_effect GHOTIIO_TEXT(gtext_anim_animation_effect)
 #define gtext_anim_animation_get_timing GHOTIIO_TEXT(gtext_anim_animation_get_timing)
+#define gtext_anim_animation_idle_from GHOTIIO_TEXT(gtext_anim_animation_idle_from)
 #define gtext_anim_animation_set_effect_object GHOTIIO_TEXT(gtext_anim_animation_set_effect_object)
 #define gtext_anim_effect_animation GHOTIIO_TEXT(gtext_anim_effect_animation)
 #define gtext_anim_effect_get_composite GHOTIIO_TEXT(gtext_anim_effect_get_composite)

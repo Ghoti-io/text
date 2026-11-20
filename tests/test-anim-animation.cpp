@@ -459,6 +459,40 @@ TEST(AnimAnimation, CancelWithNoActiveTimelineHasNoTimelineTimeAndNoScheduledTim
   EXPECT_EQ(x.events(), "cancel(null,null,null)");
 }
 
+/* The moment of a cancellation: CSS Animations 2 and CSS Transitions 2 (Event dispatch) report "the active time of the animation at the moment it was canceled", and a frame that sees the animation idle has no
+   current time to read: the Animation keeps the one it had. */
+TEST(AnimAnimation, CancelKeepsTheCurrentTimeTheAnimationHadForTheFrameThatSeesItIdle) {
+  A x;
+  GTEXT_Anim_Time t;
+  EXPECT_FALSE(gtext_anim_animation_idle_from(x.a, &t)) << "script has not made it idle";
+  ASSERT_EQ(gtext_anim_animation_set_start_time(x.a, T(0), T(0)), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_current_time(x.a, T(50), T(100)), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_cancel(x.a, T(100)), GTEXT_ANIM_OK);
+  ASSERT_TRUE(gtext_anim_animation_idle_from(x.a, &t));
+  EXPECT_EQ(num(t), "50") << "the seek the page made a moment before, not the time the timeline had";
+  /* cancelling what is idle does not forget it */
+  ASSERT_EQ(gtext_anim_animation_cancel(x.a, T(200)), GTEXT_ANIM_OK);
+  ASSERT_TRUE(gtext_anim_animation_idle_from(x.a, &t));
+  EXPECT_EQ(num(t), "50");
+}
+
+TEST(AnimAnimation, LosingTheTimelineWhilePlayingLeavesItNoCurrentTimeAndRemembersTheOneItHad) {
+  A x;
+  ASSERT_EQ(gtext_anim_animation_set_start_time(x.a, T(0), T(0)), GTEXT_ANIM_OK);
+  GTEXT_Anim_Time t;
+  ASSERT_EQ(gtext_anim_animation_set_timeline(x.a, GTEXT_ANIM_TIMELINE_NONE, T(250)), GTEXT_ANIM_OK);
+  ASSERT_TRUE(gtext_anim_animation_idle_from(x.a, &t));
+  EXPECT_EQ(num(t), "250");
+  EXPECT_FALSE(x.st(kNone).current_time.resolved) << "it has no current time any more, which is what CSS Animations 2 calls the idle phase";
+}
+
+TEST(AnimAnimation, AnAnimationWithNoTimelineThatLosesNothingIsNotMadeIdle) {
+  A x(GTEXT_ANIM_TIMELINE_NONE);
+  GTEXT_Anim_Time t;
+  ASSERT_EQ(gtext_anim_animation_set_timeline(x.a, GTEXT_ANIM_TIMELINE_NONE, kNone), GTEXT_ANIM_OK);
+  EXPECT_FALSE(gtext_anim_animation_idle_from(x.a, &t));
+}
+
 /* ---- reverse ---- */
 
 TEST(AnimAnimation, ReverseSetsAPendingRateAndSeeksToTheEnd) {

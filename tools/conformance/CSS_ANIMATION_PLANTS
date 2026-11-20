@@ -129,7 +129,7 @@ effect-legacy-before-is-not-two-colons	effect.c	((text->length == 7 && ascii_ieq
 effect-local-time-ignores-the-animation	effect.c	      local = s.current_time;	      local = (GTEXT_Anim_Time){false, 0.0};	animeffect
 effect-timing-update-leaves-the-animation	effect.c	      st = gtext_anim_animation_update_effect_timing(e->animation, &in, now);	      st = GTEXT_ANIM_OK;	animeffect
 script-replaced-by-a-lower-animation	script.c	for (size_t j = i + 1; j < w->ncontrols && !covered; j++) {	for (size_t j = 0; j < w->ncontrols && !covered; j++) {	animeffect
-script-commit-keeps-the-higher-effects	script.c	  return a != b ? a > b : c->id > w->commit.limit;	  return a != b ? a > b : c->id > w->commit.limit + 1000;	animeffect
+script-commit-keeps-the-higher-effects	script.c	      if (place != (size_t)-1 ? place > self_place : composite_higher(c, w)) {	      if (place != (size_t)-1 ? place > self_place + 1000 : composite_higher(c, w)) {	animeffect
 script-removed-animation-stays-stacked	script.c	return gtext_anim_animation_state(a, (GTEXT_Anim_Time){true, 0.0}, &s) == GTEXT_ANIM_OK && s.replace_state != GTEXT_ANIM_REPLACE_REMOVED;	return true;	animeffect
 script-relevance-not-asked	script.c	  *relevant = gtext_anim_effect_is_relevant(&out->computed, s.play_state, s.playback_rate) && s.replace_state != GTEXT_ANIM_REPLACE_REMOVED;	  *relevant = true;	animeffect
 script-pending-task-not-run-by-the-frame	world.c	        (void)gtext_anim_animation_run_pending(world->controls[i].animation, now);	        (void)now;	animeffect
@@ -218,3 +218,7 @@ css-animation-of-another-owner-takes-a-place-of-the-list	css_anim_sample.c	scrip
 commit-keeps-the-styles-higher-css-animations	script.c	  if (st == GTEXT_CSS_OK && committing && self_place != (size_t)-1 && key_length == 0) {	  if (0) {	animeffect
 commit-orders-css-animations-by-their-ids	script.c	      if (place != (size_t)-1 ? place > self_place : composite_higher(c, w)) {	      if (composite_higher(c, w)) {	animeffect
 effect-key-of-a-pseudo-element-is-its-name	cssom_computed.c	  while (skip < n && skip < 2 && text[skip] == ':') {\n    skip++;\n  }\n  char * copy = gtext_allocator_malloc(allocator, n - skip + 1);	  while (skip < n && skip < 2 && text[skip] == ':') {\n    skip++;\n  }\n  for (size_t q = skip; q < n; q++) {\n    if (text[q] == '(') {\n      n = q;\n    }\n  }\n  char * copy = gtext_allocator_malloc(allocator, n - skip + 1);	animeffect
+anim-cancel-forgets-the-time-it-had	animation.c	    a->idle_from = current_time(a, now, true);\n    reset_pending_tasks(a);	    a->idle_from = UNRESOLVED;\n    reset_pending_tasks(a);	animanim
+anim-losing-a-timeline-forgets-the-time-it-had	animation.c	  if (kind == GTEXT_ANIM_TIMELINE_NONE && play_state(a, now) != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {	  if (0) {	animanim
+anim-css-cancel-reports-the-last-frame-not-the-cancel	css_animations.c	active_time_both_at(c, idle_from) : c->active_both;	c->active_both : c->active_both;	animworld
+anim-css-active-time-of-an-idled-animation-is-zero	css_animations.c	  if (!cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	  if (0 && !cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	animworld

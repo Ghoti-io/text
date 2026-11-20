@@ -44,6 +44,7 @@ struct GTEXT_Anim_Animation {
   GTEXT_Anim_Effect_Timing timing;
   double effect_end;
   GTEXT_Anim_Time hold, start, previous_current;
+  GTEXT_Anim_Time idle_from;          ///< The current time the animation had when script last made it idle (`cancel()`, or a timeline it lost): the moment CSS Animations 2 and CSS Transitions 2 measure a cancellation at.
   double rate;
   bool has_pending_rate;
   double pending_rate;
@@ -424,6 +425,7 @@ static void reset_pending_tasks(GTEXT_Anim_Animation * a) {
 /* "Cancel an animation". */
 static void do_cancel(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now) {
   if (play_state(a, now) != GTEXT_ANIM_PLAY_IDLE) {
+    a->idle_from = current_time(a, now, true);
     reset_pending_tasks(a);
     if (a->finished == GTEXT_ANIM_PROMISE_PENDING) {
       a->finished = GTEXT_ANIM_PROMISE_REJECTED;
@@ -554,6 +556,7 @@ GTEXT_Anim_Status gtext_anim_animation_new(const GTEXT_Allocator * allocator, GT
   a->hold = UNRESOLVED;
   a->start = UNRESOLVED;
   a->previous_current = UNRESOLVED;
+  a->idle_from = UNRESOLVED;
   a->replace = GTEXT_ANIM_REPLACE_ACTIVE;
   a->ready_generation = 1;
   a->ready = GTEXT_ANIM_PROMISE_RESOLVED;
@@ -584,12 +587,24 @@ GTEXT_Anim_Status gtext_anim_animation_set_timeline(GTEXT_Anim_Animation * a, GT
   if (kind == GTEXT_ANIM_TIMELINE_PROGRESS || a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS) {
     return GTEXT_ANIM_NOT_SUPPORTED;
   }
+  if (kind == GTEXT_ANIM_TIMELINE_NONE && play_state(a, now) != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {
+    /* an animation that loses its timeline while it plays has no current time any more: it is idle, from the time it had */
+    a->idle_from = current_time(a, now, true);
+  }
   a->timeline = kind;
   if (a->start.resolved) {
     a->hold = UNRESOLVED;
   }
   update_finished(a, now, false, false);
   return GTEXT_ANIM_OK;
+}
+
+bool gtext_anim_animation_idle_from(const GTEXT_Anim_Animation * a, GTEXT_Anim_Time * out) {
+  if (!a || !out || !a->idle_from.resolved) {
+    return false;
+  }
+  *out = a->idle_from;
+  return true;
 }
 
 GTEXT_Anim_Status gtext_anim_animation_set_effect(GTEXT_Anim_Animation * a, const GTEXT_Anim_Effect_Timing * timing, GTEXT_Anim_Time now) {

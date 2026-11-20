@@ -60,7 +60,7 @@ typedef struct {
   GTEXT_Anim_Phase phase;             ///< The phase the last frame left it in (idle until a frame sees it).
   double iteration;                   ///< The current iteration of the last frame, when its phase was active.
   GTEXT_Anim_Animation * m;           ///< Borrowed: the Animation that holds its timing state once script has touched it (gtext_anim_css_set_bind()); NULL before. The owner of the set owns it.
-  double active_both;                 ///< The active time with a fill of both at the last frame that saw a current time (what an animationcancel reports when the animation is cancelled by script).
+  double active_both;                 ///< The active time with a fill of both at the last frame that saw a current time (what an animationcancel reports when the animation is cancelled by script and no moment of the cancellation is known).
   uint32_t css_task_gen;              ///< The ready generation of the Animation when the style change event made that task: a task of a later generation is script's.
   bool replaced;                      ///< Script replaced the effect of the Animation (gtext_anim_css_set_replace()): the timing is the Animation's, and the style's timing properties and `@keyframes` are not reflected.
   bool has_effect;                    ///< When `replaced`: the Animation has an effect (it does not when script set it to null: CSS Animations 2, "A CSS Animation that does not have an associated effect ...").
@@ -349,15 +349,25 @@ static GTEXT_CSS_Status gone_reserve(GTEXT_Anim_Css_Set * s, size_t more) {
   return GTEXT_CSS_OK;
 }
 
-/// "The active time of the animation at the moment it was cancelled calculated using a fill mode of both", in ms.
-static double active_time_both(const ca_t * c, double now) {
+/// "The active time of the animation at the moment it was cancelled calculated using a fill mode of both", in ms, for an animation whose current time is `cur`.
+static double active_time_both_at(const ca_t * c, GTEXT_Anim_Time cur) {
   GTEXT_Anim_Effect_Timing t = ca_timing(c);
   t.fill = GTEXT_ANIM_FILL_BOTH;
   GTEXT_Anim_Computed_Timing ct;
-  if (gtext_anim_computed_timing(&t, cur_of(c, now), rate_of(c), false, &ct) != GTEXT_ANIM_OK || !ct.in_effect) {
+  if (gtext_anim_computed_timing(&t, cur, rate_of(c), false, &ct) != GTEXT_ANIM_OK || !ct.in_effect) {
     return 0.0;
   }
   return ct.active_time;
+}
+
+/// The same at the time `now` of the timeline; for an Animation script made idle, at the current time it had then (it has none now).
+static double active_time_both(const ca_t * c, double now) {
+  GTEXT_Anim_Time cur = cur_of(c, now);
+  GTEXT_Anim_Time idle_from;
+  if (!cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {
+    cur = idle_from;
+  }
+  return active_time_both_at(c, cur);
 }
 
 /// Whether an animation that is cancelled owes an `animationcancel`: "not idle and not after -> idle".
@@ -959,10 +969,13 @@ GTEXT_CSS_Status gtext_anim_css_set_frame(GTEXT_Anim_Css_Set * s, double time_ms
     const double delay = ctm.delay;
     const bool cancelled_by_api = to == GTEXT_ANIM_PHASE_IDLE && from != GTEXT_ANIM_PHASE_IDLE && from != GTEXT_ANIM_PHASE_AFTER;
     if (cancelled_by_api) {
-      /* "before or active -> idle: animationcancel", the elapsed time being the active time (fill of both) at the moment it was cancelled: the last the frames saw */
-      emit(events, c, GTEXT_ANIM_EVENT_ANIMATIONCANCEL, c->active_both, (GTEXT_Anim_Time){true, time_ms});
+      /* "before or active -> idle: animationcancel", the elapsed time being "the active time of the animation at the moment it was canceled calculated using a fill mode of both": the current
+         time the Animation had when script cancelled it, else the last the frames saw */
+      GTEXT_Anim_Time idle_from;
+      const double at_cancel = c->m && gtext_anim_animation_idle_from(c->m, &idle_from) ? active_time_both_at(c, idle_from) : c->active_both;
+      emit(events, c, GTEXT_ANIM_EVENT_ANIMATIONCANCEL, at_cancel, (GTEXT_Anim_Time){true, time_ms});
     }
-    else if (cur.resolved) {
+    if (cur.resolved) {
       c->active_both = active_time_both(c, time_ms);
     }
     /* "interval start" and "interval end" of CSS Animations 2, "Event dispatch" */

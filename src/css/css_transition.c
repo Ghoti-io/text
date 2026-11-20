@@ -61,7 +61,7 @@ typedef struct {
   uint32_t css_task_gen;      ///< the ready generation of the Animation when that task was made: a task of a later generation is script's
   bool replaced;              ///< script replaced the effect of its Animation (gtext_css_transition_set_replace()): its effect is script's, which the stack of the style has, and the transition applies no value of its own
   bool pending_phase;         ///< the phase the last frame left it in is "pending" (the phase before the effect, with a play task waiting), which a frame that finds the task run moves on from
-  double active_both;         ///< the active time with a fill of both at the last frame that saw a current time (what a transitioncancel reports when script cancelled the Animation)
+  double active_both;         ///< the active time with a fill of both at the last frame that saw a current time (what a transitioncancel reports when script cancelled the Animation and no moment of the cancellation is known)
 } tr_t;
 
 /// A transition that left the running set and has an event the next frame owes: a transitioncancel (cancelled after a frame saw it begin and before it ended), or the events up to transitionend
@@ -516,12 +516,16 @@ static double tr_active_both(const tr_t * t, GTEXT_Anim_Time local, double rate)
 }
 
 /// The active time (fill both) a cancellation at `now` reports: for a record that holds its own timing the time since the style change event clamped to the effect, for one an Animation holds
-/// the active time at its current time, or at the last frame's when script already made it idle.
+/// the active time at its current time, or at the moment script made it idle.
 static double tr_elapsed_at(const tr_t * t, double now) {
   if (!t->m) {
     return clamp_range(now - t->start_time, 0, t->end_time - t->start_time);
   }
   const GTEXT_Anim_Animation_State s = m_state(t, now);
+  GTEXT_Anim_Time idle_from;
+  if (!s.current_time.resolved && gtext_anim_animation_idle_from(t->m, &idle_from)) {
+    return tr_active_both(t, idle_from, s.playback_rate);   /* script made it idle: its current time at that moment */
+  }
   return s.current_time.resolved ? tr_active_both(t, s.current_time, s.playback_rate) : t->active_both;
 }
 
@@ -1882,11 +1886,18 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
       }
       const GTEXT_CSS_Transition_Phase from = t->phase;
       size_t n;
+      /* "the active time of the animation at the moment it was canceled calculated using a fill mode of both": the current time the Animation had when script cancelled it, else the last the frames saw */
+      GTEXT_Anim_Time idle_from;
+      const double at_cancel = gtext_anim_animation_idle_from(t->m, &idle_from) ? tr_active_both(t, idle_from, ms.playback_rate) : t->active_both;
+      const bool owes_cancel = from != GTEXT_CSS_TRANSITION_PHASE_IDLE && from != GTEXT_CSS_TRANSITION_PHASE_AFTER;
+      double base, inv;
+      bool valid;
+      tr_sched_basis(t, &ms, &base, &inv, &valid);
       if (to == GTEXT_CSS_TRANSITION_PHASE_IDLE) {
-        /* "not idle and not after -> idle: transitioncancel", with "the active time of the animation at the moment it was canceled calculated using a fill mode of both" (the last the frames saw) */
-        n = from != GTEXT_CSS_TRANSITION_PHASE_IDLE && from != GTEXT_CSS_TRANSITION_PHASE_AFTER ? 1 : 0;
+        /* "not idle and not after -> idle: transitioncancel" */
+        n = owes_cancel ? 1 : 0;
         type[0] = GTEXT_CSS_TRANSITION_EVENT_CANCEL;
-        elapsed[0] = t->active_both;
+        elapsed[0] = at_cancel;
         ideal[0] = -1.0;
       }
       else {
@@ -1895,9 +1906,6 @@ static GTEXT_CSS_Status set_frame(GTEXT_CSS_Transition_Set * set, double time_ms
         n = phase_events(from, to, ed, ea, ee, type, elapsed, ideal);
         t->active_both = tr_active_both(t, ms.current_time, ms.playback_rate);
       }
-      double base, inv;
-      bool valid;
-      tr_sched_basis(t, &ms, &base, &inv, &valid);
       sched_fill(n, ideal, base, inv, valid, time_ms, sched);
       events_add(events, t->id, t->generation, t->prop, t->pname, t->lpn, n, type, elapsed, sched);
       t->pending_phase = to == GTEXT_CSS_TRANSITION_PHASE_BEFORE && ms.pending && (!ready || from == GTEXT_CSS_TRANSITION_PHASE_IDLE || t->pending_phase);

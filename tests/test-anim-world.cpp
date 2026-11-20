@@ -583,6 +583,58 @@ TEST(AnimWorldControl, CancelByScriptIsAnAnimationCancelAndACancelEventAndTheAni
   EXPECT_EQ(w.list("#t"), "") << "an idle animation is not relevant";
 }
 
+/* "The active time of the animation at the moment it was cancelled": a page that seeks and cancels in one task (WPT css-animations/event-dispatch, "Active -> Idle, calling Animation.cancel()") has the
+   cancellation measured at the seek, not at the last frame or the one that reports it. */
+TEST(AnimWorldControl, CancelAfterASeekReportsTheTimeOfTheSeekNotTheTimeTheFramesSaw) {
+  Wd w(page(std::string(kKeys) + "#t { animation: a 1s linear }"));
+  w.at(0);
+  w.flush("#t");
+  Ctl c(w);
+  w.at(0);
+  w.frame();
+  w.at(300);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_set_current_time(c.a, GTEXT_Anim_Time{true, 500.0}, c.now()), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_cancel(c.a, c.now()), GTEXT_ANIM_OK);
+  w.at(316);
+  const std::string f = w.frame();
+  EXPECT_NE(f.find("animationcancel:a:0.5@"), std::string::npos) << f;
+}
+
+TEST(AnimWorldControl, LosingTheTimelineAfterASeekCancelsAtTheSeek) {
+  Wd w(page(std::string(kKeys) + "#t { animation: a 1s linear }"));
+  w.at(0);
+  w.flush("#t");
+  Ctl c(w);
+  w.at(0);
+  w.frame();
+  w.at(300);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_set_current_time(c.a, GTEXT_Anim_Time{true, 100.0}, c.now()), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_timeline(c.a, GTEXT_ANIM_TIMELINE_NONE, c.now()), GTEXT_ANIM_OK);
+  w.at(316);
+  const std::string f = w.frame();
+  EXPECT_NE(f.find("animationcancel:a:0.1@"), std::string::npos) << f;
+}
+
+TEST(AnimWorldControl, AStyleChangeThatRemovesTheNameAfterScriptCancelledReportsTheTimeOfTheScriptsCancel) {
+  /* the Animation script cancelled has no current time when the style change terminates it, and the cancellation is still the one at the moment script made: 0.2 s into it */
+  Wd w(page(std::string(kKeys) + "#t { animation: a 1s linear } #t.off { animation: none }"));
+  w.at(0);
+  w.flush("#t");
+  Ctl c(w);
+  w.at(0);
+  w.frame();
+  w.at(200);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_cancel(c.a, c.now()), GTEXT_ANIM_OK);
+  w.at(300);
+  w.set_class("#t", "off");
+  w.flush("#t");
+  const std::string f = w.frame();
+  EXPECT_NE(f.find("animationcancel:a:0.2@"), std::string::npos) << f;
+}
+
 TEST(AnimWorldControl, ReverseRunsTheAnimationBackwardsFromItsEnd) {
   Wd w(page(std::string(kKeys) + "#t { animation: a 1s linear }"));
   w.at(0);
@@ -878,6 +930,23 @@ TEST(AnimWorldTransitionControl, CancelByScriptLeavesTheTransitionInTheSetWithNo
   EXPECT_EQ(w.running("#t"), 1u) << "still in the set of running transitions";
 }
 
+TEST(AnimWorldTransitionControl, CancelAfterASeekReportsTheTimeOfTheSeek) {
+  /* css-transitions/event-dispatch "Active -> Idle, no delay (Animation.timeline = null)": the page seeks and loses the timeline in one task */
+  Wd w(tpage());
+  start(w);
+  TCtl c(w);
+  w.at(0);
+  w.frame();
+  w.at(30);
+  w.frame();
+  ASSERT_EQ(gtext_anim_animation_set_current_time(c.a, GTEXT_Anim_Time{true, 60.0}, c.now()), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_set_timeline(c.a, GTEXT_ANIM_TIMELINE_NONE, c.now()), GTEXT_ANIM_OK);
+  gtext_anim_world_touch(w.world);
+  w.at(46);
+  const std::string f = w.frame();
+  EXPECT_NE(f.find("transitioncancel:width:0.06@"), std::string::npos) << f << " (the active time at the seek, not the 0.03 of the last frame)";
+}
+
 TEST(AnimWorldTransitionControl, ACancelledTransitionCanBePlayedAgainAndAnimatesFromItsStartValueAtOnce) {
   /* CSSTransition-canceling: "After canceling a transition, it can still be re-used" */
   Wd w(tpage());
@@ -912,7 +981,7 @@ TEST(AnimWorldTransitionControl, ATransitionAFrameSawIdleRunsAgainWhenItIsPlayed
   w.at(40);
   ASSERT_EQ(gtext_anim_animation_cancel(c.a, c.now()), GTEXT_ANIM_OK);
   gtext_anim_world_touch(w.world);
-  EXPECT_EQ(w.frame(), "transitioncancel:width:0@40 cancel::0@40");
+  EXPECT_EQ(w.frame(), "transitioncancel:width:0.04@40 cancel::0@40") << "the active time at the moment of the cancellation (40 ms), not the 0 the frame at 0 saw";
   ASSERT_EQ(gtext_anim_animation_play(c.a, c.now()), GTEXT_ANIM_OK);
   gtext_anim_world_touch(w.world);
   w.at(56);

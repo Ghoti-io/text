@@ -165,6 +165,13 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_animation_get_timing(const GTEXT_Anim_Ani
  */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * animation, GTEXT_Anim_Effect * effect, GTEXT_Anim_Time now);
 
+/**
+ * @brief The current time the animation had when script last made it idle (`cancel()`, or the loss of its timeline while it played), which is the moment "the active time of the animation at the moment it
+ * was canceled" of CSS Animations 2 and CSS Transitions 2 (Event dispatch) is measured at: the frame that sees the animation idle no longer has a current time to read.
+ * @return false when script has not made it idle (nothing is written); true with the time in `out`.
+ */
+GTEXT_API bool gtext_anim_animation_idle_from(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Time * out);
+
 /** @brief The state at a time. */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_state(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Time now, GTEXT_Anim_Animation_State * out);
 
