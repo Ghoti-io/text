@@ -2,9 +2,9 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	5585
-# tests	25616
+# tests	28187
 # calls	14691
-# calls-differ-pages	1140
+# calls-differ-pages	1156
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/adjacent-to-relpos-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html	1	1	layout-geometry,reftest	
@@ -548,16 +548,16 @@ css/css-animations/sample-on-last-keyframe.html	1	1	animation-model,computed,fun
 css/css-animations/stability/animation-event-destroy-renderer.html	1	1	animation-model,function,loop,timing	/common/gc.js
 css/css-animations/style-animation-parsing.html	5	5	function	
 css/css-animations/svg-color-visited-currentcolor.html	3	3	computed,function	
-css/css-animations/text-decoration-inset-auto.html	10	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-animations/text-decoration-inset-auto.html	90	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
 css/css-animations/transition-ready-time-offscreen.html	1	1	animation-model,function,timing	
 css/css-backgrounds/animations/background-color-animation-non-zero-size-element-change-to-zero.html	1	1	function,reftest,timing	/common/reftest-wait.js
 css/css-backgrounds/animations/background-color-animation-zero-size-element-change-to-non-zero.html	1	1	function,reftest,timing	/common/reftest-wait.js
 css/css-backgrounds/animations/background-color-transition-colormix.html	2	1	animation-model,computed,function,loop,timing	/web-animations/testcommon.js
 css/css-backgrounds/animations/background-color-transition.html	1	1	function,reftest,timing	/common/reftest-wait.js
-css/css-backgrounds/animations/border-color-interpolation.html	6	6	computed,function	/css/support/interpolation-testcommon.js
+css/css-backgrounds/animations/border-color-interpolation.html	144	6	computed,function	/css/support/interpolation-testcommon.js
 css/css-backgrounds/animations/border-image-slice-interpolation-stability.html	1	1	animation-model,computed,function,timing	
-css/css-backgrounds/animations/border-radius-interpolation.html	8	8	computed,function	/css/support/interpolation-testcommon.js
-css/css-backgrounds/animations/border-width-interpolation.html	10	10	computed,function	/css/support/interpolation-testcommon.js
+css/css-backgrounds/animations/border-radius-interpolation.html	196	8	computed,function	/css/support/interpolation-testcommon.js
+css/css-backgrounds/animations/border-width-interpolation.html	256	10	computed,function	/css/support/interpolation-testcommon.js
 css/css-backgrounds/animations/border-width-transition-with-style-change.html	1	1	animation-model,function,loop,timing,typed-om	/css/css-transitions/support/helper.js
 css/css-backgrounds/animations/invalidation/background-color-transition-obscured.html	1	1	animation-model,function,reftest,timing	/common/reftest-wait.js
 css/css-backgrounds/animations/invalidation/background-color-transition-with-delay.html	1	1	animation-model,function,reftest,timing	/common/reftest-wait.js
@@ -677,8 +677,8 @@ css/css-break/chrome-bug-1287342-crash.html	1	1	crash,layout-geometry
 css/css-break/chrome-bug-1288769-000-crash.html	1	1	crash,layout-geometry	
 css/css-break/chrome-bug-1288769-001-crash.html	1	1	crash,layout-geometry	
 css/css-break/chrome-bug-1318455-crash.html	1	1	crash,function,timing	
-css/css-break/flexbox/auto-block-size-with-max-block-size-dynamic.html	2	2	function,layout-geometry,loop	
-css/css-break/flexbox/auto-block-size-with-max-block-size.html	3	2	function,layout-geometry,loop	
+css/css-break/flexbox/auto-block-size-with-max-block-size-dynamic.html	6	2	function,layout-geometry,loop	
+css/css-break/flexbox/auto-block-size-with-max-block-size.html	52	2	function,layout-geometry,loop	
 css/css-break/flexbox/fixed-flex-item-inside-abs-flex-in-multicol-crash.html	1	1	crash,layout-geometry	
 css/css-break/flexbox/increase-fragmentainer-size-flex-item-trailing-margin.html	1	1	layout-geometry,reftest	
 css/css-break/float-012.html	1	1	layout-geometry,reftest	
@@ -773,7 +773,7 @@ css/css-cascade/revert-val-010.html	1	1	animation-model,computed,function,timing
 css/css-cascade/revert-val-011.html	3	3	computed,function,layout-geometry	
 css/css-cascade/scope-container.html	1	1	computed,function	
 css/css-cascade/scope-cssom.html	13	13	function,sheets	
-css/css-cascade/scope-declarations.html	4	4	computed,function,loop,sheets	
+css/css-cascade/scope-declarations.html	5	4	computed,function,loop,sheets	
 css/css-cascade/scope-deep.html	4	1	computed,function,loop	
 css/css-cascade/scope-evaluation.html	27	1	computed,function	
 css/css-cascade/scope-focus.html	4	4	computed,function,input-driver,layout-geometry,timing	
@@ -1459,9 +1459,9 @@ css/css-font-loading/fontface-css-connected-descriptors.html	1	12	fonts,function
 css/css-font-loading/fontface-descriptor-updates-2.html	3	3	fonts,function,layout-geometry,loop,timing	
 css/css-font-loading/fontfaceset-check-error-status.html	1	1	fonts,function,layout-geometry,timing	
 css/css-fonts/animations/font-palette-animation-not-specified-endpoints.html	2	2	animation-model,computed,fonts,function,timing	
-css/css-fonts/animations/font-palette-interpolation.html	6	6	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
-css/css-fonts/animations/font-stretch-interpolation.html	10	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
-css/css-fonts/animations/font-style-interpolation.html	6	6	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-palette-interpolation.html	114	6	animation-model,computed,function,loop,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-stretch-interpolation.html	185	10	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
+css/css-fonts/animations/font-style-interpolation.html	129	6	animation-model,computed,function,timing	/css/support/interpolation-testcommon.js
 css/css-fonts/animations/multiple-elements-font-palette-animation.html	2	2	animation-model,computed,fonts,function,timing	
 css/css-fonts/animations/system-fonts.html	2	1	computed,function,loop	/css/support/interpolation-testcommon.js
 css/css-fonts/calc-in-font-variation-settings.html	2	2	computed,function	
@@ -1806,7 +1806,7 @@ css/css-grid/grid-lanes/invalidation/grid-lanes-row-tracks-recompute-child-posit
 css/css-grid/grid-lanes/item-placement/fit-tolerance/fit-tolerance-dynamic-update.html	1	1	function,reftest	
 css/css-grid/grid-lanes/item-placement/grid-lanes-rows-with-grid-width-changed.html	1	1	layout-geometry,reftest	
 css/css-grid/grid-lanes/items/column-automatic-minimum-for-auto.html	2	4	computed,fonts,function,timing	
-css/css-grid/grid-lanes/items/column-fit-content-percentage.html	1	1	computed,function,layout-geometry,loop	
+css/css-grid/grid-lanes/items/column-fit-content-percentage.html	20	1	computed,function,layout-geometry,loop	
 css/css-grid/grid-lanes/items/column-flex-track-intrinsic-sizes.html	105	1	function	../../grid-definition/support/testing-utils.js
 css/css-grid/grid-lanes/items/column-intrinsic-track-sizes.html	1	1	fonts,function,timing	../../grid-definition/support/testing-utils.js
 css/css-grid/grid-lanes/items/column-minimum-contribution-with-percentages.html	8	1	computed,function	
@@ -1898,7 +1898,7 @@ css/css-grid/layout-algorithm/flex-sizing-rows-min-max-height-002.html	14	14	com
 css/css-grid/layout-algorithm/grid-auto-row-regrows-after-container-height-shrinks-001.html	1	1	function,layout-geometry	
 css/css-grid/layout-algorithm/grid-automatic-minimum-for-auto-columns-001.html	2	4	computed,fonts,function,timing	
 css/css-grid/layout-algorithm/grid-automatic-minimum-for-auto-rows-001.html	2	4	computed,fonts,function,timing	
-css/css-grid/layout-algorithm/grid-fit-content-percentage.html	1	1	computed,function,layout-geometry,loop	
+css/css-grid/layout-algorithm/grid-fit-content-percentage.html	20	1	computed,function,layout-geometry,loop	
 css/css-grid/layout-algorithm/grid-flex-rows-container-height-change-001.html	2	1	layout-geometry	/resources/check-layout-th.js
 css/css-grid/layout-algorithm/grid-flex-track-intrinsic-sizes-001.html	30	1	function	../grid-definition/support/testing-utils.js
 css/css-grid/layout-algorithm/grid-flex-track-intrinsic-sizes-002.html	5	1	function	../grid-definition/support/testing-utils.js
@@ -2755,14 +2755,14 @@ css/css-pseudo/highlight-cascade/highlight-cascade-currentcolor-color-mix.html	2
 css/css-pseudo/highlight-cascade/highlight-cascade-parent-style-change.html	1	1	computed,function	
 css/css-pseudo/highlight-cascade/highlight-cascade-shadow-boundary.html	2	2	computed,function,shadow	
 css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-inheritance.html	6	1	computed,function,loop	
-css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-visited.html	1	1	computed,function,loop	
-css/css-pseudo/highlight-cascade/highlight-currentcolor-computed.html	1	1	computed,function,loop	
+css/css-pseudo/highlight-cascade/highlight-currentcolor-computed-visited.html	12	1	computed,function,loop	
+css/css-pseudo/highlight-cascade/highlight-currentcolor-computed.html	12	1	computed,function,loop	
 css/css-pseudo/highlight-cascade/highlight-currentcolor-root-implicit-default-001.html	1	1	computed,reftest	
 css/css-pseudo/highlight-cascade/highlight-currentcolor-root-implicit-default-002.html	1	1	computed,reftest	
 css/css-pseudo/highlight-cascade/highlight-pseudos-computed-search-text.tentative.html	8	2	computed,function,loop	
 css/css-pseudo/highlight-cascade/highlight-pseudos-computed.html	41	3	computed,function,loop	
-css/css-pseudo/highlight-cascade/highlight-pseudos-inheritance-computed-001.html	1	1	computed,function,loop	
-css/css-pseudo/highlight-cascade/highlight-pseudos-visited-computed-001.html	1	1	computed,function,loop	
+css/css-pseudo/highlight-cascade/highlight-pseudos-inheritance-computed-001.html	12	1	computed,function,loop	
+css/css-pseudo/highlight-cascade/highlight-pseudos-visited-computed-001.html	12	1	computed,function,loop	
 css/css-pseudo/highlight-custom-properties-dynamic-001.html	1	1	function,reftest,timing	
 css/css-pseudo/highlight-painting-soft-hyphens-002-crash.html	1	1	crash	
 css/css-pseudo/highlight-styling-005.html	1	1	function,reftest,timing	/common/reftest-wait.js,support/selections.js
@@ -4447,7 +4447,7 @@ css/css-ui/outline-018.html	1	1	computed,function,timing
 css/css-ui/outline-auto-dynamic-change.html	1	1	function,reftest	
 css/css-ui/outline-width-rounding.tentative.html	4	1	computed,function,loop	
 css/css-ui/parsing/box-sizing-computed.html	2	2	computed	/css/support/computed-testcommon.js
-css/css-ui/parsing/canonical-order-outline-sub-properties-001.html	2	1	computed,function	
+css/css-ui/parsing/canonical-order-outline-sub-properties-001.html	26	1	computed,function	
 css/css-ui/parsing/caret-color-computed.html	9	9	computed	/css/support/computed-testcommon.js
 css/css-ui/parsing/cursor-computed.html	39	39	computed	/css/support/computed-testcommon.js
 css/css-ui/parsing/field-sizing-computed.html	2	2	computed	/css/support/computed-testcommon.js
@@ -4485,7 +4485,7 @@ css/css-ui/webkit-appearance-progress-bar-002.html	1	1	layout-geometry,reftest
 css/css-ui/webkit-appearance-property.html	15	15	function	
 css/css-ui/webkit-appearance-serialization.html	3	3	function,sheets	
 css/css-values/absolute-length-units-001.html	7	1	computed,function,loop	
-css/css-values/animations/calc-interpolation.html	7	6	computed,function	/css/support/interpolation-testcommon.js
+css/css-values/animations/calc-interpolation.html	140	6	computed,function	/css/support/interpolation-testcommon.js
 css/css-values/animations/line-height-lh-transition.html	2	1	computed,function,layout-geometry,timing	
 css/css-values/attr-IACVT.html	1	1	computed,function	
 css/css-values/attr-all-types.html	137	3	computed,function,loop	
@@ -4586,7 +4586,7 @@ css/css-values/lh-rlh-on-root-001.html	8	8	computed,function
 css/css-values/lh-rlh-percentage-line-height-with-zoom.html	6	1	function,layout-geometry,loop	
 css/css-values/lh-unit-004.html	1	1	computed,function	
 css/css-values/lh-unit-005.html	1	1	computed,function	
-css/css-values/line-break-ch-unit.html	2	2	function,layout-geometry,loop	
+css/css-values/line-break-ch-unit.html	194	2	function,layout-geometry,loop	
 css/css-values/minmax-angle-serialize.html	23	3	computed,function	../support/serialize-testcommon.js
 css/css-values/minmax-length-computed.html	82	1	function	../support/numeric-testcommon.js
 css/css-values/minmax-length-percent-computed.html	50	50		../support/numeric-testcommon.js
@@ -5497,27 +5497,27 @@ css/selectors/invalidation/first-child-last-child.html	2	2	computed,function,loo
 css/selectors/invalidation/focus-pseudo-classes-when-ancestor-changes.html	5	5	computed,function,layout-geometry	
 css/selectors/invalidation/fullscreen-pseudo-class-in-has.html	3	2	computed,frame-or-popup,function,input-driver,timing	
 css/selectors/invalidation/has-complexity.html	15	1	computed,function,loop	
-css/selectors/invalidation/has-css-nesting-shared.html	6	1	computed,function	
-css/selectors/invalidation/has-in-adjacent-position.html	43	1	computed,function	
-css/selectors/invalidation/has-in-ancestor-position.html	48	1	computed,function	
+css/selectors/invalidation/has-css-nesting-shared.html	12	1	computed,function	
+css/selectors/invalidation/has-in-adjacent-position.html	295	1	computed,function	
+css/selectors/invalidation/has-in-ancestor-position.html	337	1	computed,function	
 css/selectors/invalidation/has-in-is-non-subject-compound.html	3	3	computed,function	
-css/selectors/invalidation/has-in-parent-position.html	33	1	computed,function	
-css/selectors/invalidation/has-in-sibling-position.html	43	1	computed,function	
-css/selectors/invalidation/has-invalidation-after-removing-non-first-element.html	4	1	computed,function	
-css/selectors/invalidation/has-invalidation-first-in-sibling-chain.html	3	1	computed,function,loop	
+css/selectors/invalidation/has-in-parent-position.html	211	1	computed,function	
+css/selectors/invalidation/has-in-sibling-position.html	295	1	computed,function	
+css/selectors/invalidation/has-invalidation-after-removing-non-first-element.html	2	1	computed,function	
+css/selectors/invalidation/has-invalidation-first-in-sibling-chain.html	12	1	computed,function,loop	
 css/selectors/invalidation/has-invalidation-for-wiping-an-element.html	10	1	computed,function	
 css/selectors/invalidation/has-non-identifying-compound-insertion.html	6	2	computed,function	
 css/selectors/invalidation/has-pseudo-element-subject-child-mutation.html	4	4	computed,function	
 css/selectors/invalidation/has-pseudoclass-only.html	36	1	computed,function,loop	
 css/selectors/invalidation/has-shared-argument-multiple-rules.html	2	2	computed,function	
 css/selectors/invalidation/has-sibling-insertion-removal.html	28	1	computed,function	
-css/selectors/invalidation/has-sibling.html	42	1	computed,function	
+css/selectors/invalidation/has-sibling.html	71	1	computed,function	
 css/selectors/invalidation/has-side-effect.html	3	1	computed,function	
-css/selectors/invalidation/has-unstyled.html	8	1	computed,function	
+css/selectors/invalidation/has-unstyled.html	9	1	computed,function	
 css/selectors/invalidation/has-with-is-child-combinator.html	10	1	computed,function	
 css/selectors/invalidation/has-with-nesting-parent-containing-complex.html	40	3	computed,function,input-driver,timing	/resources/testdriver-actions.js
 css/selectors/invalidation/has-with-nesting-parent-containing-hover.html	1	1	computed,function,input-driver,layout-geometry,timing	/resources/testdriver-actions.js
-css/selectors/invalidation/has-with-not.html	17	1	computed,function	
+css/selectors/invalidation/has-with-not.html	21	1	computed,function	
 css/selectors/invalidation/has-with-nth-child.html	5	5	computed,function	
 css/selectors/invalidation/has-with-pseudo-class.html	18	1	computed,function	
 css/selectors/invalidation/heading-pseudo-class-in-has-with-headingoffset.html	31	4	computed,function	
@@ -5537,7 +5537,7 @@ css/selectors/invalidation/insert-sibling-004.html	1	1	computed,function
 css/selectors/invalidation/is-pseudo-containing-complex-in-has.html	217	6	computed,function	
 css/selectors/invalidation/is-pseudo-containing-sibling-relationship-in-has.html	21	21	computed,function	
 css/selectors/invalidation/is-where-pseudo-containing-hard-pseudo-and-never-matching.html	8	3	computed,function,layout-geometry	
-css/selectors/invalidation/is-where-pseudo-containing-hard-pseudo.html	10	5	computed,function	
+css/selectors/invalidation/is-where-pseudo-containing-hard-pseudo.html	20	5	computed,function	
 css/selectors/invalidation/is.html	8	7	computed,function,layout-geometry	
 css/selectors/invalidation/link-pseudo-class-in-has.html	2	2	computed,function,input-driver	
 css/selectors/invalidation/link-pseudo-in-has.html	1	1	computed,function,timing	
