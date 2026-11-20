@@ -95,9 +95,13 @@ struct GTEXT_Anim_Css_Set {
   uint64_t version;
   uint64_t next_id;
   uint64_t lost;
+  void *rplan, *rtaken, *rnext;       ///< The scratch arrays of the next update, made ahead of it (gtext_anim_css_set_reserve()), for `rne` effects and `rn` animations.
+  size_t rne, rn;
 };
 
 enum { PENDING_NONE = 0, PENDING_PLAY = 1, PENDING_PAUSE = 2 };
+
+static void reserved_free(GTEXT_Anim_Css_Set * s);
 
 /* ---- the owned parts ---------------------------------------------------------------------------------------------------------------------------- */
 
@@ -197,6 +201,7 @@ void gtext_anim_css_set_free(GTEXT_Anim_Css_Set * s) {
     return;
   }
   gtext_anim_css_set_clear(s);
+  reserved_free(s);
   GTEXT_Allocator a = s->alloc;
   gtext_allocator_free(&a, s->a);
   gtext_allocator_free(&a, s->gone);
@@ -420,6 +425,36 @@ static GTEXT_CSS_Status plan_easing(const GTEXT_Allocator * a, plan_t * p, const
   return GTEXT_CSS_OK;
 }
 
+static void reserved_free(GTEXT_Anim_Css_Set * s) {
+  GTEXT_Allocator a = s->alloc;
+  gtext_allocator_free(&a, s->rplan);
+  gtext_allocator_free(&a, s->rtaken);
+  gtext_allocator_free(&a, s->rnext);
+  s->rplan = s->rtaken = s->rnext = NULL;
+}
+
+GTEXT_CSS_Status gtext_anim_css_set_reserve(GTEXT_Anim_Css_Set * s, const GTEXT_CSS_Anim_List * list) {
+  if (!s) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  const size_t ne = gtext_css_anim_list_count(list);
+  if (s->rplan && s->rne == ne && s->rn == s->n) {
+    return GTEXT_CSS_OK;
+  }
+  reserved_free(s);
+  GTEXT_Allocator * al = &s->alloc;
+  s->rplan = gtext_allocator_calloc(al, ne ? ne : 1, sizeof(plan_t));
+  s->rtaken = gtext_allocator_calloc(al, s->n ? s->n : 1, sizeof(bool));
+  s->rnext = gtext_allocator_calloc(al, ne ? ne : 1, sizeof(ca_t));
+  if (!s->rplan || !s->rtaken || !s->rnext) {
+    reserved_free(s);
+    return GTEXT_CSS_E_OOM;
+  }
+  s->rne = ne;
+  s->rn = s->n;
+  return GTEXT_CSS_OK;
+}
+
 GTEXT_CSS_Status gtext_anim_css_set_update(GTEXT_Anim_Css_Set * s, const GTEXT_CSS_Anim_List * list, const GTEXT_CSS_Atrule_Set * keyframes, double time_ms, GTEXT_Anim_Css_Update * out) {
   if (!s || time_ms != time_ms) {
     return GTEXT_CSS_E_INVALID;
@@ -429,9 +464,21 @@ GTEXT_CSS_Status gtext_anim_css_set_update(GTEXT_Anim_Css_Set * s, const GTEXT_C
   }
   const GTEXT_Allocator * al = &s->alloc;
   const size_t ne = gtext_css_anim_list_count(list);
-  plan_t * plan = gtext_allocator_calloc((GTEXT_Allocator *)al, ne ? ne : 1, sizeof *plan);
-  bool * taken = gtext_allocator_calloc((GTEXT_Allocator *)al, s->n ? s->n : 1, sizeof *taken);
-  ca_t * next = gtext_allocator_calloc((GTEXT_Allocator *)al, ne ? ne : 1, sizeof *next);
+  plan_t * plan = NULL;
+  bool * taken = NULL;
+  ca_t * next = NULL;
+  if (s->rplan && s->rne == ne && s->rn == s->n) {
+    /* the arrays gtext_anim_css_set_reserve() made for this update: it has not to allocate them */
+    plan = s->rplan;
+    taken = s->rtaken;
+    next = s->rnext;
+    s->rplan = s->rtaken = s->rnext = NULL;
+  }
+  else {
+    plan = gtext_allocator_calloc((GTEXT_Allocator *)al, ne ? ne : 1, sizeof *plan);
+    taken = gtext_allocator_calloc((GTEXT_Allocator *)al, s->n ? s->n : 1, sizeof *taken);
+    next = gtext_allocator_calloc((GTEXT_Allocator *)al, ne ? ne : 1, sizeof *next);
+  }
   GTEXT_CSS_Status st = plan && taken && next ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   size_t np = 0, started = 0, updated = 0, cancelled = 0, owed = 0;
   for (size_t i = 0; i < ne && st == GTEXT_CSS_OK && np < MAX_ANIMS; i++) {

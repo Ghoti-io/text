@@ -117,6 +117,16 @@ GTEXT_API size_t gtext_anim_css_set_count(const GTEXT_Anim_Css_Set * set);
 GTEXT_API uint64_t gtext_anim_css_set_events_lost(const GTEXT_Anim_Css_Set * set);
 
 /**
+ * @brief Make ahead of gtext_anim_css_set_update() what it would allocate first, so that the update has no allocation to fail before it begins: a caller that makes a change of its own and then
+ * this update (the transition tracker, whose style change event is the transitions' update and then this one) can fail here, with nothing changed, and not after its own change was made. The next
+ * update for the same list takes the arrays; a call again for the same list changes nothing.
+ *
+ * @param set The set. @param list The list the update will be given (NULL for none).
+ * @return GTEXT_CSS_OK, GTEXT_CSS_E_OOM (nothing changed), GTEXT_CSS_E_INVALID.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_anim_css_set_reserve(GTEXT_Anim_Css_Set * set, const GTEXT_CSS_Anim_List * list);
+
+/**
  * @brief One style change event for one element: "update animations based on the computed values of the `animation-*` properties" (CSS Animations 2, "Animations" and "Owning element").
  *
  * Each effect of the list that uses the document timeline and has a `@keyframes` rule of its name is an animation: a new one is made (pending), an existing one of the same name (the n-th

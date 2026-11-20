@@ -169,6 +169,35 @@ TEST(AnimCssSet, WithoutKeyframesOrWithNoneThereIsNoAnimation) {
   EXPECT_EQ(gtext_anim_css_set_info(r.set, 0, 0, &i), GTEXT_CSS_E_INVALID);
 }
 
+/* A caller that makes a change of its own and then the update of the set (the transition tracker's style change event: the transitions' update, then this one) makes what the update allocates first, so that the
+   allocation can fail with nothing changed and not after the change of its own. The update takes the arrays, a second reserve for the same list is a no-op, and a set freed with them held frees them. */
+TEST(AnimCssSet, ReservingMakesTheArraysOfTheNextUpdateAheadOfIt) {
+  FaultAllocator fa;
+  GTEXT_Anim_Css_Set * set = nullptr;
+  ASSERT_EQ(gtext_anim_css_set_new(&fa.alloc, &set), GTEXT_CSS_OK);
+  const size_t before = fa.live.size();
+  for (size_t n = 1; n <= 3; n++) {
+    fa.arm(n);
+    EXPECT_EQ(gtext_anim_css_set_reserve(set, nullptr), GTEXT_CSS_E_OOM) << n;
+    fa.disarm();
+    EXPECT_EQ(fa.live.size(), before) << n << ": a reserve that fails keeps nothing";
+  }
+  ASSERT_EQ(gtext_anim_css_set_reserve(set, nullptr), GTEXT_CSS_OK);
+  EXPECT_GT(fa.live.size(), before);
+  fa.arm(1);
+  EXPECT_EQ(gtext_anim_css_set_reserve(set, nullptr), GTEXT_CSS_OK);
+  EXPECT_FALSE(fa.failed) << "a second reserve for the same list allocates nothing";
+  fa.arm(1);
+  EXPECT_EQ(gtext_anim_css_set_update(set, nullptr, nullptr, 0, nullptr), GTEXT_CSS_OK);
+  EXPECT_FALSE(fa.failed) << "the update has no array to allocate";
+  fa.disarm();
+  EXPECT_EQ(fa.live.size(), before + 1) << "and has freed what it used, and holds the animations' array that it made (the one it was given)";
+  ASSERT_EQ(gtext_anim_css_set_reserve(set, nullptr), GTEXT_CSS_OK);
+  gtext_anim_css_set_free(set);
+  EXPECT_TRUE(fa.live.empty()) << "a set freed with its reserve held frees it";
+  EXPECT_EQ(gtext_anim_css_set_reserve(nullptr, nullptr), GTEXT_CSS_E_INVALID);
+}
+
 /* The table of "Event dispatch": "idle or before -> active: animationstart" with the interval start, "active -> after: animationend" with the interval end; a positive delay keeps the start for later. */
 TEST(AnimCssSet, TheEventsAreStartAndEndAtTheirPhaseChanges) {
   Rig r;

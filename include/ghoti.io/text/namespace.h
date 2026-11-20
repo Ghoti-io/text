@@ -1746,6 +1746,7 @@
 #define gtext_anim_css_set_start_ids_after GHOTIIO_TEXT(gtext_anim_css_set_start_ids_after)
 #define gtext_anim_css_set_count GHOTIIO_TEXT(gtext_anim_css_set_count)
 #define gtext_anim_css_set_events_lost GHOTIIO_TEXT(gtext_anim_css_set_events_lost)
+#define gtext_anim_css_set_reserve GHOTIIO_TEXT(gtext_anim_css_set_reserve)
 #define gtext_anim_css_set_update GHOTIIO_TEXT(gtext_anim_css_set_update)
 #define gtext_anim_css_set_cancel_all GHOTIIO_TEXT(gtext_anim_css_set_cancel_all)
 #define gtext_anim_css_set_info GHOTIIO_TEXT(gtext_anim_css_set_info)

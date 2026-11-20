@@ -1876,7 +1876,11 @@ static GTEXT_CSS_Status tracker_unrender(GTEXT_CSSOM_Transition_Tracker * t, con
       continue;
     }
     const uint64_t was = gtext_css_transition_set_version(e->set), was_anims = gtext_anim_css_set_version(e->anims);
-    GTEXT_CSS_Status st = gtext_css_transition_set_cancel_all(e->set, t->time_ms);
+    /* the arrays of the animations' update first (a failure to make them changes nothing), then the transitions, then the animations */
+    GTEXT_CSS_Status st = gtext_anim_css_set_reserve(e->anims, NULL);
+    if (st == GTEXT_CSS_OK) {
+      st = gtext_css_transition_set_cancel_all(e->set, t->time_ms);
+    }
     if (st == GTEXT_CSS_OK) {
       /* "terminate running animations with this owning element" when its display is none */
       st = gtext_anim_css_set_cancel_all(e->anims, t->time_ms);
@@ -1945,32 +1949,42 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
       return st;
     }
   }
+  /* what the animations' update of this event needs, made before the transitions' update changes anything: a failure to make it leaves the element as it was (the update of the transitions is whole or
+     not at all, and so is this event up to the allocations the animations' own update makes for the animations it starts) */
+  GTEXT_CSS_Anim_List * list = NULL;
+  css_core * core = css_document_core(t->document);
+  if (st == GTEXT_CSS_OK && core->keyframes) {
+    st = gtext_css_anim_list_from_style(after, &t->alloc, &list);
+    if (st == GTEXT_CSS_E_UNSUPPORTED) {
+      st = GTEXT_CSS_OK;   /* a registry with no `animation-name`: no animations */
+      list = NULL;
+    }
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_anim_css_set_reserve(e->anims, list);
+  }
+  if (st != GTEXT_CSS_OK) {
+    gtext_css_anim_list_free(list);
+    gtext_css_computed_free(starting);
+    return st;
+  }
   tracker_bc bc = {t, element, pseudo, pseudo_length};
   st = css_transitions_update_with(after->cc, e->set, before, after, t->time_ms, tracker_before_change, &bc, NULL);
   gtext_css_computed_free(starting);
   if (st != GTEXT_CSS_OK) {
+    gtext_css_anim_list_free(list);
     return st;
   }
   note_ids(t, e);   /* the ids the update gave are taken, whether or not what follows it in this event succeeds */
   if (gtext_css_transition_set_version(e->set) != was) {
     t->version++;
   }
-  /* the CSS animations of the element, from the `animation-*` properties of the after-change style: made, updated and cancelled by the same event (CSS Animations 2, "Animations").
-     A failure here leaves the transitions updated and `before` unchanged: a retry runs the same update again, which a transition already running to the same end value takes as no change. */
+  /* the CSS animations of the element, from the `animation-*` properties of the after-change style: made, updated and cancelled by the same event (CSS Animations 2, "Animations"), from the list and
+     with the arrays made above. A failure here (an allocation of the update for an animation it starts) leaves the transitions updated and `before` unchanged: a retry runs the same update again, which a
+     transition already running to the same end value takes as no change. */
   {
-    css_core * core = css_document_core(t->document);
     const uint64_t was_anims = gtext_anim_css_set_version(e->anims);
-    GTEXT_CSS_Anim_List * list = NULL;
-    if (core->keyframes) {
-      st = gtext_css_anim_list_from_style(after, &t->alloc, &list);
-      if (st == GTEXT_CSS_E_UNSUPPORTED) {
-        st = GTEXT_CSS_OK;   /* a registry with no `animation-name`: no animations */
-        list = NULL;
-      }
-    }
-    if (st == GTEXT_CSS_OK) {
-      st = gtext_anim_css_set_update(e->anims, list, core->keyframes, t->time_ms, NULL);
-    }
+    st = gtext_anim_css_set_update(e->anims, list, core->keyframes, t->time_ms, NULL);
     gtext_css_anim_list_free(list);
     if (st != GTEXT_CSS_OK) {
       return st;
