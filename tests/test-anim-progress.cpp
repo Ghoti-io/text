@@ -27,6 +27,7 @@
  * 50 px at 200 px.
  */
 
+#include <cmath>
 #include <cstdio>
 #include <map>
 #include <string>
@@ -549,6 +550,45 @@ TEST(AnimProgress, TheTrackerOutlivesAWorldThatHeldItsAnimation) {
   ASSERT_EQ(gtext_cssom_transition_tracker_events(w.tracker, nullptr), GTEXT_CSS_E_INVALID) << "(the animations' frame belongs to the world)";
   (void)ev;
   EXPECT_EQ(w.v("#t").substr(0, 1), "0") << "the replacement is a new animation that has not had its first frame";
+}
+
+/* "getKeyframes()": the keyframes that have an offset first, the ones attached to a named range after them in the order written, with the computed offset the timeline gives them; on the document timeline they are
+   reported and have no computed offset ("Keyframes with timeline-offsets reported but not reachable when using a document timeline"). */
+TEST(AnimProgress, GetKeyframesReportsTheKeyframesAttachedToNamedRanges) {
+  const std::string css = "@keyframes k { cover 100% { opacity: 1 } 50% { opacity: 0.5 } cover 0% { opacity: 0 } } #v { animation: k auto linear both; animation-timeline: view(); animation-range: contain 0% contain 100% } #t { animation: k 1s linear both; animation-timeline: view() } #u { animation: k 1s linear both }";
+  Pw w(page(css, "<div id=t></div><div id=u></div><div id=v></div>"));
+  w.view_timeline("view", 100);
+  w.at(0);
+  w.flush("#t");
+  w.flush("#u");
+  w.flush("#v");
+  w.frame();
+  auto keyframes = [&](const char * sel) {
+    GTEXT_Anim_Animation * an = nullptr;
+    EXPECT_EQ(gtext_anim_world_control(w.world, GTEXT_ANIM_KIND_CSS_ANIMATION, w.first(sel).id, &an), GTEXT_ANIM_OK);
+    GTEXT_Anim_Effect * e = nullptr;
+    EXPECT_EQ(gtext_anim_world_effect_of(w.world, an, &e), GTEXT_ANIM_OK);
+    GTEXT_Anim_Keyframes * k = nullptr;
+    EXPECT_EQ(gtext_anim_effect_get_keyframes(e, &k), GTEXT_ANIM_OK);
+    std::string out;
+    for (size_t i = 0; i < gtext_anim_keyframes_count(k); i++) {
+      GTEXT_Anim_Keyframe_Info f{};
+      EXPECT_TRUE(gtext_anim_keyframes_at(k, i, &f));
+      char buf[96];
+      if (f.has_offset_range) {
+        std::snprintf(buf, sizeof buf, "%srange%d/%g=%s", i ? " " : "", static_cast<int>(f.offset_range_name), f.offset_range_percent, std::isnan(f.computed_offset) ? "null" : std::to_string(f.computed_offset).substr(0, 5).c_str());
+      }
+      else {
+        std::snprintf(buf, sizeof buf, "%s%g", i ? " " : "", f.computed_offset);
+      }
+      out += buf;
+    }
+    gtext_anim_keyframes_free(k);
+    return out;
+  };
+  EXPECT_EQ(keyframes("#t"), "0.5 range1/100=1.000 range1/0=0.000") << "the percentage keyframe, then the ranged ones as written; the ranged ones are at the ends, so nothing is generated";
+  EXPECT_EQ(keyframes("#v"), "0.5 range1/100=2.000 range1/0=-1.00") << "outside the interval (-1 and 2): the property has a keyframe at or before 0 and at or after 1, so none is generated";
+  EXPECT_EQ(keyframes("#u"), "0 0.5 range1/100=null range1/0=null 1") << "the generated final keyframe stays last (Animations 2: ranged ones follow the percentage keyframes other than a generated final keyframe)";
 }
 
 /* Several effects of one element: each on its own timeline, in the order of the list. */

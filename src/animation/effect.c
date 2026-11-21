@@ -51,6 +51,9 @@ typedef struct {
   bool offset_null;
   double offset;
   double computed;                      ///< The computed keyframe offset.
+  bool has_range;                       ///< Attached to a named timeline range of a CSS animation's `@keyframes`.
+  int range_name;
+  double range_percent;
   GTEXT_CSS_Easing * easing;            ///< Parsed; NULL is `linear` until the keyframes are final.
   char * easing_text;                   ///< The text as given, then serialized (NULL: `linear`).
   size_t easing_length;
@@ -154,6 +157,9 @@ bool gtext_anim_keyframes_at(const GTEXT_Anim_Keyframes * k, size_t index, GTEXT
   out->offset_null = f->offset_null;
   out->offset = f->offset_null ? 0.0 : f->offset;
   out->computed_offset = f->computed;
+  out->has_offset_range = f->has_range;
+  out->offset_range_name = (GTEXT_Anim_Range_Name)f->range_name;
+  out->offset_range_percent = f->range_percent;
   out->easing.data = f->easing_text ? f->easing_text : "linear";
   out->easing.length = f->easing_text ? f->easing_length : 6;
   out->composite = f->composite;
@@ -1292,6 +1298,9 @@ static GTEXT_Anim_Keyframes * kf_clone(GTEXT_Anim_World * w, const GTEXT_Anim_Ke
     c->offset_null = f->offset_null;
     c->offset = f->offset;
     c->computed = f->computed;
+    c->has_range = f->has_range;
+    c->range_name = f->range_name;
+    c->range_percent = f->range_percent;
     c->composite = f->composite;
     GTEXT_Anim_Status st = GTEXT_ANIM_OK;
     if (f->easing_text) {
@@ -1423,6 +1432,9 @@ static GTEXT_Anim_Status animation_keyframes(GTEXT_Anim_Effect * e, GTEXT_Anim_K
     }
     f->offset_null = false;
     f->offset = f->computed = ck->offset;
+    f->has_range = ck->has_range;
+    f->range_name = ck->range_name;
+    f->range_percent = ck->range_percent;
     f->easing_text = dup_bytes(&w->alloc, ck->easing, ck->easing_length);
     f->easing_length = ck->easing_length;
     f->composite = ck->composite < 0 ? GTEXT_ANIM_KF_COMPOSITE_AUTO : (GTEXT_Anim_Keyframe_Composite)(GTEXT_ANIM_KF_COMPOSITE_REPLACE + ck->composite);

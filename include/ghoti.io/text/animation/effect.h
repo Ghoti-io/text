@@ -185,7 +185,10 @@ typedef struct GTEXT_Anim_Keyframes GTEXT_Anim_Keyframes;
 typedef struct {
   bool offset_null;                       ///< `offset` is `null`.
   double offset;
-  double computed_offset;                 ///< `computedOffset`: never null.
+  double computed_offset;                 ///< `computedOffset`: never null, except that it is NaN (`null` in the page) for a keyframe attached to a named timeline range that the effect's timeline has not placed (the effect is on the document timeline, or its timeline is not measured).
+  bool has_offset_range;                  ///< The offset is a `TimelineRangeOffset`: `{ rangeName, offset }` of a keyframe attached to a named timeline range (a CSS animation's `entry 20%`); `offset` is not meaningful.
+  GTEXT_Anim_Range_Name offset_range_name;   ///< With `has_offset_range`: the range.
+  double offset_range_percent;            ///< With `has_offset_range`: the percentage of the range, 0 to 100.
   GTEXT_CSS_String easing;                ///< `easing`, serialized.
   GTEXT_Anim_Keyframe_Composite composite;
   size_t property_count;

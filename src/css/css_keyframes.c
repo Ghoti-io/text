@@ -27,6 +27,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <ghoti.io/math/decimal.h>
 #include <ghoti.io/text/css/css_keyframes.h>
 
 #include "css_atrule_internal.h"
@@ -72,9 +73,13 @@ static bool range_selector(const char * text, int * range, double * percent) {
   while (text[i] == ' ') {
     i++;
   }
-  char * end = NULL;
-  const double v = strtod(text + i, &end);
-  if (end == text + i || !end || end[0] != '%' || end[1] || !(v >= 0.0 && v <= 100.0)) {
+  double v = 0.0;
+  size_t used = 0;
+  const size_t rest = strlen(text + i);
+  if (!(text[i] >= '0' && text[i] <= '9') && text[i] != '.') {
+    return false;
+  }
+  if (gmath_decimal_parse(text + i, rest, &v, &used, NULL) != GMATH_OK || used + 1 != rest || text[i + used] != '%' || !(v >= 0.0 && v <= 100.0)) {
     return false;
   }
   *range = found;

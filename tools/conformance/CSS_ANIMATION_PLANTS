@@ -100,7 +100,7 @@ join-style-pause-is-not-applied-to-the-animation	css_animations.c	        (void)
 join-script-cancel-owes-no-animationcancel	css_animations.c	const bool cancelled_by_api = to == GTEXT_ANIM_PHASE_IDLE &&	const bool cancelled_by_api = false && to == GTEXT_ANIM_PHASE_IDLE &&	animworld
 join-snapshot-ignores-the-animations-current-time	css_animations.c	    out->current_time = out->animation.current_time;\n		animworld
 join-style-samples-the-records-own-current-time	css_animations.c	      const GTEXT_Anim_Time t = cur_of(&s->a[i], time_ms);	      const GTEXT_Anim_Time t = current_of(&s->a[i], time_ms);	animworld
-join-bind-forgets-the-pending-play-task	css_animations.c	  r.pending_play = c->pending == PENDING_PLAY;	  r.pending_play = false;	animworld
+join-bind-forgets-the-pending-play-task	css_animations.c	\n  r.pending_play = c->pending == PENDING_PLAY;	\n  r.pending_play = false;	animworld
 join-world-leaves-the-playback-events-behind	world.c	    (void)gtext_anim_animation_take_events(world->controls[i].animation, world->controls[i].id, playback);   /* the room is reserved */\n		animworld
 join-script-pause-does-not-override-the-style	animation.c	  const GTEXT_Anim_Status st = do_pause(a, now);\n  a->play_state_override = a->play_state_override || st == GTEXT_ANIM_OK;	  const GTEXT_Anim_Status st = do_pause(a, now);	animworld
 join-script-play-does-not-override-the-style	animation.c	  const GTEXT_Anim_Status st = do_play(a, now, true);\n  a->play_state_override = a->play_state_override || st == GTEXT_ANIM_OK;	  const GTEXT_Anim_Status st = do_play(a, now, true);	animanim
@@ -168,7 +168,7 @@ ratio-degenerate-interpolated	css_anim_interp.c	ratio_value(a) > 0.0 && ratio_va
 ratio-added	css_anim_interp.c	      return op == CSS_BLEND_LERP && !a->child_count	      return !a->child_count	interp
 sample-running-transition-is-not-underlying	css_anim_sample.c	    st = transition_underlying(&s, ky, &under);	    st = GTEXT_CSS_OK;	animeffect
 commit-styles-made-without-the-transitions	cssom_computed.c	  return after_change_style(document, element, pseudo, pseudo_length, false, true, NULL, out);	  return after_change_style(document, element, pseudo, pseudo_length, false, false, NULL, out);	animeffect
-sample-blocks-grouped-by-offset-only	css_anim_sample.c	    while (g < ng && !(groups[g].offset == b->offset && groups[g].effective == effective && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {	    while (g < ng && !(groups[g].offset == b->offset)) {	sample
+sample-blocks-grouped-by-offset-only	css_anim_sample.c	    while (g < ng && !(same_selector(&groups[g], b) && groups[g].effective == effective && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {	    while (g < ng && !(groups[g].offset == b->offset)) {	sample
 sample-block-without-easing-has-none	css_anim_sample.c	    char * key = st == GTEXT_CSS_OK ? easing_key(s, made ? made : e->effect.easing, &kl) : NULL;	    char * key = st == GTEXT_CSS_OK ? easing_key(s, made ? made : s->linear, &kl) : NULL;	sample
 sample-earlier-block-of-a-group-wins	css_anim_sample.c	      grp->props[grp->n++] = *p;	      if (grp->n == 0) {\n        grp->props[grp->n++] = *p;\n      }	sample
 probe-generated-keyframe-has-no-composite	css_anim_sample.c	        k->composite = (int)ef.composite;	        k->composite = -1;	animeffect
@@ -263,3 +263,15 @@ canon-view-equal-insets-are-written-twice	css_property_canon.c	          put_sp(
 shorthand-timeline-name-is-omitted-when-none	css_shorthand_serialize.c	  if (is_init && !(follows && need_s1) && !(name_first && h == 0)) {	  if (is_init && !(follows && need_s1)) {	shorthand
 shorthand-auto-duration-is-not-written-before-a-delay	css_shorthand_serialize.c	    if (omitted_auto_duration && delay_written) {	    if (0) {	shorthand
 property-first-time-is-the-duration-beside-auto	css_property.c	  bool auto_duration = count > 0 && item_has_auto(values, count, 0);	  bool auto_duration = false;	shorthand
+ranges-offset-is-not-in-the-attachment-range	css_anim_sample.c	  const double v = (p - pl->start) / (pl->end - pl->start);	  const double v = p / 100.0;	ranges
+ranges-unplaced-group-is-kept	css_anim_sample.c	    if (g.has_range && !place_range(pl, g.range_name, g.range_percent, &off)) {	    if (0) {	ranges
+ranges-ties-are-not-in-computed-order	css_anim_sample.c	  *ng = keep;\n  for (size_t i = 1; i < keep; i++) {\n    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {	  *ng = keep;\n  for (size_t i = 1; i < keep; i++) {\n    for (size_t j = i; j > 0 && groups[j - 1].offset >= groups[j].offset; j--) {	ranges
+ranges-group-ignores-the-range-name	css_anim_sample.c	  return b->has_range ? g->range_name == b->range_name && g->range_percent == b->range_percent : g->offset == b->offset;	  return b->has_range ? g->range_percent == b->range_percent : g->offset == b->offset;	ranges
+progress-frame-does-not-apply-the-timelines	css_animations.c	  (void)gtext_anim_css_set_apply_timelines(s);\n		animprogress
+progress-host-measure-is-ignored	css_animations.c	  if (known && (m.kind == GTEXT_ANIM_TIMELINE_SCROLL || m.kind == GTEXT_ANIM_TIMELINE_VIEW)) {	  if (0) {	animprogress
+progress-phases-use-the-specified-timing	css_animations.c	  if (c->progress && c->m && gtext_anim_animation_used_timing(c->m, &used) == GTEXT_ANIM_OK) {	  if (0 && c->m && gtext_anim_animation_used_timing(c->m, &used) == GTEXT_ANIM_OK) {	animprogress
+progress-control-makes-another-animation	world.c	  GTEXT_Anim_Animation * a = transition ? NULL : css_tracker_peek_animation(world->tracker, id);	  GTEXT_Anim_Animation * a = NULL;	animprogress
+progress-a-timeline-change-keeps-the-object	css_animations.c	  if (old && old->progress && old->m && tspec_matches(&old->ts, e)) {	  if (old && old->progress && old->m) {	animprogress
+progress-paused-is-played	css_animations.c	    st = paused ? gtext_anim_animation_css_pause(m, at) : gtext_anim_animation_play_from(m, at);	    st = gtext_anim_animation_play_from(m, at);	animprogress
+
+ranges-probe-initial-keyframe-only-at-exactly-zero	css_anim_sample.c	          at0[k] = at0[k] || off <= 0.0;	          at0[k] = at0[k] || off == 0.0;	animprogress

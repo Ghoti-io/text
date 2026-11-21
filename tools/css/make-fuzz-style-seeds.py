@@ -184,7 +184,12 @@ def main():
                        ("anim-scroll-timeline", "animation: a 2s linear both; animation-timeline: scroll(root y)"),
                        ("anim-view-timeline-range", "animation: b linear both; animation-timeline: view(inline 1px 10%); animation-range: entry 10% exit 90%"),
                        ("anim-timelines-list", "animation: a 1s, b 2s 1s, c, d 1s; animation-timeline: --t, none, scroll(), view(auto 5px); animation-range-start: normal, 20%, cover, contain calc(10% + 5px)"),
-                       ("anim-timeline-none", "animation: c 3s 1s 2 alternate; animation-timeline: none")):
+                       ("anim-timeline-none", "animation: c 3s 1s 2 alternate; animation-timeline: none"),
+                       # keyframes attached to named ranges (`e` of the harness): on a view timeline they are placed, on a scroll or the document timeline ignored
+                       ("anim-named-range-view", "animation: e linear both; animation-timeline: view(); animation-range: contain 10% cover 80%"),
+                       ("anim-named-range-scroll", "animation: e 2s linear both; animation-timeline: scroll()"),
+                       ("anim-named-range-document", "animation: e 2s linear both"),
+                       ("anim-named-range-mixed", "animation: e 1s, a 1s, e 2s 1s 2; animation-timeline: view(), scroll(), view(inline)")):
         put(name, seed(0, ALL | ANIM, 0, ["", "", decl, "", ""]))
         put(name + "-untimed", seed(0, ALL | ANIM | UNTIMED_ODD, 0, ["", "", decl, "", ""]))
         put(name + "-parent", seed(1, ALL | ANIM, 0, [decl, "", "color: green; width: 5px", "", ""]))
