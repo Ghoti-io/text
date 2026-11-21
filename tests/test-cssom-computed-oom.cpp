@@ -242,8 +242,15 @@ TEST(CssomComputedOom, ReadingAgainAfterTheTreeMoved) {
 /* The same reads with the compute context already made (an element read before), every allocation of the read failed. The sweeps above reach the read through the
    making of the context, which is some twenty-five thousand allocations of the same sites in every scenario, so a stride that lands on a site of the read itself
    is a matter of how many allocations the context made: the leak of a style in the step that lists the declarations to roll back was found by a stride that landed
-   on its one allocation on one platform and not on another. Here the read is a few hundred allocations and none is skipped. */
-void sweep_warm(Scenario sc, const char * warm) {
+   on its one allocation on one platform and not on another. Here the read is a few hundred allocations and none is skipped.
+
+   Each of these costs the making of a context for each of those allocations. The first two (an element, and one whose declarations roll back: the paths every
+   read takes, and the one that was found) run always; the others are the same sweep over a pseudo-element, a layout, an animation and a moved tree, and run with GTEXT_TEST_FULL=1 in the environment (the switch the sanitizer reductions of the other tests use), which the sanitizer, valgrind and cross runs of the
+   matrix set. Without it they are reported as skipped. */
+void sweep_warm(Scenario sc, const char * warm, bool always = true) {
+  if (!always && !std::getenv("GTEXT_TEST_FULL")) {
+    GTEST_SKIP() << "every allocation of the read with the context made: GTEXT_TEST_FULL=1";
+  }
   sc.warm = warm;
   sweep(sc);
 }
@@ -257,23 +264,23 @@ TEST(CssomComputedOom, ReadingAnElementWhoseDeclarationsRollBackWithTheContextMa
 }
 
 TEST(CssomComputedOom, ReadingAPseudoElementWithTheContextMade) {
-  sweep_warm({"pseudo-element, warm", "#a", "::before", false, false}, "#d");
+  sweep_warm({"pseudo-element, warm", "#a", "::before", false, false}, "#d", false);
 }
 
 TEST(CssomComputedOom, ReadingWithTheLayoutWithTheContextMade) {
-  sweep_warm({"layout, warm", "#b", nullptr, true, false}, "#a");
+  sweep_warm({"layout, warm", "#b", nullptr, true, false}, "#a", false);
 }
 
 TEST(CssomComputedOom, ReadingAnAnimatedElementWithTheContextMade) {
-  sweep_warm({"animation, warm", "#b", nullptr, true, false, true}, "#a");
+  sweep_warm({"animation, warm", "#b", nullptr, true, false, true}, "#a", false);
 }
 
 TEST(CssomComputedOom, ReadingAnAnimatedElementWhoseTimeWasNotGivenWithTheContextMade) {
-  sweep_warm({"animation without a time, warm", "#b", nullptr, true, false, false}, "#a");
+  sweep_warm({"animation without a time, warm", "#b", nullptr, true, false, false}, "#a", false);
 }
 
 TEST(CssomComputedOom, ReadingAgainAfterTheTreeMovedWithTheContextMade) {
-  sweep_warm({"after a move, warm", "#a", nullptr, false, true}, "#d");
+  sweep_warm({"after a move, warm", "#a", nullptr, false, true}, "#d", false);
 }
 
 /* gtext_cssom_document_element_released() from a callback of a read writes the element down for the end of the read; when that cannot be done the computed state of the
