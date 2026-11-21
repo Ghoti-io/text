@@ -582,6 +582,13 @@ TEST(CssShorthandBlock, ALayerListWritesEachLayerAndKeepsTheColorForTheLast) {
   EXPECT_EQ(through("view-timeline: --abcd block 1px 1px"), "view-timeline: --abcd 1px;");
   EXPECT_EQ(through("view-timeline: --abcd 1px 2px inline"), "view-timeline: --abcd inline 1px 2px;");
   EXPECT_EQ(through("view-timeline: --abcd auto auto block"), "view-timeline: --abcd;");
+  // Animations 2: `auto` is the duration, so the first <time> is the delay (css/scroll-animations/animation-duration-auto.tentative.html; Chromium 156 agrees), and the delay is written with the `auto`
+  // that is the initial duration, which no <time> may stand in for
+  EXPECT_EQ(through("animation: auto -3s anim"), "animation: auto -3s anim;");
+  EXPECT_EQ(through("animation: auto 1s anim"), "animation: auto 1s anim;");
+  EXPECT_EQ(through("animation: auto cubic-bezier(0, -2, 1, 3) -3s 4 reverse both paused anim"), "animation: auto cubic-bezier(0, -2, 1, 3) -3s 4 reverse both paused anim;");
+  EXPECT_EQ(through("animation: 1s -3s anim"), "animation: 1s -3s anim;");
+  EXPECT_EQ(through("animation: auto anim"), "animation: anim;") << "an auto duration and no delay is the initial value";
   EXPECT_EQ(through("animation-delay: 20s, 10s"), "animation-delay: 20s, 10s;");
   EXPECT_EQ(through("animation-range: entry 0% entry 100%"), "animation-range: entry;");
   EXPECT_EQ(through("animation-range: entry 0% exit 0%"), "animation-range: entry exit 0%;");

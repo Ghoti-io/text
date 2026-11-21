@@ -2434,7 +2434,7 @@ TEST(AnimEffectScroll, AnEffectOnAScrollTimelineIsSampledOverItsAttachmentRange)
   Ew w("<style>@keyframes kf { from { opacity: 0 } to { opacity: 1 } }"
        "#a { opacity: 0.25; animation: kf linear both; animation-timeline: scroll() }"
        "#b { opacity: 0.25; animation: kf linear both; animation-timeline: scroll(); animation-range: 20% 80% }"
-       "#c { opacity: 0.25; animation: kf linear both; animation-timeline: none }"
+       "#c { opacity: 0.25; animation: kf 1s linear both; animation-timeline: none }"
        "#d { opacity: 0.25; animation: kf 1s linear 200ms both; animation-timeline: scroll() }"
        "</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div>");
   w.at(0);
@@ -2454,7 +2454,7 @@ TEST(AnimEffectScroll, AnEffectOnAScrollTimelineIsSampledOverItsAttachmentRange)
   w.scroll_to(400);   /* 100% */
   EXPECT_EQ(w.v("#a", "opacity"), "1");
   EXPECT_EQ(w.v("#b", "opacity"), "1");
-  EXPECT_EQ(w.v("#c", "opacity"), "0.25") << "`animation-timeline: none` applies nothing";
+  EXPECT_EQ(w.v("#c", "opacity"), "0") << "`animation-timeline: none` holds the current time at zero: the first keyframe (css/scroll-animations/animation-timeline-none.html)";
   w.has_progress_timeline = false;
   w.progress_version++;
   EXPECT_EQ(w.v("#a", "opacity"), "0.25") << "a timeline the host does not know: the underlying value";

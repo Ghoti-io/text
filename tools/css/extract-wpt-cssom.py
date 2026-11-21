@@ -1250,21 +1250,31 @@ def _census():
 
 
 SKIP_DIRS = {'support', 'resources', 'reference', 'tools', 'META.yml', 'work-in-progress'}
+# the tests of scroll-triggered animations (animation-trigger/, timeline-trigger-*: another draft's properties) are not read with the scroll-driven ones
+SKIP_SCROLL_DIRS = {'animation-trigger'}
+
+
+# The directories of the pinned web-platform-tests the pages are read from: css/, and scroll-animations/, where the tests of Scroll-driven Animations 1 are (the pages of its css/ directory that are
+# properties are the property gate's; the others, with the scroll-timelines/ and view-timelines/ pages, are scripts)
+PAGE_ROOTS = ('css', 'scroll-animations')
 
 
 def walk(wpt):
-    root = os.path.join(wpt, 'css')
     out = []
-    for d, dirs, files in os.walk(root):
-        dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS)
-        for f in sorted(files):
-            if not f.endswith(('.html', '.htm', '.xht', '.xhtml', '.svg', '.js')):
-                continue
-            if re.search(r'-ref\d*\.|-notref\.|\.ref\.', f) or f.startswith('META') or f.endswith('-manual.html') or '-manual.' in f:
-                continue
-            if f.endswith('.js') and not f.endswith(('.window.js', '.any.js', '.worker.js')):
-                continue
-            out.append(os.path.relpath(os.path.join(d, f), wpt))
+    for top in PAGE_ROOTS:
+        root = os.path.join(wpt, top)
+        if not os.path.isdir(root):
+            continue
+        for d, dirs, files in os.walk(root):
+            dirs[:] = sorted(x for x in dirs if x not in SKIP_DIRS and not (top == 'scroll-animations' and x in SKIP_SCROLL_DIRS))
+            for f in sorted(files):
+                if not f.endswith(('.html', '.htm', '.xht', '.xhtml', '.svg', '.js')):
+                    continue
+                if re.search(r'-ref\d*\.|-notref\.|\.ref\.', f) or f.startswith('META') or f.endswith('-manual.html') or '-manual.' in f:
+                    continue
+                if f.endswith('.js') and not f.endswith(('.window.js', '.any.js', '.worker.js')):
+                    continue
+                out.append(os.path.relpath(os.path.join(d, f), wpt))
     return out
 
 
@@ -1324,7 +1334,15 @@ def main():
     animated = {}
     for rel in {r for r, _, _ in unextracted}:
         animated[rel] = 'animation-model' in census.features(wpt, rel, False)[1]
-    unextracted[:] = [(rel, n, 'animation-model' if animated[rel] and (reason == 'timing' or reason.startswith(('unmodeled:', 'helper:'))) else reason) for rel, n, reason in unextracted]
+    # A page of the scroll-driven animation tests (scroll-animations/) that makes a scroller, scrolls it or names a scroll or view timeline is not waiting for the model any more (src/animation/timeline.c
+    # is the progress of a timeline over geometry the host supplies): what it waits for is the host, the layout of the scroller and of the subject, which no gate here has (`layout-geometry`).
+    def scroll_driven(rel):
+        if not rel.startswith('scroll-animations/'):
+            return False
+        text = open(os.path.join(wpt, rel), encoding='utf-8', errors='replace').read()
+        return re.search(r'\bScrollTimeline\b|\bViewTimeline\b|scroll-timeline|view-timeline|animation-timeline|animation-range|timeline-scope|scroll(?:Top|Left|Height|Width|To)\b|overflow\s*:', text) is not None
+    unextracted[:] = [(rel, n, ('layout-geometry' if scroll_driven(rel) else 'animation-model') if animated[rel] and (reason == 'timing' or reason.startswith(('unmodeled:', 'helper:'))) else reason)
+                      for rel, n, reason in unextracted]
     # The partition: one line for a page and a reason, with the number of tests.
     counts = {}
     for rel, n, reason in unextracted:

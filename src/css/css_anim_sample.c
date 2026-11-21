@@ -1921,8 +1921,8 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     GTEXT_CSS_Anim_Effect ef;
     gtext_css_anim_list_at(list, i, &ef);
     const GTEXT_CSS_Keyframes * kf = gtext_css_atrule_set_keyframes(an->keyframes, ef.name.data, ef.name.length);
-    if (!kf || ef.timeline_kind == GTEXT_CSS_ANIM_TIMELINE_NONE || (!ef.timeline_auto && !an->progress)) {
-      continue;   /* an effect with no timeline applies nothing, and one on a progress-based timeline needs the caller's measure of it */
+    if (!kf || (!ef.timeline_auto && ef.timeline_kind != GTEXT_CSS_ANIM_TIMELINE_NONE && !an->progress)) {
+      continue;   /* an effect on a progress-based timeline needs the caller's measure of it */
     }
     /* "After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect ... any change to matching @keyframes rules will not be reflected": the
        effect of the list at this place is script's now, and comes with the script effects, in this place */
@@ -1935,7 +1935,13 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     }
     double ms = 0;
     bool known = false;
-    if (!ef.timeline_auto) {
+    if (ef.timeline_kind == GTEXT_CSS_ANIM_TIMELINE_NONE) {
+      /* CSS Animations 2, `animation-timeline: none`: the animation has no timeline, so its current time is held, and it is held at zero (css/scroll-animations/animation-timeline-none.html: "Animation
+       * with animation-timeline:none holds current time at zero", both of the effect's keyframes at time 0 apply: a width of the `from` keyframe) */
+      ms = 0;
+      known = true;
+    }
+    else if (!ef.timeline_auto) {
       /* Scroll-driven Animations 1 and Web Animations 2: an effect on a progress-based timeline plays over its attachment range, its delays and its duration proportions of the range
        * (normalized timing), and its time is the timeline's less the start of the range; both are the caller's measure */
       double range = 0;
