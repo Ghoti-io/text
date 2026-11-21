@@ -245,8 +245,9 @@ TEST(CssomComputedOom, ReadingAgainAfterTheTreeMoved) {
    on its one allocation on one platform and not on another. Here the read is a few hundred allocations and none is skipped.
 
    Each of these costs the making of a context for each of those allocations. The first two (an element, and one whose declarations roll back: the paths every
-   read takes, and the one that was found) run always; the others are the same sweep over a pseudo-element, a layout, an animation and a moved tree, and run with GTEXT_TEST_FULL=1 in the environment (the switch the sanitizer reductions of the other tests use), which the sanitizer, valgrind and cross runs of the
-   matrix set. Without it they are reported as skipped. */
+   read takes, and the one that was found) run always; the others are the same sweep over a pseudo-element, a layout, an animation and a moved tree, and run with
+   GTEXT_TEST_FULL=1 in the environment (the switch the sanitizer reductions of the other tests use), which a sanitizer or valgrind run sets. Without it they are
+   reported as skipped. */
 void sweep_warm(Scenario sc, const char * warm, bool always = true) {
   if (!always && !std::getenv("GTEXT_TEST_FULL")) {
     GTEST_SKIP() << "every allocation of the read with the context made: GTEXT_TEST_FULL=1";
