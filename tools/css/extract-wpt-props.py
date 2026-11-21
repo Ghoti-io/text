@@ -633,6 +633,9 @@ def main(argv):
         args = [a for a in args if a != unext_out]
     wpt, out_dir = args[0], args[1]
     css = os.path.join(wpt, "css")
+    # the property pages of css/ and the ones of the Scroll-driven Animations tests, which web-platform-tests keeps beside it (scroll-animations/css/: the parsing and computed pages of animation-timeline,
+    # animation-range, the scroll-timeline and view-timeline properties and timeline-scope); the pages of the other directories of scroll-animations/ are scripts that need layout and are the CSSOM gate's
+    roots = [css] + [r for r in (os.path.join(wpt, "scroll-animations", "css"),) if os.path.isdir(r)]
     if not os.path.isdir(os.path.join(css, "support")):
         print("extract-wpt-props: %s has no css/support (run tools/css/fetch.sh)" % wpt, file=sys.stderr)
         return 1
@@ -640,7 +643,7 @@ def main(argv):
     vectors = {k: [] for k in KIND_FILES}
     unextracted = []  # (file, count, reasons)
     empty_harness = []
-    for path in walk(css):
+    for path in [p for r in roots for p in walk(r)]:
         rel = os.path.relpath(path, wpt).replace(os.sep, "/")
         # a file is only worth reading when it mentions the harness: a cheap test before the lexer
         try:
@@ -666,21 +669,22 @@ def main(argv):
             unextracted.append((rel, len(bad), "; ".join(reasons)[:200]))
     # every other file of css/ that makes a call the extractor knows, or the one the colour gate scores, is named: a file the walk does not read must not
     # hide calls (a support script that wraps the harness, a page of a kind that is not a test page)
-    walked = set(walk(css))
-    for d, dirs, names in os.walk(css):
-        dirs.sort()
-        for n in sorted(names):
-            path = os.path.join(d, n)
-            if path in walked:
-                continue
-            try:
-                raw = open(path, encoding="utf-8", errors="surrogateescape").read()
-            except OSError:
-                continue
-            found = calls_in(raw) + [m for m in ELSEWHERE.finditer(raw)]
-            found = [m for m in found if not re.search(r"function\s*$", raw[max(0, m.start() - 12):m.start()])]
-            if found:
-                unextracted.append((os.path.relpath(path, wpt).replace(os.sep, "/"), len(found), "not a test page the walk reads (%s): it makes or defines calls of the harness" % os.path.splitext(n)[1]))
+    walked = {p for r in roots for p in walk(r)}
+    for root_dir in roots:
+        for d, dirs, names in os.walk(root_dir):
+            dirs.sort()
+            for n in sorted(names):
+                path = os.path.join(d, n)
+                if path in walked:
+                    continue
+                try:
+                    raw = open(path, encoding="utf-8", errors="surrogateescape").read()
+                except OSError:
+                    continue
+                found = calls_in(raw) + [m for m in ELSEWHERE.finditer(raw)]
+                found = [m for m in found if not re.search(r"function\s*$", raw[max(0, m.start() - 12):m.start()])]
+                if found:
+                    unextracted.append((os.path.relpath(path, wpt).replace(os.sep, "/"), len(found), "not a test page the walk reads (%s): it makes or defines calls of the harness" % os.path.splitext(n)[1]))
     for k in KIND_FILES:
         with open(os.path.join(out_dir, k + ".json"), "w", encoding="utf-8") as f:
             json.dump(vectors[k], f, ensure_ascii=False, indent=0, separators=(",", ":"))

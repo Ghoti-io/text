@@ -184,6 +184,7 @@ css/css-view-transitions/parsing/pseudo-elements-valid.html	4	test_valid_selecto
 css/css-viewport/zoom/svg-computed-style.html	4	test_computed_value: id 'property'
 css/css-will-change/parsing/will-change-invalid.html	3	test_invalid_value: template with a substitution
 css/selectors/parsing/parse-is-where.html	2	test_valid_forgiving_selector: id 'selector'; test_valid_selector: id 'selector'
+scroll-animations/css/timeline-names-ident-function.html	12	test_computed_value: id 'actual_ident'; test_computed_value: template with a substitution
 css/css-grid/support/grid-child-utils.js	1	not a test page the walk reads (.js): it makes or defines calls of the harness
 css/support/color-testcommon.js	8	not a test page the walk reads (.js): it makes or defines calls of the harness
 css/support/parsing-testcommon.js	1	not a test page the walk reads (.js): it makes or defines calls of the harness

@@ -191,7 +191,7 @@ property	alignment-baseline	1	1	1	1
 property	all	1	1	1	1	
 property	anchor-name	1	1	1	1	
 property	anchor-scope	1	1	1	1	
-property	animation	1	1	1	1	
+property	animation	1	1	1	0	
 property	animation-composition	1	1	1	1	
 property	animation-delay	1	1	1	1	
 property	animation-delay-end	1	1	1	0	
@@ -206,7 +206,7 @@ property	animation-range	1	1	1	1
 property	animation-range-center	1	1	1	0	
 property	animation-range-end	1	1	1	1	
 property	animation-range-start	1	1	1	1	
-property	animation-timeline	1	1	1	0	
+property	animation-timeline	1	1	1	1	
 property	animation-timing-function	1	1	1	0	
 property	animation-trigger	1	1	1	0	
 property	appearance	1	1	1	0	
@@ -781,9 +781,9 @@ property	scroll-snap-align	1	1	1	1
 property	scroll-snap-stop	1	1	1	0	
 property	scroll-snap-type	1	1	1	1	
 property	scroll-target-group	1	1	1	1	
-property	scroll-timeline	1	1	1	0	
-property	scroll-timeline-axis	1	1	1	0	
-property	scroll-timeline-name	1	1	1	0	
+property	scroll-timeline	1	1	1	1	
+property	scroll-timeline-axis	1	1	1	1	
+property	scroll-timeline-name	1	1	1	1	
 property	scrollbar-color	1	1	1	1	
 property	scrollbar-gutter	1	1	1	1	
 property	scrollbar-width	1	1	1	1	
@@ -868,7 +868,7 @@ property	text-underline-position	1	1	1	1
 property	text-wrap	1	1	1	1	
 property	text-wrap-mode	1	1	1	1	
 property	text-wrap-style	1	1	1	1	
-property	timeline-scope	1	1	1	0	
+property	timeline-scope	1	1	1	1	
 property	timeline-trigger	1	1	1	0	
 property	timeline-trigger-activation-range	1	1	1	0	
 property	timeline-trigger-activation-range-end	1	1	1	0	
@@ -897,10 +897,10 @@ property	unicode-bidi	1	1	1	1
 property	user-select	1	1	1	1	
 property	vector-effect	1	1	1	0	
 property	vertical-align	1	1	1	1	
-property	view-timeline	1	1	1	0	
-property	view-timeline-axis	1	1	1	0	
-property	view-timeline-inset	1	1	1	0	
-property	view-timeline-name	1	1	1	0	
+property	view-timeline	1	1	1	1	
+property	view-timeline-axis	1	1	1	1	
+property	view-timeline-inset	1	1	1	1	
+property	view-timeline-name	1	1	1	1	
 property	view-transition-class	1	1	1	1	
 property	view-transition-group	1	1	1	1	
 property	view-transition-name	1	1	1	1	

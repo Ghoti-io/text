@@ -463,16 +463,33 @@ static bool transition_none_in_list(const GTEXT_CSS_Component_Value * values, si
   return items > 1 && none;
 }
 
-/// Whether, in some comma-separated item of a `transition` or `animation` value, the first component value that is a <time> is negative: it is the duration then.
+/// Whether the comma-separated item that begins at `from` has the identifier `auto`: Animations 2's `animation-duration` is `[ auto | <time [0s,∞]> ]#`, so the duration is that `auto` and the first <time> is the delay.
+static bool item_has_auto(const GTEXT_CSS_Component_Value * values, size_t count, size_t from) {
+  for (size_t i = from; i < count; i++) {
+    const GTEXT_CSS_Component_Value * v = &values[i];
+    if (v->kind == GTEXT_CSS_VALUE_TOKEN && v->type == GTEXT_CSS_TOKEN_COMMA) {
+      return false;
+    }
+    if (v->kind == GTEXT_CSS_VALUE_TOKEN && v->type == GTEXT_CSS_TOKEN_IDENT && v->value.length == 4 && (v->value.data[0] | 0x20) == 'a' && (v->value.data[1] | 0x20) == 'u' &&
+        (v->value.data[2] | 0x20) == 't' && (v->value.data[3] | 0x20) == 'o') {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether, in some comma-separated item of a `transition` or `animation` value, the first component value that is a <time> is negative: it is the duration then (unless the duration is an `auto`).
 static bool first_time_is_negative(const GTEXT_CSS_Component_Value * values, size_t count) {
   bool seen = false;
+  bool auto_duration = count > 0 && item_has_auto(values, count, 0);
   for (size_t i = 0; i < count; i++) {
     const GTEXT_CSS_Component_Value * v = &values[i];
     if (v->kind == GTEXT_CSS_VALUE_TOKEN && v->type == GTEXT_CSS_TOKEN_COMMA) {
       seen = false;
+      auto_duration = item_has_auto(values, count, i + 1);
       continue;
     }
-    if (seen) {
+    if (seen || auto_duration) {
       continue;
     }
     if (v->kind == GTEXT_CSS_VALUE_TOKEN && v->type == GTEXT_CSS_TOKEN_DIMENSION) {

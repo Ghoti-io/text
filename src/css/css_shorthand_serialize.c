@@ -1240,6 +1240,7 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
   /* Scroll-driven Animations 1: `[ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#` and `[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#`: the name
    * is not optional, so a layer whose name is `none` writes it when the axis or the inset follows (`none inline`: `inline` alone is no name) */
   const bool name_first = nm(c, sh, "scroll-timeline") || nm(c, sh, "view-timeline");
+  const bool animation_layers = nm(c, sh, "animation");
   for (size_t li = 0; ok && li < layers; li++) {
     tbuf lb;
     tb_init(&lb, &c->alloc);
@@ -1266,6 +1267,7 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
       }
       continue;
     }
+    bool omitted_auto_duration = false, delay_written = false;
     int idx_after = -1, idx_s1 = -1, box_o = -1, box_c = -1;
     for (size_t h = 0; h < nh; h++) {
       if (nm(c, d->ids[h], "background-origin") || nm(c, d->ids[h], "mask-origin")) box_o = (int)h;
@@ -1391,7 +1393,13 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
         }
       }
       if (is_init && !(follows && need_s1) && !(name_first && h == 0)) {
+        if (animation_layers && nm(c, d->ids[h], "animation-duration") && texteq(txt, "auto")) {
+          omitted_auto_duration = true;
+        }
         continue;
+      }
+      if (animation_layers && nm(c, d->ids[h], "animation-delay")) {
+        delay_written = true;
       }
       if (any) {
         tb_puts(&lb, " ");
@@ -1406,6 +1414,16 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
     if (!any) {
       /* every component is initial: the one the draft names stands for them, else the first */
       tb_puts(&lb, per[lall_initial >= 0 ? (size_t)lall_initial : 0][li]);
+    }
+    if (omitted_auto_duration && delay_written) {
+      /* Animations 2: `<'animation-duration'>` is `[ auto | <time [0s,∞]> ]#`, and "the first value that can be parsed as a time" is the duration, so a delay written with no duration before it would be read as the
+       * duration (`auto -3s anim` is not `-3s anim`): the `auto` that is the initial duration is written */
+      tbuf with;
+      tb_init(&with, &c->alloc);
+      tb_puts(&with, "auto ");
+      tb_put(&with, lb.data ? lb.data : "", lb.len);
+      tb_free(&lb);
+      lb = with;
     }
     layer_text[li] = tb_take(&lb, NULL);
     if (!layer_text[li]) {
