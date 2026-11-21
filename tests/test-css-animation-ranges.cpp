@@ -29,6 +29,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <map>
@@ -266,6 +267,15 @@ TEST(CssAnimationRanges, AnUnsampledEffectReportsThePropertiesOfItsRangedKeyfram
 /* Every allocation of the style of an element whose keyframes are attached to named ranges (and to calculations) fails in turn: reading the keyframes, grouping them, the computed and the used order, placing them on
    the timeline that was measured, sampling. The style fails as OOM and leaves nothing behind (the blocks of the context are those it held before), and the next call makes it whole. The same for the keyframes as
    `getKeyframes()` has them, which the probe asks for. */
+/// The next allocation a sweep gives up on: every one up to 600, then every 5th; `GHOTI_OOM_STRIDE=1` in the environment sweeps every allocation.
+size_t oom_next(size_t n) {
+  static const long set = [] {
+    const char * e = std::getenv("GHOTI_OOM_STRIDE");
+    return e ? std::strtol(e, nullptr, 10) : 0;
+  }();
+  return n < 600 ? n + 1 : n + (set > 0 ? static_cast<size_t>(set) : 5);
+}
+
 struct OomRig {
   FaultAllocator fa;
   GTEXT_CSS_Compute_Options co = gtext_css_compute_options_default();
@@ -306,7 +316,7 @@ TEST(CssAnimationRangesOom, TheStyleThatPlacesNamedRangeKeyframesSweptOverEveryA
   const size_t baseline = r.fa.live.size();
   size_t failures = 0;
   std::string expected;
-  for (size_t n = 1; n < 400000; n += n < 600 ? 1 : 5) {
+  for (size_t n = 1; n < 400000; n = oom_next(n)) {
     GTEXT_CSS_Computed_Style * s = nullptr;
     r.fa.arm(n);
     const GTEXT_CSS_Status st = gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &s, nullptr);
@@ -365,7 +375,7 @@ TEST(CssAnimationRangesOom, TheKeyframesOfTheProbeSweptOverEveryAllocation) {
   EXPECT_EQ(whole, "0/0.4=0.4 1/0=-1 3/50=-0.5 4/0=1 1/100=2") << "the percentage first, then the ranged ones as written, the calculations read (`entry calc(25% + 25%)`, `cover calc(100% * 1)`), the one that needs the element not";
   const size_t baseline = r.fa.live.size();
   size_t failures = 0;
-  for (size_t n = 1; n < 400000; n += n < 600 ? 1 : 5) {
+  for (size_t n = 1; n < 400000; n = oom_next(n)) {
     GTEXT_CSS_Computed_Style * s = nullptr;
     r.fa.arm(n);
     const GTEXT_CSS_Status st = gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &s, nullptr);

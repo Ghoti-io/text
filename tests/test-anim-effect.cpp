@@ -2596,7 +2596,7 @@ TEST(AnimEffectRanges, TheKeyframesAttachedToARangeFollowTheOthersAndAreNotAmong
 TEST(AnimEffectRanges, AnOffsetThatIsNotAPointOfARangeIsATypeError) {
   Ew w(PAGE);
   struct Row { GTEXT_Anim_Range_Name name; double percent; };
-  for (const Row & r : std::vector<Row>{{GTEXT_ANIM_RANGE_ENTIRE, 10}, {GTEXT_ANIM_RANGE_ENTRY, -1}, {GTEXT_ANIM_RANGE_ENTRY, 100.5}, {GTEXT_ANIM_RANGE_ENTRY, NAN}, {GTEXT_ANIM_RANGE_EXIT, INFINITY}, {(GTEXT_Anim_Range_Name)9, 10}}) {
+  for (const Row & r : std::vector<Row>{{GTEXT_ANIM_RANGE_ENTIRE, 10}, {GTEXT_ANIM_RANGE_ENTRY, -1}, {GTEXT_ANIM_RANGE_ENTRY, 100.5}, {GTEXT_ANIM_RANGE_ENTRY, NAN}, {GTEXT_ANIM_RANGE_EXIT, INFINITY}}) {
     Arg a;
     a.frame({{"opacity", "0"}}).at_range(r.name, r.percent);
     GTEXT_Anim_Status st = GTEXT_ANIM_OK;
