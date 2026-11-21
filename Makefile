@@ -2712,7 +2712,7 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
 CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=2428 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=8805 CSS_CSSOM_SCRIPT_MIN_PAGES=791 CSS_CSSOM_SCRIPT_MAX_DEFECTS=8 CSS_CSSOM_SCRIPT_MAX_LAYOUT=837 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+	CSS_CSSOM_SCRIPT_MIN_SCORED=8805 CSS_CSSOM_SCRIPT_MIN_PAGES=791 CSS_CSSOM_SCRIPT_MAX_DEFECTS=8 CSS_CSSOM_SCRIPT_MAX_LAYOUT=838 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
 # What moved with the pages that wait for more than one thing (a wait_for() called now and awaited later), the interpolation harness's own pages, and the listeners that count or collect: the floors of scored
 # tests and pages go UP, from 5,863 of 731 pages to 5,967 of 746; no ceiling moves (defects 8,
 # layout 773: the grid pages of the harness read a track list that needs a layout and are not read, the pages the runner would take a quarter of an hour for are not read, see the evaluator).

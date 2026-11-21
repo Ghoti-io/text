@@ -836,3 +836,4 @@ css/selectors/invalidation/has-pseudo-element-subject-child-mutation.html#2	widt
 css/selectors/invalidation/has-pseudo-element-subject-child-mutation.html#3	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/selectors/is-nested.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/selectors/is-specificity.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
+scroll-animations/css/animation-timeline-in-keyframe.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)

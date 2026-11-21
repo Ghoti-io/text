@@ -1151,6 +1151,9 @@ def extract_script(page, script, rel, prog, state, unextracted):
 HELPERS = re.compile(r'testcommon|/css/support/|computed-testcommon|serialize-testcommon|parsing-testcommon|interpolation-testcommon|inheritance-testcommon|numeric-testcommon')
 
 
+NO_FIREFOX_RECORD = {'scroll-animations/css/animation-timeline-none.html'}
+
+
 def scan_page(wpt, rel, programs, unextracted):
     path = os.path.join(wpt, rel)
     try:
@@ -1159,6 +1162,10 @@ def scan_page(wpt, rel, programs, unextracted):
         return False
     if not TOUCH.search(text):
         return False
+    if rel in NO_FIREFOX_RECORD:
+        # Firefox 158 has no scroll-driven animations: its answer to this page is a number that moves with the clock, so the page cannot be held to a record of both browsers (UNRECORDED_PAGES says it too)
+        unextracted.append((rel, max(1, len(re.findall(r'\bpromise_test\s*\(', text))), 'timing'))
+        return True
     is_js = rel.endswith('.js')
     harness = 'testharness.js' in text or rel.endswith(('.window.js', '.any.js', '.worker.js'))
     if re.search(r'rel=["\']?(match|mismatch)', text):

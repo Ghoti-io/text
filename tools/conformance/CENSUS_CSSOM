@@ -1,10 +1,10 @@
 # tools/css/census-wpt-script-pages.py: the pages of the pinned web-platform-tests css/ that touch the CSSOM IDL (and the pages whose rule vectors the extractor runs), with the
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
-# pages	5585
-# tests	28187
-# calls	14691
-# calls-differ-pages	1156
+# pages	5692
+# tests	28589
+# calls	15265
+# calls-differ-pages	1206
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/adjacent-to-relpos-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html	1	1	layout-geometry,reftest	
@@ -5590,3 +5590,110 @@ css/selectors/user-action-pseudo-top-layer.html	2	1	computed,frame-or-popup,func
 css/selectors/visited-inheritance.html	1	1	layout-geometry,reftest	
 css/selectors/webkit-pseudo-element.html	6	6	computed,function,layout-geometry,sheets	
 css/selectors/x-pseudo-element.html	1	1	computed,function	
+scroll-animations/crashtests/change-timeline-from-finite-to-monotonic-crash.html	1	1	crash,function	
+scroll-animations/crashtests/effect-target-set-to-null.html	1	1	animation-model,crash,function,timing	/web-animations/testcommon.js
+scroll-animations/crashtests/scroll-timeline-completion-crash.html	1	1	crash,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/crashtests/scroll-timeline-resize.html	1	1	animation-model,crash,function,timing	/web-animations/testcommon.js
+scroll-animations/css/animation-duration-auto.tentative.html	4	5	animation-model,computed,function,timing	./support/testcommon.js,/css/support/computed-testcommon.js,/css/support/parsing-testcommon.js,/web-animations/testcommon.js
+scroll-animations/css/animation-events.html	1	1	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/animation-range-ignored.html	1	2	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/web-animations/resources/keyframe-utils.js,/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/animation-shorthand.html	8	16	computed,function	/css/support/computed-testcommon.js,/css/support/parsing-testcommon.js,/css/support/shorthand-testcommon.js
+scroll-animations/css/animation-timeline-computed.html	42	44	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/animation-timeline-ignored.tentative.html	10	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js
+scroll-animations/css/animation-timeline-in-keyframe.html	1	1	computed,function	
+scroll-animations/css/animation-timeline-multiple.html	1	1	computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/animation-timeline-named-scroll-progress-timeline.tentative.html	1	12	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/animation-timeline-none.html	2	2	computed,function,timing	/web-animations/testcommon.js
+scroll-animations/css/animation-timeline-scroll-functional-notation.tentative.html	1	7	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/animation-timeline-shared-name-removal.html	1	2	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/animation-timeline-view-functional-notation.tentative.html	1	18	computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/get-animations-inactive-timeline.html	1	1	animation-model,function,timing	support/testcommon.js
+scroll-animations/css/named-range-keyframes-with-document-timeline.tentative.html	1	1	animation-model,computed,function,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/printing/animation-timeline-none-with-progress-print.tentative.html	1	1	computed,function,layout-geometry,reftest,timing	
+scroll-animations/css/progress-based-animation-animation-longhand-properties.tentative.html	1	12	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/progress-based-animation-timeline.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/pseudo-on-scroller-named-timeline.html	1	1	animation-model,computed,function,timing	./support/testcommon.js,/web-animations/testcommon.js,testcommon.js
+scroll-animations/css/pseudo-on-scroller.html	1	1	animation-model,computed,function,timing	./support/testcommon.js,/web-animations/testcommon.js,testcommon.js
+scroll-animations/css/scroll-timeline-anonymous-reuse.html	1	1	animation-model,computed,function,loop,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-axis-computed.html	12	14	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/scroll-timeline-axis-writing-mode.html	7	7	computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/scroll-timeline-document-scroller-quirks.html	1	1	animation-model,computed,function,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-dynamic.tentative.html	1	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-frame-size-changed.html	1	1	function,layout-geometry,reftest,timing	/web-animations/testcommon.js
+scroll-animations/css/scroll-timeline-in-container-query.html	1	1	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-inactive.html	2	2	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/scroll-timeline-multi-pass.tentative.html	1	1	animation-model,computed,function,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-name-computed.html	11	13	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/scroll-timeline-nearest-dirty.html	1	1	animation-model,computed,function,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-nearest-with-absolute-positioned-element.html	1	1	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-paused-animations.html	1	2	animation-model,computed,function,layout-geometry,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-range-animation.html	9	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-responsiveness-from-endpoint.html	1	1	animation-model,computed,function,layout-geometry,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-root-dirty.html	1	1	animation-model,computed,function,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-sampling.html	1	1	computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/scroll-timeline-shorthand.html	44	38	computed,function,loop	/css/support/computed-testcommon.js,/css/support/parsing-testcommon.js,/css/support/shorthand-testcommon.js
+scroll-animations/css/scroll-timeline-source-removal.html	1	2	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/scroll-timeline-with-percent-delay.tentative.html	1	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/timeline-offset-in-keyframe-change-timeline.tentative.html	1	1	animation-model,computed,function,timing	/web-animations/resources/keyframe-utils.js,/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/timeline-offset-keyframes-hidden-subject.html	1	1	animation-model,function,timing	/web-animations/resources/keyframe-utils.js,/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/timeline-range-name-offset-in-keyframes.tentative.html	1	1	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/timeline-scope-all.html	5	3	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/timeline-scope-computed.html	10	12	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/timeline-scope-on-pseudo.html	1	3	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/timeline-scope.html	14	12	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/view-timeline-animation-range-update.tentative.html	1	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-animation.html	1	3	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-axis-computed.html	12	14	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/view-timeline-dynamic.html	1	4	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-inset-animation.html	1	25	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-inset-computed.html	15	17	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/view-timeline-keyframe-boundary-interpolation.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-lookup.html	1	7	computed,function,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-name-computed.html	11	13	computed,function	/css/support/computed-testcommon.js
+scroll-animations/css/view-timeline-paused-animations.html	1	1	animation-model,computed,function,layout-geometry,timing	/css/css-animations/support/testcommon.js,/scroll-animations/scroll-timelines/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-pseudo-on-scroller.html	1	1	animation-model,computed,function,timing	./support/testcommon.js,/web-animations/testcommon.js,testcommon.js
+scroll-animations/css/view-timeline-range-animation.html	18	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-scroll-range-source-content-resize.html	1	1	computed,function,layout-geometry,timing	
+scroll-animations/css/view-timeline-shorthand.html	64	56	computed,function,loop	/css/support/computed-testcommon.js,/css/support/parsing-testcommon.js,/css/support/shorthand-testcommon.js
+scroll-animations/css/view-timeline-subject-in-shadow-root-with-timeline-scope.html	1	1	animation-model,computed,function,shadow,timing	/web-animations/testcommon.js
+scroll-animations/css/view-timeline-unresolved-current-time-at-effect-end.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/css/view-timeline-used-values.html	1	2	computed,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/css/view-timeline-with-delay-and-range.tentative.html	1	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/scroll-timelines/cancel-animation.html	1	10	animation-model,function,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/current-time-nan.html	4	4	animation-model,function	
+scroll-animations/scroll-timelines/custom-property.html	1	1	layout-geometry,reftest	/common/reftest-wait.js,/web-animations/testcommon.js
+scroll-animations/scroll-timelines/finish-animation.html	1	21	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/pause-animation.html	1	7	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/play-state-unresolved-timeline.tentative.html	1	4	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/reverse-animation.html	1	11	animation-model,function,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-animation-effect-fill-modes.tentative.html	1	2	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-animation-effect-phases.tentative.html	1	8	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-animation-inactive-timeline.html	1	4	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-invalidation-002.html	1	6	computed,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-invalidation.html	1	3	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-range-with-zoom.html	1	1	animation-model,computed,function,timing	
+scroll-animations/scroll-timelines/scroll-timeline-range.html	9	8	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-snapshot-elementsFromPoint.html	1	1	computed,function,layout-geometry,timing	
+scroll-animations/scroll-timelines/scroll-timeline-source-single-axis-inactive.html	1	3	animation-model,function,layout-geometry,timing	./testcommon.js,/web-animations/testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-source-single-axis-progress.html	1	2	animation-model,function,layout-geometry,timing	./testcommon.js,/web-animations/testcommon.js
+scroll-animations/scroll-timelines/scroll-timeline-source-single-axis-viewport-writing-mode.html	1	1	animation-model,function,timing	./testcommon.js,/web-animations/testcommon.js
+scroll-animations/scroll-timelines/setting-current-time.html	1	11	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/setting-start-time.html	1	14	animation-model,function,layout-geometry,timing	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/setting-timeline.tentative.html	1	16	animation-model,function,layout-geometry,timing,typed-om	/web-animations/testcommon.js,testcommon.js
+scroll-animations/scroll-timelines/source-quirks-mode.html	1	1	animation-model,function	
+scroll-animations/view-timelines/block-view-timeline-current-time-vertical-rl.tentative.html	1	1	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/block-view-timeline-current-time.tentative.html	1	3	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/block-view-timeline-nested-subject.tentative.html	1	1	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/contain-alignment.html	1	1	animation-model,computed,function,loop,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/fieldset-source.html	2	1	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/inline-subject.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/inline-view-timeline-current-time.tentative.html	1	4	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/svg-graphics-element-001.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/svg-graphics-element-002.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/svg-graphics-element-003.html	1	1	animation-model,computed,function,layout-geometry,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/timeline-offset-in-keyframe.html	1	5	animation-model,computed,function,layout-geometry,loop,timing	/web-animations/testcommon.js,support/testcommon.js
+scroll-animations/view-timelines/view-timeline-get-set-range.html	1	1	animation-model,computed,function,layout-geometry,timing	/css/css-typed-om/resources/testhelper.js,/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/view-timeline-on-display-none-element.html	1	1	animation-model,computed,function,layout-geometry,timing	/css/css-typed-om/resources/testhelper.js,/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/view-timeline-root-source.html	1	1	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
+scroll-animations/view-timelines/view-timeline-source.tentative.html	3	3	animation-model,function,timing	/web-animations/testcommon.js
+scroll-animations/view-timelines/view-timeline-subject-size-changes.html	1	1	animation-model,computed,function,layout-geometry,timing	/scroll-animations/scroll-timelines/testcommon.js,/scroll-animations/view-timelines/testcommon.js,/web-animations/testcommon.js
