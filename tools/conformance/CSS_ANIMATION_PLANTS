@@ -234,3 +234,32 @@ sample-text-decoration-inset-is-not-a-pair	css_anim_sample.c	"text-decoration-in
 sample-text-decoration-inset-auto-is-not-a-length	css_anim_sample.c	  {"text-decoration-inset", "auto", "max(1px, 0.08em)"},	  {"letter-spacing", "auto", "0px"},	sample
 sample-underlying-keyword-is-not-replaced-for-add	css_anim_sample.c	        st = replace_keywords(s, ky, &base, v);\n        if (st == GTEXT_CSS_OK) {\n          st = combine(	        st = GTEXT_CSS_OK;\n        if (st == GTEXT_CSS_OK) {\n          st = combine(	sample
 outline-width-is-zero-under-style-none	css_compute_algo.c	  return (m->name_length > 7 && memcmp(m->name, "border-", 7) == 0) || (m->name_length == 13 && memcmp(m->name, "outline-width", 13) == 0);	  return m->name_length > 7 && memcmp(m->name, "border-", 7) == 0;	compute
+timeline-cover-start-uses-the-start-inset	timeline.c	  const double cover_start = s - c + b;	  const double cover_start = s - c + a;	animtimeline
+timeline-cover-end-uses-the-end-inset	timeline.c	  const double cover_end = s + z - a; 	  const double cover_end = s + z - b; 	animtimeline
+timeline-contain-is-not-the-earliest-to-the-latest	timeline.c	  const double contain_start = start_at_start < end_at_end ? start_at_start : end_at_end;	  const double contain_start = start_at_start < end_at_end ? end_at_end : start_at_start;	animtimeline
+timeline-entry-ends-at-the-cover-end	timeline.c	  case GTEXT_ANIM_RANGE_ENTRY: lo = cover_start; hi = contain_start; break;	  case GTEXT_ANIM_RANGE_ENTRY: lo = cover_start; hi = cover_end; break;	animtimeline
+timeline-scroll-range-is-the-whole-size	timeline.c	  return g->scrollable_size - g->container_size;	  return g->scrollable_size;	animtimeline
+timeline-no-overflow-is-active	timeline.c	  if (!(range > 0.0)) {\n    /* "If the 0% position	  if (range < 0.0) {\n    /* "If the 0% position	animtimeline
+timeline-range-end-before-start-is-kept	timeline.c	  if (e < s) {\n    e = s;\n  }	  if (0) {\n    e = s;\n  }	animtimeline
+timeline-range-length-is-ignored	timeline.c	 + offset->length;\n    pct =	;\n    pct =	animtimeline
+timeline-lookup-ignores-timeline-scope	timeline.c	    if (!parent || h->scopes(h->host, e, name, length)) {	    if (!parent) {	animtimeline
+timeline-lookup-skips-its-own-definition	timeline.c	    if (h->defines(h->host, e, name, length)) {\n      return e;	    if (0) {\n      return e;	animtimeline
+timing-normalize-auto-duration-is-the-whole-timeline	timing.c	    t.duration = (count == 0.0 || is_infinite(count)) ? 0.0 : timeline_duration / count;	    t.duration = timeline_duration;	animtimeline
+timing-normalize-delay-is-not-a-proportion	timing.c	      t.delay = specified->delay / total * timeline_duration;	      t.delay = specified->delay / timeline_duration;	animtimeline
+anim-progress-play-holds-no-time	animation.c	    a->auto_align = true;\n    a->hold = cur;	    a->auto_align = true;	animtimeline
+anim-progress-play-does-not-align	animation.c	    a->auto_align = true;\n    a->hold = cur;	    a->hold = cur;	animtimeline
+anim-align-ignores-the-rate	animation.c	  a->start = at(effective_rate(a) >= 0 ? a->range_start : a->range_end);\n  apply_pending_rate(a);	  a->start = at(a->range_start);\n  apply_pending_rate(a);	animtimeline
+anim-set-timeline-forgets-the-progress	animation.c	    previous_progress = at(effect_end(a) == 0.0 ? 0.0 : previous_time.ms / effect_end(a));	    previous_progress = at(0.0);	animanim
+anim-pending-task-runs-without-a-start-time	animation.c	  if (!a->hold.resolved && !a->start.resolved) {\n    /* Web Animations 2, "Waiting	  if (0) {\n    /* Web Animations 2, "Waiting	animanim
+anim-clock-ignores-the-attached-timeline	animation.c	  return (a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS && a->progress) ? gtext_anim_timeline_time(a->progress) : now;	  return now;	animeffect
+anim-used-timing-is-not-normalized	animation.c	    return gtext_anim_timing_normalize(&a->timing, a->range_end - a->range_start, out);	    *out = a->timing;\n    return GTEXT_ANIM_OK;	animtimeline
+effect-computed-timing-is-the-specified-one	effect.c	    if (gtext_anim_animation_used_timing(e->animation, &used) == GTEXT_ANIM_OK) {\n      t = used;	    if (gtext_anim_animation_used_timing(e->animation, &used) == GTEXT_ANIM_OK) {\n      (void)used;	animeffect
+effects-range-end-defaults-to-zero	css_animation.c	  double pct = name == GTEXT_CSS_ANIM_RANGE_NONE ? 0 : (is_end ? 100 : 0), px = 0;	  double pct = 0, px = 0;	effects
+effects-scroll-axis-is-ignored	css_animation.c	        e->axis = (GTEXT_CSS_Anim_Axis)k;	        (void)k;	effects
+sample-progress-duration-is-not-normalized	css_anim_sample.c	          ef.duration_ms = norm.duration;	          ef.duration_ms = ef.duration_ms;	animeffect
+sample-timeline-none-is-not-held-at-zero	css_anim_sample.c	      ms = 0;\n      known = true;	      ms = 0;\n      known = false;	animeffect
+canon-scroll-nearest-is-written	css_property_canon.c	      if (scroller.p && !eq(scroller, "nearest")) {	      if (scroller.p) {	canon
+canon-view-equal-insets-are-written-twice	css_property_canon.c	          put_sp(out, s);\n          if (!sp_eq(s, e)) {	          put_sp(out, s);\n          if (1) {	canon
+shorthand-timeline-name-is-omitted-when-none	css_shorthand_serialize.c	  if (is_init && !(follows && need_s1) && !(name_first && h == 0)) {	  if (is_init && !(follows && need_s1)) {	shorthand
+shorthand-auto-duration-is-not-written-before-a-delay	css_shorthand_serialize.c	    if (omitted_auto_duration && delay_written) {	    if (0) {	shorthand
+property-first-time-is-the-duration-beside-auto	css_property.c	  bool auto_duration = count > 0 && item_has_auto(values, count, 0);	  bool auto_duration = false;	shorthand

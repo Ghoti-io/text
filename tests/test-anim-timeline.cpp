@@ -424,6 +424,23 @@ TEST(AnimTimeline, AFinishedScrollAnimationHoldsItsEndWhenTheTimelineGoesOnPastI
   EXPECT_EQ(state(p, 300), "finished cur=100 start=0") << "aligning again does not lose the held end";
 }
 
+TEST(AnimTimeline, PlayingAFinishedScrollAnimationDoesNotRewindItOnAProgressBasedTimeline) {
+  /* the previous current time is the hold time ("Set the animation's hold time to previous current time"), and no seek: the animation stays at the end the timeline is still at */
+  P p(-1);
+  p.play(0);
+  EXPECT_EQ(state(p, 100), "finished cur=100 start=0");
+  ASSERT_EQ(gtext_anim_animation_play(p.a, T(100)), GTEXT_ANIM_OK);
+  EXPECT_TRUE(p.st(T(100)).pending);
+  EXPECT_EQ(state(p, 100), "finished cur=100 start=null") << "the hold time of the end, and no rewind";
+  p.frame(100);
+  EXPECT_EQ(state(p, 100), "finished cur=100 start=0");
+  EXPECT_FALSE(p.st(T(100)).pending);
+  /* and when the timeline has gone back, it is at the timeline's own place again */
+  ASSERT_EQ(gtext_anim_animation_play(p.a, T(30)), GTEXT_ANIM_OK);
+  p.frame(30);
+  EXPECT_EQ(state(p, 30), "running cur=30 start=0");
+}
+
 TEST(AnimTimeline, AnAttachmentRangeShiftsTheStartTimeAndNarrowsTheEffect) {
   /* the probe's E: animation-range: 20% 80% gives a start time of 20%, a current time of -20% at the top and a finished animation at 60% */
   P p(-1);

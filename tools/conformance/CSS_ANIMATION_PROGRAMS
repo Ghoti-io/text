@@ -5,3 +5,6 @@ animworld	test-anim-world.cpp
 animanim	test-anim-animation.cpp
 compute	test-css-compute.cpp
 animeffect	test-anim-effect.cpp
+animtimeline	test-anim-timeline.cpp
+canon	test-css-property-canon.cpp
+shorthand	test-css-shorthand.cpp
