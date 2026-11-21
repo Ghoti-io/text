@@ -203,6 +203,66 @@ TEST(CssAnimationEffects, OnlyTheAutoTimelineIsTheDocumentTimeline) {
   EXPECT_FALSE(e.at(2).timeline_auto);
 }
 
+/* Scroll-driven Animations 1: the timeline an effect names, with the arguments of scroll() and view(), and its attachment range. */
+TEST(CssAnimationEffects, TheTimelineOfAnEffectIsWhatAnimationTimelineSays) {
+  Effects e("animation-name: a, b, c, d, e, f; animation-timeline: auto, none, --t, scroll(root y), view(inline 2px 10%), view()");
+  ASSERT_EQ(e.status, GTEXT_CSS_OK);
+  ASSERT_EQ(e.count(), 6u);
+  EXPECT_EQ(e.at(0).timeline_kind, GTEXT_CSS_ANIM_TIMELINE_AUTO);
+  EXPECT_EQ(e.at(1).timeline_kind, GTEXT_CSS_ANIM_TIMELINE_NONE);
+  EXPECT_EQ(e.at(2).timeline_kind, GTEXT_CSS_ANIM_TIMELINE_NAMED);
+  EXPECT_EQ(std::string(e.at(2).timeline_name.data, e.at(2).timeline_name.length), "--t");
+  const GTEXT_CSS_Anim_Effect s = e.at(3);
+  EXPECT_EQ(s.timeline_kind, GTEXT_CSS_ANIM_TIMELINE_SCROLL);
+  EXPECT_EQ(s.scroller, GTEXT_CSS_ANIM_SCROLLER_ROOT);
+  EXPECT_EQ(s.axis, GTEXT_CSS_ANIM_AXIS_Y);
+  const GTEXT_CSS_Anim_Effect v = e.at(4);
+  EXPECT_EQ(v.timeline_kind, GTEXT_CSS_ANIM_TIMELINE_VIEW);
+  EXPECT_EQ(v.axis, GTEXT_CSS_ANIM_AXIS_INLINE);
+  EXPECT_FALSE(v.inset_start.is_auto);
+  EXPECT_DOUBLE_EQ(v.inset_start.px, 2.0);
+  EXPECT_FALSE(v.inset_end.is_auto);
+  EXPECT_DOUBLE_EQ(v.inset_end.percent, 10.0);
+  const GTEXT_CSS_Anim_Effect d = e.at(5);
+  EXPECT_EQ(d.timeline_kind, GTEXT_CSS_ANIM_TIMELINE_VIEW);
+  EXPECT_EQ(d.axis, GTEXT_CSS_ANIM_AXIS_BLOCK);
+  EXPECT_TRUE(d.inset_start.is_auto) << "no inset is `auto`";
+  EXPECT_TRUE(d.inset_end.is_auto);
+}
+
+TEST(CssAnimationEffects, AViewInsetOfOneValueIsBothInsets) {
+  Effects e("animation-name: a, b; animation-timeline: view(3px), view(auto 4px)");
+  ASSERT_EQ(e.status, GTEXT_CSS_OK);
+  EXPECT_DOUBLE_EQ(e.at(0).inset_start.px, 3.0);
+  EXPECT_DOUBLE_EQ(e.at(0).inset_end.px, 3.0);
+  EXPECT_TRUE(e.at(1).inset_start.is_auto);
+  EXPECT_DOUBLE_EQ(e.at(1).inset_end.px, 4.0);
+}
+
+TEST(CssAnimationEffects, TheAttachmentRangeOfAnEffectIsWhatAnimationRangeSays) {
+  Effects e("animation-name: a, b, c, d, e; animation-range-start: normal, 20%, entry, exit 25%, contain calc(10% + 5px); animation-range-end: normal, 30px, exit-crossing, 90%, cover");
+  ASSERT_EQ(e.status, GTEXT_CSS_OK);
+  ASSERT_EQ(e.count(), 5u);
+  EXPECT_TRUE(e.at(0).range_start.normal);
+  EXPECT_TRUE(e.at(0).range_end.normal);
+  EXPECT_FALSE(e.at(1).range_start.normal);
+  EXPECT_EQ(e.at(1).range_start.name, GTEXT_CSS_ANIM_RANGE_NONE);
+  EXPECT_DOUBLE_EQ(e.at(1).range_start.percent, 20.0);
+  EXPECT_DOUBLE_EQ(e.at(1).range_end.px, 30.0);
+  EXPECT_EQ(e.at(2).range_start.name, GTEXT_CSS_ANIM_RANGE_ENTRY);
+  EXPECT_DOUBLE_EQ(e.at(2).range_start.percent, 0.0) << "a name alone starts at 0%";
+  EXPECT_EQ(e.at(2).range_end.name, GTEXT_CSS_ANIM_RANGE_EXIT_CROSSING);
+  EXPECT_DOUBLE_EQ(e.at(2).range_end.percent, 100.0) << "a name alone ends at 100%";
+  EXPECT_EQ(e.at(3).range_start.name, GTEXT_CSS_ANIM_RANGE_EXIT);
+  EXPECT_DOUBLE_EQ(e.at(3).range_start.percent, 25.0);
+  EXPECT_EQ(e.at(3).range_end.name, GTEXT_CSS_ANIM_RANGE_NONE);
+  EXPECT_DOUBLE_EQ(e.at(3).range_end.percent, 90.0);
+  EXPECT_EQ(e.at(4).range_start.name, GTEXT_CSS_ANIM_RANGE_CONTAIN);
+  EXPECT_DOUBLE_EQ(e.at(4).range_start.percent, 10.0) << "a calc() of a percentage and a length is both";
+  EXPECT_DOUBLE_EQ(e.at(4).range_start.px, 5.0);
+  EXPECT_EQ(e.at(4).range_end.name, GTEXT_CSS_ANIM_RANGE_COVER);
+}
+
 TEST(CssAnimationEffects, AListWithNoneOfTheKnownLonghandsIsRefusedNotGuessed) {
   GTEXT_CSS_Anim_List * list = nullptr;
   EXPECT_EQ(gtext_css_anim_list_from_style(nullptr, nullptr, &list), GTEXT_CSS_E_INVALID);

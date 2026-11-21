@@ -75,6 +75,56 @@ typedef enum {
  * @struct GTEXT_CSS_Anim_Effect
  * @brief One animation of an element: the values of its place in each `animation-*` list. Strings and the easing belong to the list.
  */
+/** @brief The kind of `animation-timeline` an effect has (Scroll-driven Animations 1, Web Animations 2). */
+typedef enum {
+  GTEXT_CSS_ANIM_TIMELINE_AUTO = 0,   ///< `auto`: the document timeline.
+  GTEXT_CSS_ANIM_TIMELINE_NONE,       ///< `none`: no timeline: the animation has no current time and applies nothing.
+  GTEXT_CSS_ANIM_TIMELINE_NAMED,      ///< A `<dashed-ident>`: the timeline of that name (`scroll-timeline-name`, `view-timeline-name`), looked up by the host.
+  GTEXT_CSS_ANIM_TIMELINE_SCROLL,     ///< `scroll( <scroller> || <axis> )`: an anonymous scroll progress timeline.
+  GTEXT_CSS_ANIM_TIMELINE_VIEW        ///< `view( <axis> || <'view-timeline-inset'> )`: an anonymous view progress timeline of the effect's own element.
+} GTEXT_CSS_Anim_Timeline_Kind;
+
+/** @brief `<scroller>` of `scroll()`. */
+typedef enum {
+  GTEXT_CSS_ANIM_SCROLLER_NEAREST = 0,
+  GTEXT_CSS_ANIM_SCROLLER_ROOT,
+  GTEXT_CSS_ANIM_SCROLLER_SELF
+} GTEXT_CSS_Anim_Scroller;
+
+/** @brief `<axis>` of `scroll()`, `view()`, `scroll-timeline-axis` and `view-timeline-axis`. */
+typedef enum {
+  GTEXT_CSS_ANIM_AXIS_BLOCK = 0,
+  GTEXT_CSS_ANIM_AXIS_INLINE,
+  GTEXT_CSS_ANIM_AXIS_X,
+  GTEXT_CSS_ANIM_AXIS_Y
+} GTEXT_CSS_Anim_Axis;
+
+/** @brief One inset of `view()` or `view-timeline-inset`: `auto` (the `scroll-padding` of the container, the host's), or a `<length-percentage>`: `percent` of the scrollport and `px` further. */
+typedef struct {
+  bool is_auto;
+  double percent;
+  double px;
+} GTEXT_CSS_Anim_Inset;
+
+/** @brief `<timeline-range-name>` of `animation-range-start` and `-end`; `NONE` is no name: the whole timeline. */
+typedef enum {
+  GTEXT_CSS_ANIM_RANGE_NONE = 0,
+  GTEXT_CSS_ANIM_RANGE_COVER,
+  GTEXT_CSS_ANIM_RANGE_CONTAIN,
+  GTEXT_CSS_ANIM_RANGE_ENTRY,
+  GTEXT_CSS_ANIM_RANGE_EXIT,
+  GTEXT_CSS_ANIM_RANGE_ENTRY_CROSSING,
+  GTEXT_CSS_ANIM_RANGE_EXIT_CROSSING
+} GTEXT_CSS_Anim_Range_Name;
+
+/** @brief A value of `animation-range-start` or `animation-range-end`: `normal`, or a position: `percent` of the named range (of the whole timeline for no name) and `px` further. An omitted `<length-percentage>` is 0% for a start and 100% for an end. */
+typedef struct {
+  bool normal;
+  GTEXT_CSS_Anim_Range_Name name;
+  double percent;
+  double px;
+} GTEXT_CSS_Anim_Range;
+
 typedef struct {
   size_t index;                       ///< Its place in the `animation-name` list (an effect with the name `none` is not here, so the indexes may skip).
   GTEXT_CSS_String name;              ///< The name of the `@keyframes` rule (an identifier or a string, decoded).
@@ -90,7 +140,15 @@ typedef struct {
   GTEXT_CSS_Anim_Fill fill;
   GTEXT_CSS_Anim_Composite composite;
   bool paused;                        ///< `animation-play-state: paused`.
-  bool timeline_auto;                 ///< `animation-timeline: auto`, the document timeline. Any other timeline (a scroll or view timeline, a name, `none`) is not sampled here.
+  bool timeline_auto;                 ///< `animation-timeline: auto`, the document timeline. Any other timeline (a scroll or view timeline, a name, `none`) is not sampled by gtext_css_anim_timing(): its timing is in the unit of its timeline (the tracker's).
+  GTEXT_CSS_Anim_Timeline_Kind timeline_kind; ///< `animation-timeline` of the effect's place in the list.
+  GTEXT_CSS_String timeline_name;     ///< The `<dashed-ident>` of a NAMED timeline (owned by the list), else empty.
+  GTEXT_CSS_Anim_Scroller scroller;   ///< `<scroller>` of a SCROLL timeline.
+  GTEXT_CSS_Anim_Axis axis;           ///< `<axis>` of a SCROLL or VIEW timeline.
+  GTEXT_CSS_Anim_Inset inset_start;   ///< The start inset of a VIEW timeline.
+  GTEXT_CSS_Anim_Inset inset_end;     ///< Its end inset (the start inset when one was written).
+  GTEXT_CSS_Anim_Range range_start;   ///< `animation-range-start` of the effect's place in the list.
+  GTEXT_CSS_Anim_Range range_end;     ///< `animation-range-end`.
 } GTEXT_CSS_Anim_Effect;
 
 /** @brief The effects of one element (the struct is private). */

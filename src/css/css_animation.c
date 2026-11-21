@@ -35,6 +35,7 @@ struct GTEXT_CSS_Anim_List {
   GTEXT_CSS_Anim_Effect * effects;
   size_t count;
   char ** names;               ///< The copy of each effect's name (owned).
+  char ** tnames;              ///< The copy of each effect's timeline name (owned; NULL for an effect that has none).
   GTEXT_CSS_Easing ** easings; ///< Each effect's easing function (owned).
 };
 
@@ -51,7 +52,11 @@ void gtext_css_anim_list_free(GTEXT_CSS_Anim_List * list) {
       gtext_css_easing_free(list->easings[i]);
     }
   }
+  for (size_t i = 0; list->tnames && i < list->count; i++) {
+    gtext_allocator_free(&a, list->tnames[i]);
+  }
   gtext_allocator_free(&a, list->names);
+  gtext_allocator_free(&a, list->tnames);
   gtext_allocator_free(&a, list->easings);
   gtext_allocator_free(&a, list->effects);
   gtext_allocator_free(&a, list);
@@ -129,17 +134,154 @@ static bool read_coord(const GTEXT_CSS_Computed_Style * style, const char * name
   return c->n > 0;
 }
 
+/// A <length-percentage> as `percent` of its percentage basis and `px` (computed lengths are px; a `calc()` of the two is read at the two bases 0 and 100: it is linear in them).
+static bool length_percentage(const GTEXT_CSS_Value * v, double * percent, double * px) {
+  *percent = 0;
+  *px = 0;
+  double canonical = 0;
+  switch (v->kind) {
+  case GTEXT_CSS_VAL_PERCENTAGE: *percent = v->number; return true;
+  case GTEXT_CSS_VAL_ZERO: return true;
+  case GTEXT_CSS_VAL_DIMENSION:
+    if (gtext_css_unit_type(v->unit) == GTEXT_CSS_UNIT_TYPE_LENGTH && gtext_css_unit_to_canonical(v->unit, v->number, &canonical)) {
+      *px = canonical;
+      return true;
+    }
+    return false;
+  case GTEXT_CSS_VAL_FUNCTION:
+    if (v->math) {
+      GTEXT_CSS_Math_Env env;
+      memset(&env, 0, sizeof env);
+      env.has_percent_basis = true;
+      double at0 = 0, at100 = 0;
+      bool r0 = false, r100 = false;
+      env.percent_basis = 0;
+      if (gtext_css_math_resolve(v->math, &env, NULL, &at0, &r0) != GTEXT_CSS_OK || !r0) {
+        return false;
+      }
+      env.percent_basis = 100;
+      if (gtext_css_math_resolve(v->math, &env, NULL, &at100, &r100) != GTEXT_CSS_OK || !r100) {
+        return false;
+      }
+      *px = at0;
+      *percent = at100 - at0;
+      return true;
+    }
+    return false;
+  default: return false;
+  }
+}
+
+/// The leaves of a value (a keyword, a number with a unit, a function), in order, however its lists nest.
+static void flatten(const GTEXT_CSS_Value * v, const GTEXT_CSS_Value ** out, size_t * n, size_t cap) {
+  if (v->kind == GTEXT_CSS_VAL_LIST) {
+    for (size_t i = 0; i < v->child_count; i++) {
+      flatten(&v->children[i], out, n, cap);
+    }
+  }
+  else if (*n < cap) {
+    out[(*n)++] = v;
+  }
+}
+
+/// `animation-timeline` of one effect: `auto`, `none`, a name, `scroll()` or `view()`. A value that is none of these (the computed value of a property that was invalid is the initial) is `auto`.
+static void read_timeline(const GTEXT_CSS_Value * v, GTEXT_CSS_Anim_Effect * e) {
+  e->timeline_kind = GTEXT_CSS_ANIM_TIMELINE_AUTO;
+  if (is_keyword(v, "none")) {
+    e->timeline_kind = GTEXT_CSS_ANIM_TIMELINE_NONE;
+  }
+  else if (v->kind == GTEXT_CSS_VAL_DASHED_IDENT) {
+    e->timeline_kind = GTEXT_CSS_ANIM_TIMELINE_NAMED;
+  }
+  else if (v->kind == GTEXT_CSS_VAL_FUNCTION && ((v->text.length == 6 && memcmp(v->text.data, "scroll", 6) == 0) || (v->text.length == 4 && memcmp(v->text.data, "view", 4) == 0))) {
+    const bool scroll = v->text.length == 6;
+    e->timeline_kind = scroll ? GTEXT_CSS_ANIM_TIMELINE_SCROLL : GTEXT_CSS_ANIM_TIMELINE_VIEW;
+    const GTEXT_CSS_Value * leaf[8];
+    size_t n = 0;
+    for (size_t i = 0; i < v->child_count; i++) {
+      flatten(&v->children[i], leaf, &n, 8);
+    }
+    size_t ninset = 0;
+    GTEXT_CSS_Anim_Inset ins[2] = {{true, 0, 0}, {true, 0, 0}};
+    for (size_t i = 0; i < n; i++) {
+      static const char * const axes[] = {"block", "inline", "x", "y"};
+      static const char * const scrollers[] = {"nearest", "root", "self"};
+      int k;
+      if ((k = keyword_index(leaf[i], axes, 4)) >= 0) {
+        e->axis = (GTEXT_CSS_Anim_Axis)k;
+      }
+      else if (scroll && (k = keyword_index(leaf[i], scrollers, 3)) >= 0) {
+        e->scroller = (GTEXT_CSS_Anim_Scroller)k;
+      }
+      else if (!scroll && ninset < 2) {
+        GTEXT_CSS_Anim_Inset in = {true, 0, 0};
+        if (!is_keyword(leaf[i], "auto")) {
+          in.is_auto = false;
+          if (!length_percentage(leaf[i], &in.percent, &in.px)) {
+            in.is_auto = true;
+          }
+        }
+        ins[ninset++] = in;
+      }
+    }
+    if (!scroll) {
+      e->inset_start = ins[0];
+      e->inset_end = ninset == 2 ? ins[1] : ins[0];
+    }
+  }
+}
+
+/// A value of `animation-range-start` (`is_end` false) or `animation-range-end`: `normal`, a `<length-percentage>`, or a range name with an optional one.
+static void read_range(const GTEXT_CSS_Value * v, bool is_end, GTEXT_CSS_Anim_Range * r) {
+  static const char * const names[] = {"cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"};
+  memset(r, 0, sizeof *r);
+  r->normal = true;
+  if (is_keyword(v, "normal")) {
+    return;
+  }
+  const GTEXT_CSS_Value * leaf[3];
+  size_t n = 0;
+  flatten(v, leaf, &n, 3);
+  if (n == 0) {
+    return;
+  }
+  size_t at = 0;
+  GTEXT_CSS_Anim_Range_Name name = GTEXT_CSS_ANIM_RANGE_NONE;
+  const int k = leaf[0]->kind == GTEXT_CSS_VAL_KEYWORD ? keyword_index(leaf[0], names, 6) : -1;
+  if (k >= 0) {
+    name = (GTEXT_CSS_Anim_Range_Name)(k + 1);
+    at = 1;
+  }
+  double pct = name == GTEXT_CSS_ANIM_RANGE_NONE ? 0 : (is_end ? 100 : 0), px = 0;
+  if (at < n) {
+    double p, l;
+    if (!length_percentage(leaf[at], &p, &l)) {
+      return;
+    }
+    pct = p;
+    px = l;
+  }
+  else if (name == GTEXT_CSS_ANIM_RANGE_NONE) {
+    return;
+  }
+  r->normal = false;
+  r->name = name;
+  r->percent = pct;
+  r->px = px;
+}
+
 GTEXT_CSS_Status gtext_css_anim_list_from_style(const GTEXT_CSS_Computed_Style * style, const GTEXT_Allocator * allocator, GTEXT_CSS_Anim_List ** out) {
   if (!style || !out) {
     return GTEXT_CSS_E_INVALID;
   }
   const GTEXT_Allocator * al = allocator ? allocator : &style->alloc;
-  coord name, duration, timing, delay_start, delay_end, count, direction, play_state, fill, composition, timeline;
+  coord name, duration, timing, delay_start, delay_end, count, direction, play_state, fill, composition, timeline, range_start, range_end;
   if (!read_coord(style, "animation-name", &name) || !read_coord(style, "animation-duration", &duration) || !read_coord(style, "animation-timing-function", &timing) ||
       !read_coord(style, "animation-delay-start", &delay_start) || !read_coord(style, "animation-delay-end", &delay_end) ||
       !read_coord(style, "animation-iteration-count", &count) || !read_coord(style, "animation-direction", &direction) ||
       !read_coord(style, "animation-play-state", &play_state) || !read_coord(style, "animation-fill-mode", &fill) ||
-      !read_coord(style, "animation-composition", &composition) || !read_coord(style, "animation-timeline", &timeline)) {
+      !read_coord(style, "animation-composition", &composition) || !read_coord(style, "animation-timeline", &timeline) || !read_coord(style, "animation-range-start", &range_start) ||
+      !read_coord(style, "animation-range-end", &range_end)) {
     return GTEXT_CSS_E_UNSUPPORTED;
   }
   static const char * const DIRECTIONS[] = {"normal", "reverse", "alternate", "alternate-reverse"};
@@ -160,7 +302,8 @@ GTEXT_CSS_Status gtext_css_anim_list_from_style(const GTEXT_CSS_Computed_Style *
     list->effects = gtext_allocator_calloc(al, effects, sizeof *list->effects);
     list->names = gtext_allocator_calloc(al, effects, sizeof *list->names);
     list->easings = gtext_allocator_calloc(al, effects, sizeof *list->easings);
-    if (!list->effects || !list->names || !list->easings) {
+    list->tnames = gtext_allocator_calloc(al, effects, sizeof *list->tnames);
+    if (!list->effects || !list->names || !list->easings || !list->tnames) {
       gtext_css_anim_list_free(list);
       return GTEXT_CSS_E_OOM;
     }
@@ -221,6 +364,23 @@ GTEXT_CSS_Status gtext_css_anim_list_from_style(const GTEXT_CSS_Computed_Style *
     e->composite = (GTEXT_CSS_Anim_Composite)c;
     e->paused = is_keyword(pick(&play_state, i), "paused");
     e->timeline_auto = is_keyword(pick(&timeline, i), "auto");
+    read_timeline(pick(&timeline, i), e);
+    e->timeline_auto = e->timeline_kind == GTEXT_CSS_ANIM_TIMELINE_AUTO;
+    if (e->timeline_kind == GTEXT_CSS_ANIM_TIMELINE_NAMED) {
+      const GTEXT_CSS_Value * tv = pick(&timeline, i);
+      char * tcopy = gtext_allocator_malloc(al, tv->text.length + 1);
+      if (!tcopy) {
+        st = GTEXT_CSS_E_OOM;
+        break;
+      }
+      memcpy(tcopy, tv->text.data, tv->text.length);
+      tcopy[tv->text.length] = '\0';
+      list->tnames[list->count - 1] = tcopy;
+      e->timeline_name.data = tcopy;
+      e->timeline_name.length = tv->text.length;
+    }
+    read_range(pick(&range_start, i), false, &e->range_start);
+    read_range(pick(&range_end, i), true, &e->range_end);
     bool valid = false;
     GTEXT_CSS_Easing * ease = NULL;
     st = gtext_css_easing_from_value(pick(&timing, i), al, &valid, &ease);
