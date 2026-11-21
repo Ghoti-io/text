@@ -704,7 +704,6 @@ struct OomEnd {
 void records_sweep(bool in_document) {
   size_t failures = 0;
   bool done = false;
-  FaultAllocator doc_fa;
   std::unique_ptr<Pw> shared;
   if (!in_document) {
     shared = std::make_unique<Pw>(oom_page());

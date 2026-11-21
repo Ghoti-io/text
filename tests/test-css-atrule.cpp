@@ -298,12 +298,12 @@ TEST(CssAtrule, KeyframeSelectorsOfTimelines) {
 // context", never invalid for being out of it; a calculation of another type is not a percentage; one that needs the element (`sibling-index()`) is valid and is read by no animation.
 TEST(CssAtrule, KeyframeSelectorsThatAreCalculations) {
   Parsed p("@keyframes k { calc(10% + 20%) { color: red } calc(200%) { color: red } calc(-5%) { color: red } min(20%, 50%) { color: red } cover calc(5% + 5%) { color: red } "
-           "calc(10px) { color: red } calc(10) { color: red } entry calc(1px) { color: red } calc(10% * sibling-index()) { color: red } exit calc(10% * sibling-index()) { color: red } calc(1% +) { color: red } }");
+           "calc(10px) { color: red } calc(10) { color: red } entry calc(1px) { color: red } calc(10% * sibling-index()) { color: red } exit calc(10% * sibling-index()) { color: red } calc(10% * sign(1em - 1px)) { color: red } calc(1% +) { color: red } }");
   ASSERT_NE(p.a, nullptr);
-  EXPECT_EQ(gtext_css_atrule_child_count(p.a), 7u) << "the calculations that are not percentages are not selectors, and the block is dropped";
+  EXPECT_EQ(gtext_css_atrule_child_count(p.a), 8u) << "the calculations that are not percentages are not selectors, and the block is dropped";
   GTEXT_CSS_Keyframes * k = nullptr;
   ASSERT_EQ(gtext_css_keyframes_from_atrule(p.a, &k), GTEXT_CSS_OK);
-  ASSERT_EQ(k->entry_count, 5u) << "the two that need the element are valid and are not read";
+  ASSERT_EQ(k->entry_count, 5u) << "the three that need the element are valid and are not read";
   EXPECT_DOUBLE_EQ(k->blocks[0].offset, 0.3);
   EXPECT_DOUBLE_EQ(k->blocks[1].offset, 1.0) << "clamped";
   EXPECT_DOUBLE_EQ(k->blocks[2].offset, 0.0) << "clamped";

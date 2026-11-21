@@ -1841,8 +1841,9 @@ static GTEXT_CSS_Status read_percentage(const GTEXT_Allocator * al, const GTEXT_
         gtext_css_math_free(m);
         return rs;
       }
+      /* what needs the element for its value (`1em`) is valid and not read, like `sibling-index()` */
+      *kind = resolved ? KS_VALUE : KS_DEFERRED;
       if (resolved) {
-        *kind = KS_VALUE;
         *percent = gtext_css_math_clamp(n, 0.0, 100.0);
       }
     }
