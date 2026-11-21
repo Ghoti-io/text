@@ -29,3 +29,4 @@ css/css-values/viewport-units-scrollbars-compute.html	34	the page cannot be mode
 css/css-viewport/zoom/text-indent-computed.html	10	the page cannot be modeled: a script that changes the document before the vectors (.style.zoom =)
 css/fill-stroke/text-decoration-fill/text-decoration-fill-computed.tentative.svg	7	the pin has no property text-decoration-fill
 css/fill-stroke/text-decoration-stroke/text-decoration-stroke-computed.tentative.svg	7	the pin has no property text-decoration-stroke
+scroll-animations/css/animation-duration-auto.tentative.html	2	the page cannot be modeled: an at-rule in a style sheet
