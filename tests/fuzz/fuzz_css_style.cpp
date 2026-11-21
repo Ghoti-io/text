@@ -384,6 +384,20 @@ GTEXT_CSS_Status fuzz_clock(void * user, GTEXT_CSS_Element_Handle, const GTEXT_C
   return GTEXT_CSS_OK;
 }
 
+/// The progress of an effect on a scroll or view timeline: the length of its attachment range and its time in it, functions of its name and index alone like the clock's (a time before the range and past it
+/// are both in the range of the answers); an odd effect is untimed with bit 7 of o1, as it is for the clock.
+GTEXT_CSS_Status fuzz_progress(void * user, GTEXT_CSS_Element_Handle, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, double * range_length, double * time, bool * known) {
+  const bool odd_untimed = *static_cast<const bool *>(user);
+  if (odd_untimed && (e->index & 1)) {
+    *known = false;
+    return GTEXT_CSS_OK;
+  }
+  *known = true;
+  *range_length = 10.0 + static_cast<double>((e->name.length * 31u + e->index * 17u) % 91u);
+  *time = static_cast<double>((e->name.length * 53u + e->index * 29u) % 161u) - 30.0;
+  return GTEXT_CSS_OK;
+}
+
 GTEXT_CSS_Style_Options style_options_of(uint8_t o1, uint8_t o0) {
   static const bool kUntimedOdd = true, kAllTimed = false;
   static GTEXT_CSS_Style_Animation animation[2];
@@ -402,6 +416,7 @@ GTEXT_CSS_Style_Options style_options_of(uint8_t o1, uint8_t o0) {
     a.keyframes = keyframes_set();
     a.user = const_cast<bool *>(&(((o1 >> 7) & 1) ? kUntimedOdd : kAllTimed));
     a.current_time = fuzz_clock;
+    a.progress = fuzz_progress;
     o.animation = &a;
   }
   return o;

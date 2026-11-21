@@ -179,7 +179,12 @@ def main():
     for name, decl in (("anim-color-length", "animation: a 2s linear"), ("anim-steps-opacity", "animation: b 2s linear -1s paused"),
                        ("anim-composite-add", "animation: c 2s ease-in-out 1s 2 alternate"), ("anim-revert-shadow", "animation: d 3s cubic-bezier(0.1, 0.7, 1, 0.1)"),
                        ("anim-two-effects", "animation: a 1s, b 2s -1s, c 3s, none 1s, d 2s"), ("anim-composition-list", "animation: a 2s, c 2s; animation-composition: add, accumulate"),
-                       ("anim-unknown-name", "animation: nope 2s; --x: 9"), ("anim-fill-and-delay", "animation: a 2s 5s both; animation-delay: -5s, 1s")):
+                       ("anim-unknown-name", "animation: nope 2s; --x: 9"), ("anim-fill-and-delay", "animation: a 2s 5s both; animation-delay: -5s, 1s"),
+                       # a scroll or view timeline and an attachment range (Scroll-driven Animations 1): the harness is the host that measures them
+                       ("anim-scroll-timeline", "animation: a 2s linear both; animation-timeline: scroll(root y)"),
+                       ("anim-view-timeline-range", "animation: b linear both; animation-timeline: view(inline 1px 10%); animation-range: entry 10% exit 90%"),
+                       ("anim-timelines-list", "animation: a 1s, b 2s 1s, c, d 1s; animation-timeline: --t, none, scroll(), view(auto 5px); animation-range-start: normal, 20%, cover, contain calc(10% + 5px)"),
+                       ("anim-timeline-none", "animation: c 3s 1s 2 alternate; animation-timeline: none")):
         put(name, seed(0, ALL | ANIM, 0, ["", "", decl, "", ""]))
         put(name + "-untimed", seed(0, ALL | ANIM | UNTIMED_ODD, 0, ["", "", decl, "", ""]))
         put(name + "-parent", seed(1, ALL | ANIM, 0, [decl, "", "color: green; width: 5px", "", ""]))
