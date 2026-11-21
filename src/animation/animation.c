@@ -801,6 +801,10 @@ GTEXT_Anim_Status gtext_anim_animation_timeline_updated(GTEXT_Anim_Animation * a
   return GTEXT_ANIM_OK;
 }
 
+const GTEXT_Anim_Timeline * gtext_anim_animation_progress_timeline(const GTEXT_Anim_Animation * a) {
+  return (a && a->timeline == GTEXT_ANIM_TIMELINE_PROGRESS) ? a->progress : NULL;
+}
+
 bool gtext_anim_animation_range_offsets(const GTEXT_Anim_Animation * a, GTEXT_Anim_Range_Offset * start, GTEXT_Anim_Range_Offset * end) {
   if (!a || a->timeline != GTEXT_ANIM_TIMELINE_PROGRESS || !a->progress) {
     return false;

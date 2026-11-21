@@ -200,6 +200,9 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_animation_detach_timeline(GTEXT_Anim_Anim
  */
 GTEXT_API GTEXT_Anim_Status gtext_anim_animation_timeline_updated(GTEXT_Anim_Animation * animation);
 
+/** @brief `animation.timeline` for a scroll or view timeline: the timeline the animation is attached to (the address it was given, which is its identity), or NULL for an animation on the document timeline, on none, or on a progress-based timeline whose object the host did not give. */
+GTEXT_API const GTEXT_Anim_Timeline * gtext_anim_animation_progress_timeline(const GTEXT_Anim_Animation * animation);
+
 /** @brief `rangeStart` and `rangeEnd` as the offsets they were set to. @return false for an animation that is not attached to a progress-based timeline (`rangeStart` is then `normal`). */
 GTEXT_API bool gtext_anim_animation_range_offsets(const GTEXT_Anim_Animation * animation, GTEXT_Anim_Range_Offset * start, GTEXT_Anim_Range_Offset * end);
 

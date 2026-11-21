@@ -593,6 +593,34 @@ TEST(AnimTimeline, MovingAnAnimationToAProgressBasedTimelineAlignsItAndKeepsItsP
   gtext_anim_animation_free(a);
 }
 
+TEST(AnimTimeline, AnAnimationKeepsTheAddressOfItsTimelineAndFollowsItsGeometryWithoutBeingTold) {
+  GTEXT_Anim_Timeline tl = scroll_tl(0);
+  GTEXT_Anim_Animation * a = nullptr;
+  ASSERT_EQ(gtext_anim_animation_new(nullptr, GTEXT_ANIM_TIMELINE_NONE, &a), GTEXT_ANIM_OK);
+  GTEXT_Anim_Effect_Timing t = gtext_anim_timing_default();
+  t.duration_auto = false;
+  t.duration = 1000;
+  ASSERT_EQ(gtext_anim_animation_set_effect(a, &t, kNone), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_animation_progress_timeline(a), nullptr);
+  ASSERT_EQ(gtext_anim_animation_attach_timeline(a, &tl, nullptr, nullptr, kNone), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_animation_progress_timeline(a), &tl) << "`animation.timeline` is the object that was given";
+  ASSERT_EQ(gtext_anim_animation_play(a, kNone), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_timeline_updated(a), GTEXT_ANIM_OK);
+  ASSERT_EQ(gtext_anim_animation_run_pending(a, kNone), GTEXT_ANIM_OK);
+  tl.geometry.scroller.scroll_offset = 100;
+  GTEXT_Anim_Animation_State s;
+  ASSERT_EQ(gtext_anim_animation_state(a, kNone, &s), GTEXT_ANIM_OK) << "the `now` of the caller is not read";
+  EXPECT_EQ(s.current_time.ms, 25.0);
+  EXPECT_EQ(s.play_state, GTEXT_ANIM_PLAY_RUNNING);
+  tl.geometry.scroller.scrollable = false;
+  ASSERT_EQ(gtext_anim_animation_state(a, T(7), &s), GTEXT_ANIM_OK);
+  EXPECT_FALSE(s.current_time.resolved) << "an inactive timeline has no current time";
+  ASSERT_EQ(gtext_anim_animation_detach_timeline(a, GTEXT_ANIM_TIMELINE_NONE, kNone), GTEXT_ANIM_OK);
+  EXPECT_EQ(gtext_anim_animation_progress_timeline(a), nullptr);
+  EXPECT_EQ(gtext_anim_animation_attach_timeline(a, nullptr, nullptr, nullptr, kNone), GTEXT_ANIM_INVALID);
+  gtext_anim_animation_free(a);
+}
+
 TEST(AnimTimeline, ATimeThatIsNotThePercentageOfAProgressBasedTimelineIsATypeError) {
   P p;
   EXPECT_EQ(gtext_anim_animation_validate_time(p.a, true), GTEXT_ANIM_OK);
