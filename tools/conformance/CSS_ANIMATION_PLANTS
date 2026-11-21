@@ -23,7 +23,7 @@ sample-implicit-end-keyframe-missing	css_anim_sample.c	    list[n++] = (pk){1.0,
 sample-keyframe-easing-ignored	css_anim_sample.c	    list[n].easing = e->ease[f] ? e->ease[f] : e->effect.easing;	    list[n].easing = e->effect.easing;	sample
 sample-composite-always-replace	css_anim_sample.c	    const int op = k->comp >= 0 ? k->comp : (int)e->effect.composite;	    const int op = 0;	sample
 sample-effect-outside-its-interval-applies	css_anim_sample.c	    if (!e->timing.in_effect) {\n      continue;	    if (0) {\n      continue;	sample
-sample-other-timelines-sampled	css_anim_sample.c	    if (!kf || !ef.timeline_auto) {	    if (!kf) {	sample
+sample-other-timelines-sampled	css_anim_sample.c	    if (!kf || (!ef.timeline_auto && ef.timeline_kind != GTEXT_CSS_ANIM_TIMELINE_NONE && !an->progress)) {	    if (!kf) {	sample
 sample-untimed-not-reported	css_anim_sample.c	      if (untimed) {\n        untimed_args ua	      if (0) {\n        untimed_args ua	sample
 interp-currentcolor-not-the-elements	css_anim_interp.c	  return is_current(v) && c->current && c->current->kind == GTEXT_CSS_VAL_COLOR && !is_current(c->current) ? c->current : v;	  return v;	sample
 sample-revert-keyword-reaches-the-compute	css_anim_sample.c	    if (roll == ROLL_ORIGIN) {\n      st = roll_back(s, b, p->name.data, p->name.length);\n      continue;\n    }	    if (0) {\n      continue;\n    }	sample
@@ -40,7 +40,7 @@ anim-timing-backwards-start-boundary-is-active	timing.c	(backwards && !endpoint_
 anim-timing-endpoint-inclusive-flag-ignored	timing.c	(!backwards && !endpoint_inclusive && lt == after_boundary)	(!backwards && lt == after_boundary)	animtiming
 anim-timing-fill-auto-fills-forwards	timing.c	  if (out->timing.fill == GTEXT_ANIM_FILL_AUTO) {\n    out->timing.fill = GTEXT_ANIM_FILL_NONE;	  if (out->timing.fill == GTEXT_ANIM_FILL_AUTO) {\n    out->timing.fill = GTEXT_ANIM_FILL_FORWARDS;	animtiming
 anim-timing-iteration-start-not-added	timing.c	  overall += t->iteration_start;	  overall += 0.0;	animtiming
-anim-timing-zero-times-infinity-is-not-zero	timing.c	(dur == 0.0 || count == 0.0) ? 0.0 : dur * count	dur * count	animtiming
+anim-timing-zero-times-infinity-is-not-zero	timing.c	active_duration = (dur == 0.0 || count == 0.0) ? 0.0 : dur * count	active_duration = dur * count	animtiming
 anim-timing-end-delay-ignored	timing.c	  const double end_time = max2(delay + active_duration + t->end_delay, 0.0);	  const double end_time = max2(delay + active_duration, 0.0);	animtiming
 anim-timing-alternate-reverse-parity	timing.c	      if (t->direction == GTEXT_ANIM_DIRECTION_ALTERNATE_REVERSE) {\n        d += 1.0;	      if (0) {\n        d += 1.0;	animtiming
 anim-timing-update-assigns-before-it-checks	timing.c	  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  *timing = next;\n  return GTEXT_ANIM_OK;	  *timing = next;\n  if (st != GTEXT_ANIM_OK) {\n    return st;\n  }\n  return GTEXT_ANIM_OK;	animtiming
@@ -74,7 +74,7 @@ anim-world-frame-takes-the-transitions-again	world.c	  if (!world->stash) {	  if
 anim-world-transition-events-are-not-sorted-with-the-animations	world.c	  gtext_anim_events_sort(all);	  (void)gtext_anim_events_sort;	animworld
 anim-state-pause-pending-does-not-win-over-running	animation.c	  if (a->pending_pause || (!a->start.resolved && !a->pending_play)) {	  if ((!a->start.resolved && !a->pending_play)) {	animanim
 anim-play-rewinds-at-the-end-only-past-it	animation.c	    if (r >= 0 && (!cur.resolved || cur.ms < 0 || cur.ms >= end)) {	    if (r >= 0 && (!cur.resolved || cur.ms < 0 || cur.ms > end)) {	animanim
-anim-play-rewinds-a-paused-animation	animation.c	  if (!seek.resolved && !a->start.resolved && !cur.resolved) {	  if (!seek.resolved && !a->start.resolved) {	animanim
+anim-play-rewinds-a-paused-animation	animation.c	  if (!has_finite && !seek.resolved && !a->start.resolved && !cur.resolved) {	  if (!has_finite && !seek.resolved && !a->start.resolved) {	animanim
 anim-play-task-ignores-the-hold-time	animation.c	    a->start = a->rate == 0.0 ? at(ready) : at(ready - a->hold.ms / a->rate);	    a->start = at(ready);	animanim
 anim-pause-task-ignores-the-rate	animation.c	      a->hold = at((ready - a->start.ms) * a->rate);	      a->hold = at(ready - a->start.ms);	animanim
 anim-cancel-keeps-the-finished-promise	animation.c	    a->finished_generation++;\n    a->finished = GTEXT_ANIM_PROMISE_PENDING;\n    const GTEXT_Anim_Time tt	    const GTEXT_Anim_Time tt	animanim
@@ -219,7 +219,7 @@ commit-keeps-the-styles-higher-css-animations	script.c	  if (st == GTEXT_CSS_OK 
 commit-orders-css-animations-by-their-ids	script.c	      if (place != (size_t)-1 ? place > self_place : composite_higher(c, w)) {	      if (composite_higher(c, w)) {	animeffect
 effect-key-of-a-pseudo-element-is-its-name	cssom_computed.c	  while (skip < n && skip < 2 && text[skip] == ':') {\n    skip++;\n  }\n  char * copy = gtext_allocator_malloc(allocator, n - skip + 1);	  while (skip < n && skip < 2 && text[skip] == ':') {\n    skip++;\n  }\n  for (size_t q = skip; q < n; q++) {\n    if (text[q] == '(') {\n      n = q;\n    }\n  }\n  char * copy = gtext_allocator_malloc(allocator, n - skip + 1);	animeffect
 anim-cancel-forgets-the-time-it-had	animation.c	    a->idle_from = current_time(a, now, true);\n    reset_pending_tasks(a);	    a->idle_from = UNRESOLVED;\n    reset_pending_tasks(a);	animanim
-anim-losing-a-timeline-forgets-the-time-it-had	animation.c	  if (kind == GTEXT_ANIM_TIMELINE_NONE && play_state(a, now) != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {	  if (0) {	animanim
+anim-losing-a-timeline-forgets-the-time-it-had	animation.c	  if (kind == GTEXT_ANIM_TIMELINE_NONE && previous_state != GTEXT_ANIM_PLAY_IDLE && a->start.resolved) {	  if (0) {	animanim
 anim-css-cancel-reports-the-last-frame-not-the-cancel	css_animations.c	active_time_both_at(c, idle_from) : c->active_both;	c->active_both : c->active_both;	animworld
 anim-css-active-time-of-an-idled-animation-is-zero	css_animations.c	  if (!cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	  if (0 && !cur.resolved && c->m && gtext_anim_animation_idle_from(c->m, &idle_from)) {	animworld
 compute-border-width-snapped-in-double	css_compute_algo.c	    dev = (double)(float)dev;	    dev = dev;	compute
