@@ -17,7 +17,7 @@
 # You should have received a copy of the GNU Lesser General Public License
 """Plant a defect in the animation sampling and show the tests that must see it fail.
 
-    PREFIX=... DEP_PCS=... ARCHIVE=... tools/css/plant-animation.py [name ...]
+    PREFIX=... DEP_PCS=... ARCHIVE=... [PLANT_TIMEOUT=seconds] tools/css/plant-animation.py [name ...]
 
 A gate that has never failed has not been shown to be able to. Each plant is a line of tools/conformance/CSS_ANIMATION_PLANTS: one edit (or the
 edits of one defect, as lines of one name) to one file of src/css/ or src/animation/, made in a copy of src/ in a scratch directory (the working tree is never
@@ -34,6 +34,8 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+# The longest a test program may run for one plant, in seconds. A run beside other jobs can take several times what it takes alone; PLANT_TIMEOUT gives it more.
+RUN_TIMEOUT = int(os.environ.get("PLANT_TIMEOUT", "900"))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 
 PROGRAMS = {
@@ -141,7 +143,12 @@ def main(argv):
                 if done.returncode != 0:
                     sys.stderr.write("plant %s did not link %s:\n%s" % (name, key, done.stderr[-3000:]))
                     return 2
-                run = sh([exe, "--gtest_brief=1"], timeout=900, cwd=ROOT)
+                try:
+                    run = sh([exe, "--gtest_brief=1"], timeout=RUN_TIMEOUT, cwd=ROOT)
+                except subprocess.TimeoutExpired:
+                    # neither a catch nor a miss: the run says nothing (a plant that makes a program loop is caught by a test with a limit of its own, not by the clock)
+                    sys.stderr.write("%s: %s did not finish in %d s (a run beside other jobs is slower: PLANT_TIMEOUT=seconds, or run the plant alone)\n" % (name or "control", key, RUN_TIMEOUT))
+                    return 2
                 if run.returncode != 0:
                     failed.append(key)
             if not plant:
