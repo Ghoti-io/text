@@ -26,6 +26,11 @@
  * Normative text: Web Animations 1 ("Relevant animations", "Animation events", "Update animations and send events", and the `Animatable` and `DocumentOrShadowRoot` interfaces), CSS Animations 2 ("Animation
  * composite order") and CSS Transitions 2 ("Animation composite order"), as pinned in tools/css/DRAFTS_SHA256.
  *
+ * **Animations on progress-based timelines.** A CSS animation whose `animation-timeline` is `scroll()`, `view()` or a name is a `CSSAnimation` like any other: it is in getAnimations() (once its timeline is active: the
+ * text calls an animation with no current time idle), its `timeline` is the measured timeline of the host (GTEXT_Anim_Info::timeline), its events are those of CSS Animations 2 (`animationstart` at the start of the
+ * interval, `animationend` at its end, in the other direction when the scroll goes back; `finish` only forward), and `animation-play-state: paused` holds the time it has. The timeline is measured through the layout
+ * interface's `animation_progress` when the animation is made and at every frame (gtext_anim_world_update()): a scroll is seen at the next frame, as the pinned text has it ("stale timelines").
+ *
  * **The world is a view, and has no clock.** The tracker (css_cssom_computed.h) holds the animations a style change event makes, one set of CSS Transitions and one of CSS Animations for each element and
  * pseudo-element, and the time (gtext_cssom_transition_tracker_set_time(): the host's tick, the only clock). The world answers questions over them in the order of the specification and drains the events
  * a frame owes. An animation is addressed by its kind and its id, which are stable while it exists: the binding makes one object for each pair (identity is the binding's).
@@ -82,6 +87,10 @@ typedef struct {
   GTEXT_Anim_Computed_Timing computed;  ///< `effect.getComputedTiming()`.
   GTEXT_CSS_String start_value;         ///< A transition's offset 0 value (serialized computed value); empty for an animation.
   GTEXT_CSS_String end_value;           ///< A transition's offset 1 value.
+  GTEXT_Anim_Timeline_Kind timeline_kind;   ///< `animation.timeline`: the document timeline (a transition always, a CSS animation unless `animation-timeline` says otherwise), a progress-based timeline (`timeline`), or none.
+  const GTEXT_Anim_Timeline * timeline;     ///< On a progress-based timeline: the timeline as it was last measured, the object `animation.timeline` is (its address is its identity). NULL otherwise. Valid until the animation is updated or the world freed.
+  GTEXT_Anim_Range_Offset range_start;      ///< `rangeStart` on a progress-based timeline.
+  GTEXT_Anim_Range_Offset range_end;        ///< `rangeEnd`.
 } GTEXT_Anim_Info;
 
 /** @brief A list of animations in the composite order. Opaque; release with gtext_anim_list_free(). */

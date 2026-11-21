@@ -37,6 +37,7 @@
 #define GHOTI_IO_GTEXT_CSS_CSS_ANIMATION_H
 
 #include <ghoti.io/text/allocator.h>
+#include <ghoti.io/text/animation/timeline.h>
 #include <ghoti.io/text/css/css_computed.h>
 #include <ghoti.io/text/css/css_core.h>
 #include <ghoti.io/text/css/css_function.h>
@@ -150,6 +151,21 @@ typedef struct {
   GTEXT_CSS_Anim_Range range_start;   ///< `animation-range-start` of the effect's place in the list.
   GTEXT_CSS_Anim_Range range_end;     ///< `animation-range-end`.
 } GTEXT_CSS_Anim_Effect;
+
+/**
+ * @struct GTEXT_CSS_Anim_Progress
+ * @brief The progress of one effect on a progress-based timeline, as the sampler of a style is told it (GTEXT_CSS_Style_Animation::progress).
+ *
+ * Every number is in the percent of the timeline (animation/timeline.h): `range_length` is the length of the effect's attachment range (`animation-range`), `time` the current time of its animation (the
+ * timeline's current time less the start of the range for an animation that runs; the time it holds for one that is paused or was seeked).
+ */
+typedef struct {
+  bool known;                  ///< Out: the animation has a current time here (the timeline is active). False: the effect is not sampled, and the properties its `@keyframes` set are the underlying value.
+  double range_length;         ///< Out: the length of the attachment range, in percent of the timeline.
+  double time;                 ///< Out: the current time of the animation, in percent.
+  bool has_timeline;           ///< Out: `timeline` is the timeline the animation is on (a scroll or view timeline with its geometry).
+  GTEXT_Anim_Timeline timeline;   ///< Out: the measured timeline. Where the effect's keyframes are attached to named ranges, these are the ranges the keyframes are placed in.
+} GTEXT_CSS_Anim_Progress;
 
 /** @brief The effects of one element (the struct is private). */
 typedef struct GTEXT_CSS_Anim_List GTEXT_CSS_Anim_List;

@@ -222,6 +222,14 @@ GTEXT_API GTEXT_CSS_Status gtext_cssom_transition_tracker_lookup(GTEXT_CSSOM_Tra
 GTEXT_API GTEXT_CSS_Status gtext_cssom_transition_tracker_animation_time(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const GTEXT_CSS_Selector_List * pseudo,
     const GTEXT_CSS_Anim_Effect * effect, double * time_ms, bool * known);
 
+/**
+ * @brief "Update their current time and associated ranges" of Scroll-driven Animations 1, "Frame Calculation Details", for the animations of the tracker that are on a scroll, view or named timeline: the timeline of each
+ * is measured again through the layout interface's `animation_progress`, its attachment range is resolved again and its start time is aligned. The frame of the world (gtext_anim_world_update()) does this first; this is for a
+ * host that scrolls between frames and wants the styles it computes to see it, and for one that has no world. The version of the tracker moves on when something was updated.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM, or the status the callback gave (nothing was applied).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_cssom_transition_tracker_update_timelines(GTEXT_CSSOM_Transition_Tracker * tracker);
+
 /** @brief For GTEXT_CSSOM_Layout_Interface::transition_version. */
 GTEXT_API uint64_t gtext_cssom_transition_tracker_version(const GTEXT_CSSOM_Transition_Tracker * tracker);
 

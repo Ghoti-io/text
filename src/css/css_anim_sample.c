@@ -345,6 +345,9 @@ static GTEXT_CSS_Status frame_attributes(sampler * s, entry * e, size_t f) {
 
 typedef struct {
   double offset;
+  bool has_range;           ///< Attached to a named timeline range (`range_name`, `range_percent`): `offset` is where the timeline puts it, NaN until placed.
+  int range_name;
+  double range_percent;
   char * easing;            ///< The easing function the keyframes of the group have, serialized (the effect's when they declare none).
   size_t easing_length;
   int comp;                 ///< The composite operation they declare, -1 for none.
@@ -363,11 +366,130 @@ static char * easing_key(sampler * s, const GTEXT_CSS_Easing * easing, size_t * 
   return text;
 }
 
+/// The timeline an effect is on, as far as the keyframes that are attached to its named ranges need it ("Named Timeline Range Keyframe Selectors"): the measured timeline and where the animation's attachment range
+/// is on it. None for an effect on the document timeline, which has no named ranges, and for one whose timeline is not measured.
+typedef struct {
+  bool have;
+  GTEXT_Anim_Timeline timeline;
+  double start, end;        ///< The attachment range in the percent of the timeline.
+} placer;
+
+/// The effect's range offsets as the timeline model has them (the two enums of the named ranges are in one order).
+static GTEXT_Anim_Range_Offset model_range(const GTEXT_CSS_Anim_Range * r) {
+  return (GTEXT_Anim_Range_Offset){r->normal, (GTEXT_Anim_Range_Name)r->name, r->percent, r->px};
+}
+
+/// Make the placer of an effect from the timeline that was measured for it. `have` stays false when the timeline is inactive.
+static void placer_make(placer * pl, const GTEXT_CSS_Anim_Effect * ef, const GTEXT_CSS_Anim_Progress * pg) {
+  memset(pl, 0, sizeof *pl);
+  if (!pg->has_timeline) {
+    return;
+  }
+  pl->timeline = pg->timeline;
+  const GTEXT_Anim_Range_Offset a = model_range(&ef->range_start), b = model_range(&ef->range_end);
+  pl->have = gtext_anim_timeline_attachment_range(&pl->timeline, &a, &b, &pl->start, &pl->end);
+}
+
+/// "Keyframes are attached to the specified point in the timeline": where the point of a named range is as an offset of the animation, that is, in the animation's attachment range (the range is the animation's
+/// 0% and 100%; a point before or after it has an offset below 0 or above 1). False: the timeline has no such range (a scroll timeline has only the whole timeline, the document timeline none), or the attachment range has
+/// no length, and "any keyframes attached to points on that named timeline range are ignored".
+static bool place_range(const placer * pl, int range_name, double percent, double * offset) {
+  if (!pl || !pl->have || !(pl->end > pl->start)) {
+    return false;
+  }
+  double a, b, p;
+  const GTEXT_Anim_Range_Offset o = {false, (GTEXT_Anim_Range_Name)range_name, percent, 0.0};
+  if (!gtext_anim_timeline_range(&pl->timeline, o.name, &a, &b) || !gtext_anim_timeline_range_percent(&pl->timeline, &o, false, &p)) {
+    return false;
+  }
+  const double v = (p - pl->start) / (pl->end - pl->start);
+  if (!(v - v == 0.0)) {
+    return false;
+  }
+  *offset = v;
+  return true;
+}
+
 /// "Collect Declared Keyframes" (CSS Animations 2, "Processing Keyframes"): the keyframe blocks that share their offset, their last declared `animation-timing-function` computed value (the effect's
 /// where a block declares none) and their last declared `animation-composition` (none is `auto`) are one keyframe, whose declarations are the cascade of theirs, a later declaration of a property
 /// winning; the keyframes are in the order of their earliest block, then by offset (the computed keyframe order: a stable sort). Easing functions that are the same function (`step-end` and
 /// `steps(1)`) are the same computed value. The entry's keyframes are these; a rule that gives no blocks keeps its normalized list.
-static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Keyframes * kf) {
+static double nan_value(void) {
+  volatile double zero = 0.0;
+  return zero / zero;
+}
+
+/// Whether a block is attached to the point the group is at.
+static bool same_selector(const group * g, const GTEXT_CSS_Keyframe * b) {
+  if (g->has_range != b->has_range) {
+    return false;
+  }
+  return b->has_range ? g->range_name == b->range_name && g->range_percent == b->range_percent : g->offset == b->offset;
+}
+
+/// The groups in the computed keyframe order of CSS Animations 2 ("shifting any keyframes whose offset was specified as a <percentage>, from or to to the front of the list ... and performing a stable sort on these keyframes
+/// by their keyframe offsets"; the ones attached to a named range "in their specified keyframe order ... after any <percentage> keyframes"): the numeric ones sorted, then the ranged ones as they were met.
+static GTEXT_CSS_Status computed_order(sampler * s, group * groups, size_t ng) {
+  group * tmp = gtext_allocator_malloc(&s->al, (ng ? ng : 1) * sizeof *tmp);
+  if (!tmp) {
+    return GTEXT_CSS_E_OOM;
+  }
+  size_t k = 0;
+  for (size_t i = 0; i < ng; i++) {
+    if (!groups[i].has_range) {
+      tmp[k++] = groups[i];
+    }
+  }
+  const size_t nnum = k;
+  for (size_t i = 0; i < ng; i++) {
+    if (groups[i].has_range) {
+      tmp[k++] = groups[i];
+    }
+  }
+  memcpy(groups, tmp, ng * sizeof *groups);
+  gtext_allocator_free(&s->al, tmp);
+  /* a stable sort by offset (insertion: the number of keyframes is small, and equal offsets keep the order of their earliest block) */
+  for (size_t i = 1; i < nnum; i++) {
+    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {
+      const group t = groups[j - 1];
+      groups[j - 1] = groups[j];
+      groups[j] = t;
+    }
+  }
+  return GTEXT_CSS_OK;
+}
+
+/// "The used order of keyframes ... is found by attaching the keyframes onto the animation effect's timeline ... and ordering them from earliest to latest, breaking ties by using the computed keyframe order": the
+/// ranged groups are placed on the timeline (a group the timeline has no range for is dropped: "any keyframes attached to points on that named timeline range are ignored"), then all are sorted by their offsets, stably.
+/// `*ng` is the number of groups left. A group that is dropped gives its properties back.
+static void used_order(sampler * s, group * groups, size_t * ng, const placer * pl) {
+  size_t keep = 0;
+  for (size_t i = 0; i < *ng; i++) {
+    group g = groups[i];
+    double off = 0.0;
+    if (g.has_range && !place_range(pl, g.range_name, g.range_percent, &off)) {
+      gtext_allocator_free(&s->al, g.props);
+      gtext_allocator_free(&s->al, g.easing);
+      continue;
+    }
+    if (g.has_range) {
+      g.offset = off;
+    }
+    groups[keep++] = g;
+  }
+  *ng = keep;
+  for (size_t i = 1; i < keep; i++) {
+    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {
+      const group t = groups[j - 1];
+      groups[j - 1] = groups[j];
+      groups[j] = t;
+    }
+  }
+}
+
+/// `placing` false (what `getKeyframes()` reports): the groups stay in the computed order, a ranged one has the offset the timeline gives it when the placer has one and NaN when not. `placing` true (what the
+/// effect is sampled from): the used order, with the unplaced ranged groups left out.
+static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Keyframes * kf, const placer * pl, bool placing) {
   const size_t n = kf->entry_count;
   if (!kf->blocks || n == 0) {
     return GTEXT_CSS_OK;
@@ -393,11 +515,14 @@ static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Key
        keeps the one that was declared (none: `auto`) */
     const int effective = comp >= 0 ? comp : (int)e->effect.composite;
     size_t g = 0;
-    while (g < ng && !(groups[g].offset == b->offset && groups[g].effective == effective && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {
+    while (g < ng && !(same_selector(&groups[g], b) && groups[g].effective == effective && groups[g].easing_length == kl && memcmp(groups[g].easing, key, kl) == 0)) {
       g++;
     }
     if (g == ng) {
-      groups[g].offset = b->offset;
+      groups[g].offset = b->has_range ? nan_value() : b->offset;
+      groups[g].has_range = b->has_range;
+      groups[g].range_name = b->range_name;
+      groups[g].range_percent = b->range_percent;
       groups[g].comp = comp;
       groups[g].effective = effective;
       groups[g].easing = key;
@@ -429,12 +554,18 @@ static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Key
       grp->props[grp->n++] = *p;
     }
   }
-  /* a stable sort by offset (insertion: the number of keyframes is small, and equal offsets keep the order of their earliest block) */
-  for (size_t i = 1; i < ng && st == GTEXT_CSS_OK; i++) {
-    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {
-      const group t = groups[j - 1];
-      groups[j - 1] = groups[j];
-      groups[j] = t;
+  if (st == GTEXT_CSS_OK) {
+    st = computed_order(s, groups, ng);
+  }
+  if (st == GTEXT_CSS_OK && placing) {
+    used_order(s, groups, &ng, pl);
+  }
+  else if (st == GTEXT_CSS_OK) {
+    for (size_t i = 0; i < ng; i++) {
+      double off;
+      if (groups[i].has_range && place_range(pl, groups[i].range_name, groups[i].range_percent, &off)) {
+        groups[i].offset = off;
+      }
     }
   }
   if (st == GTEXT_CSS_OK) {
@@ -449,6 +580,9 @@ static GTEXT_CSS_Status build_groups(sampler * s, entry * e, const GTEXT_CSS_Key
       e->gprops[g] = groups[g].props;
       e->ngroups = g + 1;
       e->gframes[g].offset = groups[g].offset;
+      e->gframes[g].has_range = groups[g].has_range;
+      e->gframes[g].range_name = groups[g].range_name;
+      e->gframes[g].range_percent = groups[g].range_percent;
       e->gframes[g].properties = groups[g].props;
       e->gframes[g].property_count = groups[g].n;
     }
@@ -1219,11 +1353,12 @@ static GTEXT_CSS_Status effect_value(sampler * s, entry * e, size_t key_index, c
     return GTEXT_CSS_OK;
   }
   *has = true;
-  /* "If there is no keyframe in property-specific keyframes with a computed keyframe offset of 0, create a new keyframe ... and prepend it", and the same at 1 */
+  /* "If there is no keyframe in property-specific keyframes with a computed keyframe offset of 0, create a new keyframe ... and prepend it", and the same at 1. A keyframe attached to a named timeline range can be
+     outside the animation's interval, and "the automatic from (0%) and to (100%) keyframes are only generated for properties that don't have keyframes at or earlier than 0% or at or after 100% (respectively)" */
   bool has0 = false, has1 = false;
   for (size_t i = 0; i < n; i++) {
-    has0 = has0 || list[i].offset == 0.0;
-    has1 = has1 || list[i].offset == 1.0;
+    has0 = has0 || list[i].offset <= 0.0;
+    has1 = has1 || list[i].offset >= 1.0;
   }
   if (!has0) {
     memmove(list + 1, list, n * sizeof *list);
@@ -1479,6 +1614,19 @@ static GTEXT_CSS_Status each_kf_property(sampler * s, const GTEXT_CSS_Keyframes 
       st = each_longhand(s, p->property, p->name.data, p->name.length, fn, user);
     }
   }
+  /* the keyframes attached to a named timeline range are not in the normalized list: a rule that has them and is read without a timeline to place them on (its properties are reported, not sampled) */
+  for (size_t b = 0; kf->blocks && b < kf->entry_count && st == GTEXT_CSS_OK; b++) {
+    const GTEXT_CSS_Keyframe * fr = &kf->blocks[b];
+    if (!fr->has_range) {
+      continue;
+    }
+    for (size_t i = 0; i < fr->property_count && st == GTEXT_CSS_OK; i++) {
+      const GTEXT_CSS_Keyframe_Property * p = &fr->properties[i];
+      if (!is_frame_attribute(s, p->property)) {
+        st = each_longhand(s, p->property, p->name.data, p->name.length, fn, user);
+      }
+    }
+  }
   return st;
 }
 
@@ -1689,7 +1837,20 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
   memset(&e, 0, sizeof e);
   e.effect = ef;
   e.kf = kf;
-  GTEXT_CSS_Status st = build_groups(s, &e, kf);
+  /* the timeline the effect is on, where it has one, for the offsets of the keyframes that are attached to its named ranges */
+  placer pl;
+  memset(&pl, 0, sizeof pl);
+  const GTEXT_CSS_Style_Animation * an = s->options->animation;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  if (!ef.timeline_auto && ef.timeline_kind != GTEXT_CSS_ANIM_TIMELINE_NONE && an && an->size >= offsetof(GTEXT_CSS_Style_Animation, progress) + sizeof an->progress && an->progress) {
+    GTEXT_CSS_Anim_Progress pg;
+    memset(&pg, 0, sizeof pg);
+    st = an->progress(an->user, s->element, s->options->pseudo, &ef, &pg);
+    placer_make(&pl, &ef, &pg);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = build_groups(s, &e, kf, &pl, false);
+  }
   if (st == GTEXT_CSS_OK) {
     st = each_kf_property(s, e.kf, collect_fn, NULL);
   }
@@ -1724,6 +1885,16 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
     const double off = e.kf->frames[f].offset;
     char * text = NULL;
     size_t tl = 0;
+    if (e.kf->frames[f].has_range) {
+      /* a keyframe attached to a named range that the timeline placed at or beyond the ends of the animation takes the property's place there: "only generated for properties that don't have keyframes at or earlier than 0% or at or after 100%" */
+      for (size_t k = 0; k < s->nkeys; k++) {
+        if (e.cover[f * s->nkeys + k] >= 0) {
+          at0[k] = at0[k] || off <= 0.0;
+          at1[k] = at1[k] || off >= 1.0;
+        }
+      }
+      continue;
+    }
     if (off == 0.0 || off == 1.0) {
       text = easing_key(s, e.ease[f] ? e.ease[f] : ef.easing, &tl);
       if (!text) {
@@ -1798,6 +1969,9 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
           }
         }
         k->offset = e.kf->frames[idx].offset;
+        k->has_range = e.kf->frames[idx].has_range;
+        k->range_name = e.kf->frames[idx].range_name;
+        k->range_percent = e.kf->frames[idx].range_percent;
         k->composite = e.comp[idx];
       }
       else {
@@ -1935,6 +2109,8 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     }
     double ms = 0;
     bool known = false;
+    placer pl;
+    memset(&pl, 0, sizeof pl);
     if (ef.timeline_kind == GTEXT_CSS_ANIM_TIMELINE_NONE) {
       /* CSS Animations 2, `animation-timeline: none`: the animation has no timeline, so its current time is held, and it is held at zero (css/scroll-animations/animation-timeline-none.html: "Animation
        * with animation-timeline:none holds current time at zero", both of the effect's keyframes at time 0 apply: a width of the `from` keyframe) */
@@ -1944,11 +2120,16 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     else if (!ef.timeline_auto) {
       /* Scroll-driven Animations 1 and Web Animations 2: an effect on a progress-based timeline plays over its attachment range, its delays and its duration proportions of the range
        * (normalized timing), and its time is the timeline's less the start of the range; both are the caller's measure */
-      double range = 0;
-      st = an->progress(an->user, element, options->pseudo, &ef, &range, &ms, &known);
+      GTEXT_CSS_Anim_Progress pg;
+      memset(&pg, 0, sizeof pg);
+      st = an->progress(an->user, element, options->pseudo, &ef, &pg);
       if (st != GTEXT_CSS_OK) {
         break;
       }
+      const double range = pg.range_length;
+      ms = pg.time;
+      known = pg.known;
+      placer_make(&pl, &ef, &pg);
       if (known) {
         GTEXT_Anim_Effect_Timing spec = gtext_anim_timing_default(), norm;
         spec.delay = ef.delay_start_ms;
@@ -1989,7 +2170,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     if (!e->timing.in_effect) {
       continue;
     }
-    st = build_groups(&s, e, kf);
+    st = build_groups(&s, e, kf, &pl, true);
     s.nentries++;
     if (st != GTEXT_CSS_OK) {
       break;

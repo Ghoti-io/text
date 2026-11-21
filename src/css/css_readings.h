@@ -144,7 +144,9 @@
 #define GTEXT_CSS_READING_ATTRIBUTE_INVALID_IS_INITIAL 0
 
 /**
- * `play()` on an animation attached to a progress-based timeline (scroll, view) that has no current time (an idle one, or one that has lost its start time).
+ * `play()` on an animation attached to a progress-based timeline (scroll, view) that has no current time (an idle one, or one that has lost its start time), and the play that `animation-play-state: running`
+ * does to the CSS animation a style change event makes on such a timeline (the same procedure with the auto-rewind flag false: the written procedure ends it just as early, and a CSS animation on a scroll
+ * timeline would never start).
  *
  * 1 schedules the pending play task whenever the animation is played with the auto-rewind flag, and the task waits for the timeline's update to align the start time with the attachment range ("Web
  * Animations 2", "Playing an animation" with "auto align start time"): `play()` leaves the animation running and pending with a start time of `null`, and the update of the timeline makes it ready

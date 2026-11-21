@@ -384,7 +384,10 @@ static GTEXT_Anim_Status do_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, 
   if (seek.resolved) {
     a->hold = seek;
   }
-  if (has_finite && auto_rewind) {
+  /* the animation that has no current time is played in the same way with the flag false, which is how `animation-play-state: running` plays the CSS animation that a style change event makes (CSS Animations 2,
+   * "The animation-play-state property"): the same reading (css_readings.h), because the procedure written for the flag aborts for an animation that has nothing to hold */
+  const bool aligns = has_finite && (auto_rewind || (GTEXT_CSS_READING_PLAY_ON_FINITE_ALWAYS_SCHEDULES && !cur.resolved));
+  if (aligns) {
     /* "Set the flag auto align start time to true. Set the animation's hold time to previous current time." */
     a->auto_align = true;
     a->hold = cur;
@@ -397,7 +400,7 @@ static GTEXT_Anim_Status do_play(GTEXT_Anim_Animation * a, GTEXT_Anim_Time now, 
     a->pending_pause = false;
     has_pending_ready_promise = true;
   }
-  if (!a->hold.resolved && !seek.resolved && !aborted_pause && !a->has_pending_rate && !(GTEXT_CSS_READING_PLAY_ON_FINITE_ALWAYS_SCHEDULES && has_finite && auto_rewind)) {
+  if (!a->hold.resolved && !seek.resolved && !aborted_pause && !a->has_pending_rate && !(GTEXT_CSS_READING_PLAY_ON_FINITE_ALWAYS_SCHEDULES && aligns)) {
     return GTEXT_ANIM_OK;
   }
   if (!has_pending_ready_promise) {

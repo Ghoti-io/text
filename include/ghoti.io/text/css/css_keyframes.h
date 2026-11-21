@@ -48,11 +48,19 @@ typedef struct {
   const GTEXT_CSS_Value_Set * set;       ///< The typed value (NULL for a custom property).
 } GTEXT_CSS_Keyframe_Property;
 
-/** @brief One keyframe of the normalized list: an offset (0 to 1) and its properties, the later of a property winning. */
+/**
+ * @brief One keyframe of the normalized list: an offset (0 to 1) and its properties, the later of a property winning.
+ *
+ * In `blocks` (not in the normalized list) a keyframe may instead be attached to a point of a named timeline range (Scroll-driven Animations 1, "Named Timeline Range Keyframe Selectors":
+ * `entry 20%`, `cover 100%`): `has_range` is set and `offset` is not meaningful; the offset it has depends on the timeline the animation is on, so the sampler places it.
+ */
 typedef struct {
   double offset;
   const GTEXT_CSS_Keyframe_Property * properties;
   size_t property_count;
+  bool has_range;                        ///< The selector is `<timeline-range-name> <percentage>`.
+  int range_name;                        ///< Its range: a GTEXT_CSS_Anim_Range_Name other than `NONE` (css_animation.h).
+  double range_percent;                  ///< The percentage after the name, 0 to 100.
 } GTEXT_CSS_Keyframe;
 
 /** @brief What a `@keyframes` rule wrote. */
@@ -66,7 +74,7 @@ typedef struct GTEXT_CSS_Keyframes {
    *  are grouped by offset, `animation-timing-function` and `animation-composition`, and the group's place is that of its earliest block). The declarations of a block are in `properties` with
    *  its `animation-timing-function` and `animation-composition`, if it has them. Nothing is merged: that is the caller's, which knows the element's defaults for the two. */
   const GTEXT_CSS_Keyframe * blocks;
-  size_t entry_count;
+  size_t entry_count;   ///< The entries of `blocks`, those attached to a named timeline range included (they are not in `frames`).
   const GTEXT_CSS_Atrule * rule;
   void * priv_;
 } GTEXT_CSS_Keyframes;

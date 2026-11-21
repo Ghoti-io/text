@@ -448,6 +448,9 @@ bool anim_script_info(GTEXT_Anim_World * w, size_t control, GTEXT_Anim_Info * ou
   out->pending = s.pending;
   out->start_time = s.start_time;
   out->current_time = s.current_time;
+  out->timeline_kind = s.timeline;
+  out->timeline = gtext_anim_animation_progress_timeline(c->animation);
+  (void)gtext_anim_animation_range_offsets(c->animation, &out->range_start, &out->range_end);
   *relevant = false;
   if (!e) {
     return true;

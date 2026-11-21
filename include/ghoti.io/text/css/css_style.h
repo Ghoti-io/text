@@ -149,9 +149,12 @@ typedef struct {
 
 /** @brief One keyframe of the keyframes of a CSS animation as KeyframeEffect.getKeyframes() has them (CSS Animations 2, "Processing Keyframes"). */
 typedef struct {
-  double offset;                                 ///< The offset, 0 to 1 (a CSS animation's keyframes have an offset, which is their computed offset).
+  double offset;                                 ///< The offset, 0 to 1 (a CSS animation's keyframes have an offset, which is their computed offset). For a keyframe attached to a named timeline range (`has_range`) the computed offset the timeline gives it, outside 0 to 1 where it is outside the animation's interval, and NaN where there is none (the effect is on the document timeline, or its timeline is not measured).
   char * easing;                                 ///< The keyframe's timing function serialized (the animation's where it declares none) (owned).
   size_t easing_length;
+  bool has_range;                                ///< The keyframe is attached to a point of a named timeline range (`entry 20%`), after the keyframes that have an offset, in the order they are written.
+  int range_name;                                ///< With `has_range`: a GTEXT_CSS_Anim_Range_Name other than `NONE`.
+  double range_percent;                          ///< With `has_range`: the percentage after the name, 0 to 100.
   int composite;                                 ///< A GTEXT_CSS_Anim_Composite, or -1 for `auto` (the keyframe declares none).
   GTEXT_CSS_Computed_Keyframe_Property * properties;   ///< Its properties, with the computed value on the element (owned; in the order of their names).
   size_t property_count;
@@ -207,10 +210,10 @@ typedef struct {
    *  the computation returns) is the value as the declaration `property: <text>` would say it, or NULL for the value of the cascade. Any status but GTEXT_CSS_OK fails the style. NULL: none. */
   GTEXT_CSS_Status (*underlying)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, GTEXT_CSS_Property_Id property, const char * name, size_t name_length,
       const char ** text, size_t * length);
-  /** The progress of an effect whose timeline is a scroll or view timeline or a named one: the length of its attachment range and its current time, in the timeline's percent (see
-   *  GTEXT_CSSOM_Layout_Interface::animation_progress); the effect is played over the range. `*known` false: not sampled. NULL: no effect that is not on the document timeline is sampled. */
-  GTEXT_CSS_Status (*progress)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time,
-      bool * known);
+  /** The progress of an effect whose timeline is a scroll or view timeline or a named one (GTEXT_CSS_Anim_Progress): the length of its attachment range and its current time, in the timeline's
+   *  percent; the effect is played over the range. `out->known` false (the default): not sampled. With `out->has_timeline` the timeline that was measured is given too, and the keyframes of the effect
+   *  that are attached to named ranges of it (`entry 20%`) are placed on it. NULL: no effect that is not on the document timeline is sampled. */
+  GTEXT_CSS_Status (*progress)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_CSS_Anim_Progress * out);
 } GTEXT_CSS_Style_Animation;
 
 /**

@@ -300,6 +300,7 @@ static GTEXT_Anim_Status collect(GTEXT_Anim_World * world, const void * element,
       t.easing = NULL;
       gtext_css_easing_free(easing);
       r->info.kind = GTEXT_ANIM_KIND_CSS_TRANSITION;
+      r->info.timeline_kind = GTEXT_ANIM_TIMELINE_DOCUMENT;
       r->info.id = ta.id;
       r->info.element = v.element;
       r->info.pseudo_element = (GTEXT_CSS_String){v.pseudo, v.pseudo_length};
@@ -346,6 +347,10 @@ static GTEXT_Anim_Status collect(GTEXT_Anim_World * world, const void * element,
       r->info.timing.easing = NULL;
       r->info.easing = ai.easing;
       r->info.computed = ai.computed;
+      r->info.timeline_kind = ai.timeline_kind;
+      r->info.timeline = ai.timeline;
+      r->info.range_start = ai.range_start;
+      r->info.range_end = ai.range_end;
       r->order = ai.order;
       r->info.order = ai.order;
       r->seq = v.element_seq;
@@ -664,20 +669,29 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   const void * element = NULL;
   const char * pseudo = NULL;
   size_t plen = 0;
-  GTEXT_Anim_Animation * a = NULL;
-  GTEXT_Anim_Status st = gtext_anim_animation_new(&world->alloc, GTEXT_ANIM_TIMELINE_DOCUMENT, &a);
+  const bool transition = kind == GTEXT_ANIM_KIND_CSS_TRANSITION;
+  /* an animation on a progress-based timeline (or with none) has an Animation from the start, which the tracker's record owns until a binding asks for it: it is that one, and not a new one, that the binding is given */
+  GTEXT_Anim_Animation * a = transition ? NULL : css_tracker_peek_animation(world->tracker, id);
+  const bool from_set = a != NULL;
+  GTEXT_Anim_Status st = GTEXT_ANIM_OK;
+  if (!a) {
+    st = gtext_anim_animation_new(&world->alloc, GTEXT_ANIM_TIMELINE_DOCUMENT, &a);
+  }
   if (st != GTEXT_ANIM_OK) {
     return st;
   }
-  const bool transition = kind == GTEXT_ANIM_KIND_CSS_TRANSITION;
   const GTEXT_CSS_Status fs = transition ? css_tracker_bind_transition(world->tracker, id, NULL, &element, &pseudo, &plen) : css_tracker_bind_animation(world->tracker, id, NULL, &element, &pseudo, &plen);
   if (fs != GTEXT_CSS_OK) {
-    gtext_anim_animation_free(a);
+    if (!from_set) {
+      gtext_anim_animation_free(a);
+    }
     return GTEXT_ANIM_INVALID;
   }
   char * copy = gtext_allocator_malloc(&world->alloc, plen + 1);
   if (!copy) {
-    gtext_anim_animation_free(a);
+    if (!from_set) {
+      gtext_anim_animation_free(a);
+    }
     return GTEXT_ANIM_OOM;
   }
   if (plen) {
@@ -699,14 +713,18 @@ GTEXT_Anim_Status gtext_anim_world_control(GTEXT_Anim_World * world, GTEXT_Anim_
   if (ks != GTEXT_CSS_OK || !key) {
     gtext_allocator_free(&world->alloc, key);
     gtext_allocator_free(&world->alloc, copy);
-    gtext_anim_animation_free(a);
+    if (!from_set) {
+      gtext_anim_animation_free(a);
+    }
     return GTEXT_ANIM_OOM;
   }
-  const GTEXT_CSS_Status bs = transition ? css_tracker_bind_transition(world->tracker, id, a, &element, &pseudo, &plen) : css_tracker_bind_animation(world->tracker, id, a, &element, &pseudo, &plen);
-  if (bs != GTEXT_CSS_OK) {
+  const GTEXT_CSS_Status bs = transition ? css_tracker_bind_transition(world->tracker, id, a, &element, &pseudo, &plen) : css_tracker_bind_animation(world->tracker, id, from_set ? NULL : a, &element, &pseudo, &plen);
+  if (bs != GTEXT_CSS_OK || (from_set && !css_tracker_adopt_animation(world->tracker, id))) {
     gtext_allocator_free(&world->alloc, key);
     gtext_allocator_free(&world->alloc, copy);
-    gtext_anim_animation_free(a);
+    if (!from_set) {
+      gtext_anim_animation_free(a);
+    }
     return bs == GTEXT_CSS_E_OOM ? GTEXT_ANIM_OOM : GTEXT_ANIM_INVALID;
   }
   control_t * c = &world->controls[world->ncontrols++];

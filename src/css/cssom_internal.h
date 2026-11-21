@@ -187,6 +187,7 @@ struct css_core {
   bool has_layout;
   css_script_source script;            ///< The keyframe effects of script animations (`effects` NULL: none).
   uint64_t script_version;             ///< Moves on whenever what the source would give changes: a style computed before is computed again.
+  struct GTEXT_CSSOM_Transition_Tracker * tracker;   ///< The document's transition tracker (the last one made), which holds the animations a style is sampled from; NULL when there is none. Not owned.
 };
 
 /// A notification (css_cssom_core.h names the kinds). The pointers are borrowed for the call.

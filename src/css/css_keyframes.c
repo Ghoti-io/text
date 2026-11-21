@@ -35,7 +35,52 @@ typedef struct {
   double offset;
   size_t order;       ///< The block's place among the blocks (document order).
   const GTEXT_CSS_Atrule * block;
+  bool has_range;     ///< Attached to a named timeline range: `range` and `percent`, and no offset.
+  int range;
+  double percent;
 } slot;
+
+/// `<timeline-range-name> <percentage [0,100]>` as the parser kept a selector that needs a timeline (css_atrule.c keyframe_selectors()): the serialized text. A `calc()` or anything else is not read.
+static bool range_selector(const char * text, int * range, double * percent) {
+  static const char * const NAMES[] = {"cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"};   /* GTEXT_CSS_ANIM_RANGE_COVER.. in order */
+  if (!text) {
+    return false;
+  }
+  size_t i = 0;
+  while (text[i] && text[i] != ' ') {
+    i++;
+  }
+  if (!text[i]) {
+    return false;
+  }
+  int found = 0;
+  for (int k = 0; k < 6; k++) {
+    const size_t n = strlen(NAMES[k]);
+    if (i == n) {
+      size_t c = 0;
+      while (c < n && ((text[c] >= 'A' && text[c] <= 'Z' ? text[c] + 32 : text[c]) == NAMES[k][c])) {
+        c++;
+      }
+      if (c == n) {
+        found = k + 1;
+      }
+    }
+  }
+  if (!found) {
+    return false;
+  }
+  while (text[i] == ' ') {
+    i++;
+  }
+  char * end = NULL;
+  const double v = strtod(text + i, &end);
+  if (end == text + i || !end || end[0] != '%' || end[1] || !(v >= 0.0 && v <= 100.0)) {
+    return false;
+  }
+  *range = found;
+  *percent = v;
+  return true;
+}
 
 static int slot_cmp(const void * a, const void * b) {
   const slot * x = a;
@@ -93,10 +138,17 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
   for (size_t i = 0; i < rule->nkids; i++) {
     const GTEXT_CSS_Atrule * b = rule->kids[i];
     for (size_t j = 0; j < b->noffsets; j++) {
+      memset(&slots[n], 0, sizeof slots[n]);
       if (b->offsets[j] < 0) {
-        continue; /* a selector that needs a timeline or sibling-index() has no offset to sort by */
+        /* a selector that needs a timeline is attached to a named range; one that needs sibling-index() or a calc() is not read */
+        if (!range_selector(b->seltext ? b->seltext[j] : NULL, &slots[n].range, &slots[n].percent)) {
+          continue;
+        }
+        slots[n].has_range = true;
       }
-      slots[n].offset = b->offsets[j];
+      else {
+        slots[n].offset = b->offsets[j];
+      }
       slots[n].order = n;
       slots[n].block = b;
       n++;
@@ -136,7 +188,19 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
     entries[i].offset = slots[i].offset;
     entries[i].properties = arr;
     entries[i].property_count = np;
+    entries[i].has_range = slots[i].has_range;
+    entries[i].range_name = slots[i].range;
+    entries[i].range_percent = slots[i].percent;
   }
+  /* the normalized list is of the keyframes that have an offset: the ones attached to a named range are placed by the sampler, which knows the timeline */
+  size_t keep = 0;
+  for (size_t i = 0; i < n; i++) {
+    if (!slots[i].has_range) {
+      slots[keep++] = slots[i];
+    }
+  }
+  const size_t blocks_total = n;
+  n = keep;
   qsort(slots, n, sizeof *slots, slot_cmp);
   GTEXT_CSS_Keyframe * frames = css_arena_alloc(&h->arena, (n ? n : 1) * sizeof *frames);
   if (!frames) {
@@ -192,7 +256,7 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
   k->frames = frames;
   k->frame_count = nf;
   k->blocks = entries;
-  k->entry_count = n;
+  k->entry_count = blocks_total;
   *out = k;
   return GTEXT_CSS_OK;
 }

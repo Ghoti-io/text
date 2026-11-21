@@ -71,6 +71,7 @@
 #define GHOTI_IO_GTEXT_CSS_CSS_CSSOM_CORE_H
 
 #include <ghoti.io/text/allocator.h>
+#include <ghoti.io/text/animation/timeline.h>
 #include <ghoti.io/text/css/css_animation.h>
 #include <ghoti.io/text/css/css_condition.h>
 #include <ghoti.io/text/css/css_computed.h>
@@ -225,14 +226,19 @@ typedef struct {
   /** A number the caller advances whenever what `transitions` would answer could have changed (a set was updated, the time moved): the version of the transitions, kept in the key of
    *  the styles computed for a read as `timeline_version` is. Without it, a document with `transitions` keeps no style across reads. Optional. */
   uint64_t (*transition_version)(void * user);
-  /** The progress of an animation whose `animation-timeline` is not `auto` (Scroll-driven Animations 1): `effect->timeline_kind` says which timeline (a name, `scroll()`, `view()`; the caller finds the
-   *  scroll container and the subject, which is layout) and `effect->range_start` and `effect->range_end` the attachment range. The caller measures the timeline (animation/timeline.h:
-   *  GTEXT_Anim_Timeline) and gives, in the percent of the timeline, the length of the attachment range in `*range_length` and the current time of the animation (the timeline's current time less
-   *  the start of the range) in `*time`; the library then plays the effect over that range (gtext_anim_timing_normalize()) at that time, as it plays one on the document timeline at the time
-   *  `animation_time` gives. With `*known` false (the default: the timeline is inactive, none was found, or the callback is NULL) the animation is not sampled and the properties its `@keyframes`
-   *  set are the underlying value (GTEXT_CSSOM_ORIGIN_ABSENT_TIMELINE). `animation-timeline: none` is never asked: the animation has no timeline and holds its current time at zero. The version `timeline_version` gives covers
-   *  this callback's answers. Any status but GTEXT_CSS_OK fails the read, and gtext_cssom_computed_failure() names `animation_time` (the one of the two). Optional. */
-  GTEXT_CSS_Status (*animation_progress)(void * user, const void * element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time, bool * known);
+  /** The timeline of an animation whose `animation-timeline` is not `auto` (Scroll-driven Animations 1), measured: `effect->timeline_kind` says which timeline (a name, `scroll()`, `view()`; the caller finds the
+   *  scroll container and the subject, which is layout) and the caller gives, in `*timeline` (animation/timeline.h: GTEXT_Anim_Timeline), its kind and axis and the geometry it measures along the axis (the scroll
+   *  offset, the sizes, the subject's border box, the resolved insets). The library does the rest: the current time and the named ranges of the timeline, the attachment range of the effect
+   *  (`effect->range_start` and `effect->range_end`), the animation's time in it, and the keyframes that are attached to named ranges. With `*known` false (the default: no timeline was found, or the callback is
+   *  NULL) the timeline is inactive: the animation has no current time, is not sampled, and the properties its `@keyframes` set are the underlying value (GTEXT_CSSOM_ORIGIN_ABSENT_TIMELINE). A timeline that exists and
+   *  cannot scroll (or a view timeline with no subject) is a measurement with `scrollable` false (or `has_subject` false): it is inactive too, and an animation on it is still a `CSSAnimation`. `animation-timeline: none`
+   *  is never asked: the animation has no timeline and holds its current time at zero.
+   *
+   *  A document with a transition tracker (css_cssom_computed.h) makes a `CSSAnimation` of every such effect and asks this callback when the effect is made and at every frame (the "stale timelines" of Scroll-driven
+   *  Animations 1, "Frame Calculation Details": a timeline is read again when the frame updates them and not before, so a read of a style between a scroll and the next frame sees the timeline as it was, as
+   *  `getComputedStyle()` does in the pinned text); an effect the tracker has no animation for is read through it directly. The version `timeline_version` gives covers this callback's answers. Any status but
+   *  GTEXT_CSS_OK fails the read, and gtext_cssom_computed_failure() names `animation_time` (the one of the two). Optional. */
+  GTEXT_CSS_Status (*animation_progress)(void * user, const void * element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_Anim_Timeline * timeline, bool * known);
 } GTEXT_CSSOM_Layout_Interface;
 
 /** @brief The finalizer of a user-data pair: called with the pointer and the kind of the object that held it. It must not call any `gtext_cssom_*` function on that object. */

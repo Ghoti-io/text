@@ -36,6 +36,12 @@
  * the transitions', whose start time is the style change event's), is paused by the property (its current time is held and its start time unresolved) and played again by it, and
  * is cancelled when its name leaves the `animation-name` list or no `@keyframes` has the name. Pending tasks and holds are the model of the pinned text; what changes them from the API
  * (`play()`, `pause()`, `currentTime = ...`) is not here.
+ *
+ * **Animations on a progress-based timeline** (`animation-timeline: scroll()`, `view()`, a name; Scroll-driven Animations 1): their times are in the percent of a timeline whose geometry the host measures
+ * (gtext_anim_css_set_host()), and the timing state of such an animation is the Animation of animation.h from the moment it is made (the auto-aligned start time, the attachment range, the normalized timing and the
+ * pending tasks are that model's, not a second copy of it): the set makes it, attaches it to a measured timeline it owns, and re-measures the timelines at every frame ("Frame Calculation Details": a timeline's
+ * current time is read again when the frame updates the stale timelines, and not between). The Animation is the set's until the world gives it to a binding (gtext_anim_css_set_adopt()); an animation with
+ * `animation-timeline: none` is one too, with no timeline.
  */
 
 #ifndef GHOTI_IO_GTEXT_ANIMATION_CSS_ANIMATIONS_H
@@ -86,14 +92,67 @@ typedef struct {
   bool relevant;                        ///< "Relevant animations": its effect is current or in effect (what `getAnimations()` returns).
   GTEXT_Anim_Computed_Timing computed;  ///< `effect.getComputedTiming()` at the time.
   bool adopted;                         ///< Script has touched it (gtext_anim_css_set_bind()): the Animation holds its timing state, and `animation` is that state.
-  GTEXT_Anim_Animation_State animation; ///< The state of the Animation when `adopted`: the playback rate, the replace state, the generations and states of `ready` and `finished`.
+  GTEXT_Anim_Animation_State animation; ///< The state of the Animation when `adopted` or on a progress-based timeline: the playback rate, the replace state, the generations and states of `ready` and `finished`.
+  GTEXT_Anim_Timeline_Kind timeline_kind;   ///< `animation.timeline`: the document timeline, a progress-based one (`timeline` is it), or none (`animation-timeline: none`).
+  const GTEXT_Anim_Timeline * timeline;     ///< On a progress-based timeline: the timeline as it was measured at the last update, whose address is the identity of the object `animation.timeline` is. Valid until the set is updated, cleared, or freed. NULL otherwise.
+  GTEXT_Anim_Range_Offset range_start;      ///< `rangeStart` (`animation-range-start`) on a progress-based timeline.
+  GTEXT_Anim_Range_Offset range_end;        ///< `rangeEnd`.
 } GTEXT_Anim_Css_Info;
+
+/**
+ * @brief The measure of a progress-based timeline a set asks the host for (gtext_anim_css_set_host()): the timeline `effect` is on, as GTEXT_CSSOM_Layout_Interface::animation_progress gives it.
+ * @param user What gtext_anim_css_set_host() was given. @param effect The effect (its `animation-timeline` and `animation-range-*`). @param timeline Receives the measured timeline. @param known false: there is
+ * none (an inactive timeline: the set gives the animation one that cannot scroll). @return GTEXT_CSS_OK; any other status fails the call that asked.
+ */
+typedef GTEXT_CSS_Status (*GTEXT_Anim_Css_Measure)(void * user, const GTEXT_CSS_Anim_Effect * effect, GTEXT_Anim_Timeline * timeline, bool * known);
 
 /** @brief Make an empty set. @param allocator NULL for the default. @return GTEXT_CSS_OK, GTEXT_CSS_E_INVALID, GTEXT_CSS_E_OOM. */
 GTEXT_API GTEXT_CSS_Status gtext_anim_css_set_new(const GTEXT_Allocator * allocator, GTEXT_Anim_Css_Set ** out);
 
 /** @brief Release a set; NULL is ignored. */
 GTEXT_API void gtext_anim_css_set_free(GTEXT_Anim_Css_Set * set);
+
+/**
+ * @brief Say where the measures of progress-based timelines come from: gtext_anim_css_set_update() asks `measure` for the timeline of each effect that has one when it makes the animation or changes its
+ * timeline, and gtext_anim_css_set_measure() asks it again for every such animation. NULL (the default) means no timeline is measured: every progress-based timeline is inactive. `user` must be valid for every
+ * call that can ask, which is the caller's to arrange (a caller that has it only for a call sets it before and clears it after).
+ */
+GTEXT_API void gtext_anim_css_set_host(GTEXT_Anim_Css_Set * set, GTEXT_Anim_Css_Measure measure, void * user);
+
+/** @brief How many of the set's animations are on a progress-based timeline or have none (the ones that have an Animation of the set's own, or one it gave away). NULL is 0. */
+GTEXT_API size_t gtext_anim_css_set_progress_count(const GTEXT_Anim_Css_Set * set);
+
+/**
+ * @brief Measure the timeline of every animation of the set that is on a progress-based timeline, through the host, and keep the measures until the next frame or gtext_anim_css_set_apply_timelines() applies them:
+ * the first half of "update their current time and associated ranges" of Scroll-driven Animations 1, "Frame Calculation Details", the half that can fail, so that a caller that moves many sets on can measure them all first.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_OOM; any status the host's measure gave (nothing is applied).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_anim_css_set_measure(GTEXT_Anim_Css_Set * set);
+
+/**
+ * @brief Apply what gtext_anim_css_set_measure() measured: each timeline takes its measure, the attachment range of each animation is resolved again and the start time is aligned ("calculating an auto-aligned start
+ * time"), and the finished state is updated. gtext_anim_css_set_frame() does this first, so a caller that takes frames calls only the measure; this is for one that updates the timelines between frames. A no-op when there is
+ * nothing measured. @return the number of animations whose timeline or whose state changed.
+ */
+GTEXT_API size_t gtext_anim_css_set_apply_timelines(GTEXT_Anim_Css_Set * set);
+
+/**
+ * @brief What the sampler of a style reads for the effect named `name` that has place `order` in the `animation-name` list, if its animation is on a progress-based timeline: the length of its attachment
+ * range, its current time and the timeline (GTEXT_CSS_Anim_Progress). @return false: the set has no animation of that name and place, or it is on the document timeline or has no timeline. `out->known` is false
+ * when the animation has no current time (its timeline is inactive, or it is idle).
+ */
+GTEXT_API bool gtext_anim_css_set_progress(const GTEXT_Anim_Css_Set * set, const GTEXT_CSS_String * name, size_t order, GTEXT_CSS_Anim_Progress * out);
+
+/**
+ * @brief The Animation of animation `id` if the set made it and still owns it (an animation on a progress-based timeline or with none, before a binding asked for it), else NULL. The set keeps it.
+ */
+GTEXT_API GTEXT_Anim_Animation * gtext_anim_css_set_peek(const GTEXT_Anim_Css_Set * set, uint64_t id);
+
+/**
+ * @brief The owner takes the Animation of animation `id` (gtext_anim_css_set_peek()): it is the owner's to free, as one given to gtext_anim_css_set_bind() is, and the set will not free it, will leave it alone when
+ * the animation is cancelled, and gives it up with gtext_anim_css_set_detach(). @return false: the animation is not found, or the set does not own an Animation for it.
+ */
+GTEXT_API bool gtext_anim_css_set_adopt(GTEXT_Anim_Css_Set * set, uint64_t id);
 
 /** @brief Empty a set: every animation is forgotten, with no events (the set of a thing that is gone and has nothing to tell). */
 GTEXT_API void gtext_anim_css_set_clear(GTEXT_Anim_Css_Set * set);
@@ -182,7 +241,10 @@ GTEXT_API GTEXT_Anim_Status gtext_anim_css_set_bind(GTEXT_Anim_Css_Set * set, ui
  */
 GTEXT_API GTEXT_Anim_Status gtext_anim_css_set_replace(GTEXT_Anim_Css_Set * set, uint64_t id, bool has_effect);
 
-/** @brief The record of animation `id` lets go of its Animation (the owner is about to free it); a no-op for an animation that has none. */
+/**
+ * @brief The record of animation `id` lets go of its Animation (the owner is about to free it); a no-op for an animation that has none. An animation on a progress-based timeline cannot do without one: the
+ * set makes another, as it makes one for an animation it starts (what script did to the first is not kept; if it cannot be made the animation has no current time until a style change event makes it).
+ */
 GTEXT_API void gtext_anim_css_set_detach(GTEXT_Anim_Css_Set * set, uint64_t id);
 
 /**

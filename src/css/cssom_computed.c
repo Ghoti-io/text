@@ -651,22 +651,45 @@ static GTEXT_CSS_Status animation_time(void * user, GTEXT_CSS_Element_Handle ele
   return st;
 }
 
-/// The progress of an animation on a scroll or view timeline of the caller's layout, for the sampler of a style (css_style.h).
-static GTEXT_CSS_Status animation_progress(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time,
-    bool * known) {
+static bool css_tracker_progress(struct GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_CSS_Anim_Progress * out);
+
+/// The progress of an animation on a scroll or view timeline, for the sampler of a style (css_style.h): the Animation the tracker holds for the effect says (its time is the one the last frame left it at: "stale timelines"
+/// of Scroll-driven Animations 1), and an effect the tracker holds nothing for is read from the caller's layout as it is now.
+static GTEXT_CSS_Status animation_progress(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_CSS_Anim_Progress * out) {
   css_core * core = user;
-  *known = false;
+  memset(out, 0, sizeof *out);
+  if (core->tracker && css_tracker_progress(core->tracker, element, pseudo, effect, out)) {
+    return GTEXT_CSS_OK;
+  }
   if (!core->has_layout || !core->layout.animation_progress) {
     return GTEXT_CSS_OK;
   }
-  const GTEXT_CSS_Status st = core->layout.animation_progress(core->layout.user, element, pseudo, effect, range_length, time, known);
+  GTEXT_Anim_Timeline tl;
+  memset(&tl, 0, sizeof tl);
+  bool known = false;
+  const GTEXT_CSS_Status st = core->layout.animation_progress(core->layout.user, element, pseudo, effect, &tl, &known);
   if (st != GTEXT_CSS_OK) {
-    *known = false;
     if (core->cs) {
       core->cs->anim_failed = true;
     }
+    return st;
   }
-  return st;
+  if (!known || (tl.kind != GTEXT_ANIM_TIMELINE_SCROLL && tl.kind != GTEXT_ANIM_TIMELINE_VIEW)) {
+    return GTEXT_CSS_OK;
+  }
+  /* what an animation made for the effect would read at its first frame: it runs over its attachment range and is at the timeline's time less the start of the range */
+  const GTEXT_Anim_Range_Offset a = {effect->range_start.normal, (GTEXT_Anim_Range_Name)effect->range_start.name, effect->range_start.percent, effect->range_start.px};
+  const GTEXT_Anim_Range_Offset b = {effect->range_end.normal, (GTEXT_Anim_Range_Name)effect->range_end.name, effect->range_end.percent, effect->range_end.px};
+  const GTEXT_Anim_Time t = gtext_anim_timeline_time(&tl);
+  double rs, re;
+  out->has_timeline = true;
+  out->timeline = tl;
+  if (t.resolved && gtext_anim_timeline_attachment_range(&tl, &a, &b, &rs, &re)) {
+    out->known = true;
+    out->range_length = re - rs;
+    out->time = t.ms - rs;
+  }
+  return GTEXT_CSS_OK;
 }
 
 static void pseudo_key(const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Flow * flow, char * buf, size_t cap, const char ** key, size_t * length);
@@ -1526,6 +1549,7 @@ GTEXT_CSS_Status gtext_cssom_transition_tracker_new(GTEXT_CSSOM_Document * docum
   }
   t->document = document;
   t->alloc = a;
+  css_document_core(document)->tracker = t;   /* the sampler of the document's styles reads the animations the tracker holds */
   *out = t;
   return GTEXT_CSS_OK;
 }
@@ -1542,6 +1566,12 @@ static void entry_release(GTEXT_CSSOM_Transition_Tracker * t, tracker_entry * e)
 void gtext_cssom_transition_tracker_free(GTEXT_CSSOM_Transition_Tracker * tracker) {
   if (!tracker) {
     return;
+  }
+  {
+    css_core * core = css_document_core(tracker->document);
+    if (core->tracker == tracker) {
+      core->tracker = NULL;
+    }
   }
   for (size_t i = 0; i < tracker->count; i++) {
     entry_release(tracker, &tracker->entries[i]);
@@ -1947,6 +1977,34 @@ static GTEXT_CSS_Status tracker_before_change(void * user, GTEXT_CSS_Property_Id
   return st;
 }
 
+/// The host's measure of the timeline of an effect of one entry, for the set of that entry: the question is `animation_progress` of the layout interface, asked about the entry's element and pseudo-element.
+typedef struct {
+  GTEXT_CSSOM_Transition_Tracker * t;
+  const void * element;
+  const char * pseudo;                 ///< The pseudo-element's name with its colons, or NULL for the element.
+  size_t pseudo_length;
+} tracker_measure;
+
+static GTEXT_CSS_Status tracker_measure_fn(void * user, const GTEXT_CSS_Anim_Effect * effect, GTEXT_Anim_Timeline * timeline, bool * known) {
+  const tracker_measure * m = user;
+  css_core * core = css_document_core(m->t->document);
+  *known = false;
+  if (!core->has_layout || !core->layout.animation_progress) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSS_Selector_List * list = NULL;
+  bool null_obj = false;
+  GTEXT_CSS_Status st = parse_pseudo(core, m->pseudo, m->pseudo_length, &list, &null_obj);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (!null_obj) {
+    st = core->layout.animation_progress(core->layout.user, m->element, list, effect, timeline, known);
+  }
+  gtext_css_selector_list_free(list);
+  return st;
+}
+
 static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const void * element, const char * key, size_t key_length, const char * pseudo, size_t pseudo_length,
     GTEXT_CSS_Computed_Style * after) {
   tracker_entry * e = NULL;
@@ -2011,7 +2069,11 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
      transition already running to the same end value takes as no change. */
   {
     const uint64_t was_anims = gtext_anim_css_set_version(e->anims);
+    /* an animation on a scroll or view timeline asks the caller's layout for the timeline (`animation_progress`) when it is made or changes its timeline */
+    tracker_measure mc = {t, element, pseudo_length ? e->display : NULL, pseudo_length ? e->display_length : 0};
+    gtext_anim_css_set_host(e->anims, tracker_measure_fn, &mc);
     st = gtext_anim_css_set_update(e->anims, list, core->keyframes, t->time_ms, NULL);
+    gtext_anim_css_set_host(e->anims, NULL, NULL);
     gtext_css_anim_list_free(list);
     if (st != GTEXT_CSS_OK) {
       return st;
@@ -2518,11 +2580,84 @@ void css_tracker_detach_animation(GTEXT_CSSOM_Transition_Tracker * tracker, uint
   }
 }
 
+/// What the tracker reads of an effect's animation for the sampler of a style: the Animation of its record, when the animation is on a progress-based timeline.
+static bool css_tracker_progress(GTEXT_CSSOM_Transition_Tracker * tracker, const void * element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_CSS_Anim_Progress * out) {
+  const char * key;
+  size_t kl;
+  char buf[32];
+  const GTEXT_CSS_Flow flow = pseudo ? origin_flow(tracker, element) : (GTEXT_CSS_Flow){GTEXT_CSS_WRITING_MODE_HORIZONTAL_TB, GTEXT_CSS_DIRECTION_LTR, GTEXT_CSS_TEXT_ORIENTATION_MIXED};
+  pseudo_key(pseudo, &flow, buf, sizeof buf, &key, &kl);
+  const tracker_entry * e = entry_find(tracker, element, key, kl);
+  return e && gtext_anim_css_set_progress(e->anims, &effect->name, effect->index, out);
+}
+
+/// Measure the timelines of every animation of the tracker that is on a progress-based one (the half of the frame that can fail): the measures wait in the sets for the frame, or for gtext_cssom_transition_tracker_update_timelines().
+static GTEXT_CSS_Status tracker_measure_all(GTEXT_CSSOM_Transition_Tracker * t) {
+  for (size_t i = 0; i < t->count; i++) {
+    tracker_entry * e = &t->entries[i];
+    if (!gtext_anim_css_set_progress_count(e->anims)) {
+      continue;
+    }
+    tracker_measure mc = {t, e->element, e->display_length ? e->display : NULL, e->display_length};
+    gtext_anim_css_set_host(e->anims, tracker_measure_fn, &mc);
+    const GTEXT_CSS_Status st = gtext_anim_css_set_measure(e->anims);
+    gtext_anim_css_set_host(e->anims, NULL, NULL);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+  }
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status gtext_cssom_transition_tracker_update_timelines(GTEXT_CSSOM_Transition_Tracker * tracker) {
+  if (!tracker) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  const GTEXT_CSS_Status st = tracker_measure_all(tracker);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  size_t applied = 0;
+  for (size_t i = 0; i < tracker->count; i++) {
+    applied += gtext_anim_css_set_apply_timelines(tracker->entries[i].anims);
+  }
+  if (applied) {
+    tracker->version++;
+  }
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_Anim_Animation * css_tracker_peek_animation(GTEXT_CSSOM_Transition_Tracker * tracker, uint64_t id) {
+  for (size_t i = 0; tracker && i < tracker->count; i++) {
+    GTEXT_Anim_Animation * a = gtext_anim_css_set_peek(tracker->entries[i].anims, id);
+    if (a) {
+      return a;
+    }
+  }
+  return NULL;
+}
+
+bool css_tracker_adopt_animation(GTEXT_CSSOM_Transition_Tracker * tracker, uint64_t id) {
+  for (size_t i = 0; tracker && i < tracker->count; i++) {
+    if (gtext_anim_css_set_adopt(tracker->entries[i].anims, id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 GTEXT_CSS_Status css_tracker_animation_events(GTEXT_CSSOM_Transition_Tracker * tracker, GTEXT_Anim_Events ** out) {
   if (!tracker || !out) {
     return GTEXT_CSS_E_INVALID;
   }
   *out = NULL;
+  /* "Frame Calculation Details": the timelines are measured first (they can fail, and the frame must not), and the frame of each set applies what was measured before it runs the pending tasks */
+  {
+    const GTEXT_CSS_Status ms = tracker_measure_all(tracker);
+    if (ms != GTEXT_CSS_OK) {
+      return ms;
+    }
+  }
   /* the entries that have something to report, in the order of the transitions' events: by element (the order the tracker first saw it in), then the pseudo-element's place */
   const size_t total = tracker->count + tracker->nretired;
   const tracker_entry ** order = gtext_allocator_calloc(&tracker->alloc, total ? total : 1, sizeof *order);

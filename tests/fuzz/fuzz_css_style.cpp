@@ -386,15 +386,23 @@ GTEXT_CSS_Status fuzz_clock(void * user, GTEXT_CSS_Element_Handle, const GTEXT_C
 
 /// The progress of an effect on a scroll or view timeline: the length of its attachment range and its time in it, functions of its name and index alone like the clock's (a time before the range and past it
 /// are both in the range of the answers); an odd effect is untimed with bit 7 of o1, as it is for the clock.
-GTEXT_CSS_Status fuzz_progress(void * user, GTEXT_CSS_Element_Handle, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, double * range_length, double * time, bool * known) {
+GTEXT_CSS_Status fuzz_progress(void * user, GTEXT_CSS_Element_Handle, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, GTEXT_CSS_Anim_Progress * out) {
   const bool odd_untimed = *static_cast<const bool *>(user);
   if (odd_untimed && (e->index & 1)) {
-    *known = false;
+    out->known = false;
     return GTEXT_CSS_OK;
   }
-  *known = true;
-  *range_length = 10.0 + static_cast<double>((e->name.length * 31u + e->index * 17u) % 91u);
-  *time = static_cast<double>((e->name.length * 53u + e->index * 29u) % 161u) - 30.0;
+  out->known = true;
+  out->range_length = 10.0 + static_cast<double>((e->name.length * 31u + e->index * 17u) % 91u);
+  out->time = static_cast<double>((e->name.length * 53u + e->index * 29u) % 161u) - 30.0;
+  /* a measured timeline too, so that the keyframes attached to its named ranges are placed on it: a view timeline whose geometry is a function of the same two numbers */
+  const double size = 100.0 + static_cast<double>((e->name.length * 7u + e->index * 13u) % 400u);
+  out->has_timeline = true;
+  out->timeline.kind = (e->index & 2) ? GTEXT_ANIM_TIMELINE_VIEW : GTEXT_ANIM_TIMELINE_SCROLL;
+  out->timeline.geometry.scroller = {true, static_cast<double>((e->name.length * 19u) % 300u), 1000.0 + size, 200.0};
+  out->timeline.geometry.has_subject = true;
+  out->timeline.geometry.subject_start = 300.0;
+  out->timeline.geometry.subject_size = size;
   return GTEXT_CSS_OK;
 }
 

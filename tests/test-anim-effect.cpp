@@ -89,22 +89,13 @@ struct Ew {
     return gtext_cssom_transition_tracker_version(self->tracker) + 0x10000 * self->progress_version;
   }
   uint64_t progress_version = 0;
-  /// `animation_progress`: what a host does with an effect that is on a progress-based timeline: the attachment range of the effect on its measured timeline, and the time of the animation in it.
-  static GTEXT_CSS_Status progress(void * user, const void *, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, double * range_length, double * time, bool * known) {
+  /// `animation_progress`: what a host does with an effect that is on a progress-based timeline: it measures the timeline (here the page's one scroll timeline), and the library does the rest.
+  static GTEXT_CSS_Status progress(void * user, const void *, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, GTEXT_Anim_Timeline * timeline, bool * known) {
     Ew * self = static_cast<Ew *>(user);
     if (!self->has_progress_timeline || e->timeline_kind != GTEXT_CSS_ANIM_TIMELINE_SCROLL) {
       return GTEXT_CSS_OK;
     }
-    /* the enums of the style's range names and the model's are in one order */
-    GTEXT_Anim_Range_Offset s{e->range_start.normal, static_cast<GTEXT_Anim_Range_Name>(e->range_start.name), e->range_start.percent, e->range_start.px};
-    GTEXT_Anim_Range_Offset en{e->range_end.normal, static_cast<GTEXT_Anim_Range_Name>(e->range_end.name), e->range_end.percent, e->range_end.px};
-    double rs, re;
-    const GTEXT_Anim_Time t = gtext_anim_timeline_time(&self->progress_timeline);
-    if (!t.resolved || !gtext_anim_timeline_attachment_range(&self->progress_timeline, &s, &en, &rs, &re)) {
-      return GTEXT_CSS_OK;
-    }
-    *range_length = re - rs;
-    *time = t.ms - rs;
+    *timeline = self->progress_timeline;
     *known = true;
     return GTEXT_CSS_OK;
   }
