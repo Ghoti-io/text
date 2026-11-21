@@ -2,13 +2,13 @@
 
 # The Web Animations model
 
-Headers: `animation/timing.h`, `animation/animation.h`, `animation/events.h`, `animation/css_animations.h`, `animation/world.h` (all through `animation.h`), `css_cssom_computed.h` (the tracker).
+Headers: `animation/timing.h`, `animation/timeline.h`, `animation/animation.h`, `animation/events.h`, `animation/css_animations.h`, `animation/world.h` (all through `animation.h`), `css_cssom_computed.h` (the tracker).
 
 Web Animations 1, CSS Animations 2 and CSS Transitions 2 (pinned by `tools/css/DRAFTS_SHA256`) are built here as a model that owns **no clock, no promise and no event loop**: every call that depends on a
 time takes it, an unresolved time is a value (`GTEXT_Anim_Time`, never a NaN), the events a frame owes are returned in the order the specification gives and the host dispatches them, and an exception
 of the IDL is a status (`GTEXT_Anim_Status`) that a binding throws. What is built is the part that needs only the style change events: the timing of an effect, the CSS Animations and CSS Transitions of an
-element, and `getAnimations()`, and the Animation state machine as a value of its own (`animation/animation.h`). `KeyframeEffect` and the effect stack, `Element.animate()`, scroll and view
-timelines, and the use of the state machine by the CSS animations and transitions of the tracker (a `CSSAnimation` that script plays, pauses or seeks) are not here.
+element, and `getAnimations()`, the Animation state machine as a value of its own (`animation/animation.h`), keyframe effects and `Element.animate()`, and scroll and view progress timelines
+(`animation/timeline.h`, below).
 
 # Timing (`animation/timing.h`)
 
@@ -103,8 +103,37 @@ locks the members it names against the style, as CSS Animations 2 says), and for
 computed keyframes of a CSS animation are `GTEXT_ANIM_NOT_SUPPORTED`: the sampler keeps one keyframe for each offset and the model of CSS Animations 2 groups declarations by offset, timing function and composite
 operation.
 
+# Scroll-driven animations (`animation/timeline.h`)
+
+Scroll-driven Animations 1 and the progress-based timeline text of Web Animations 2 (pinned by `tools/css/DRAFTS_SHA256`) are built over **geometry the host supplies**: the model has no layout. A
+`GTEXT_Anim_Timeline` is a plain value, a scroll or a view timeline with the numbers a host measures for one frame, all in CSS pixels along the timeline's axis from the scroll origin (so a right-to-left or a
+vertical writing mode is the host's to flip, and nothing here reads one): the scroll container's offset, its scrollable overflow size and its size (`GTEXT_Anim_Scroll_Geometry`), and for a view timeline the
+subject's border box and the two insets of the visibility range, `auto` already resolved to the container's `scroll-padding` (`GTEXT_Anim_View_Geometry`).
+
+* `gtext_anim_scroll_timeline_time()` and `gtext_anim_view_timeline_time()` are "Calculating Progress for a Scroll Progress Timeline" and "... for a View Progress Timeline": a percentage (0 to 100 inside the
+  range, not clamped outside it, as both browsers write it), unresolved for an inactive timeline (no scroll container in the axis, no subject, no overflow, or the 0% and 100% positions coincide).
+* `gtext_anim_view_range()` gives the six named ranges (`cover`, `contain`, `entry`, `exit`, `entry-crossing`, `exit-crossing`) as scroll offsets, and `gtext_anim_timeline_attachment_range()` the start and end of an
+  `animation-range` in the timeline's own percent: a name and a percentage of it, plus a length, per end (`GTEXT_Anim_Range_Offset`; `GTEXT_CSS_Anim_Range` is the style's form of it). A length on the whole
+  timeline is a distance of scrolling.
+* `gtext_anim_timeline_lookup()` is "Named Timeline Scoping and Lookup": the element's own timeline, else, past an element that scopes the name with `timeline-scope` (or the document element), the last timeline of
+  its descendants in flat tree order, else its parent's; the host answers four questions about its tree.
+* **The Animation on such a timeline** follows Web Animations 2. `gtext_anim_animation_attach_timeline()` keeps the timeline's address and reads its current time for every procedure from then on, whatever `now` the
+  caller passes; "Setting the timeline of an animation" keeps the *progress*, not the time (`gtext_anim_animation_set_timeline_at()` takes the time of the timeline the animation leaves and of the one it gets); `play()`
+  and `pause()` on it set an *auto-aligned start time*, which `gtext_anim_animation_timeline_updated()` (the host's call after it updates a timeline's geometry for a frame) fills with the start of the attachment
+  range, or its end for a negative playback rate; the pending task waits until a start time or a hold time exists. **The effect fills the attachment range**: `gtext_anim_timing_normalize()` turns delays and
+  duration into proportions of the range's length (an `auto` duration is the range over the iteration count, and its delays are zero), and every reader of the timing (`getComputedTiming()`, the sampler) uses the
+  normalized one; `getTiming()` is what the author gave. `overallProgress` is read from the state.
+* **From CSS.** `animation-timeline` and `animation-range-start/end` are read into each effect of a style (`GTEXT_CSS_Anim_Effect`: the kind, the name, the scroller, the axis, the insets, the range). The sampler plays an
+  effect on a progress-based timeline when the host's layout interface answers `animation_progress` (the length of the attachment range and the time in it, both in the timeline's percent); the host measures the
+  timeline (it finds the scroll container and the subject: layout), resolves a name with `gtext_anim_timeline_lookup()`, and calls `gtext_anim_timeline_attachment_range()`. `animation-timeline: none` holds the
+  current time at zero. A name the host does not know is an inactive timeline: the animation applies nothing.
+* **Script.** `animate()` takes `timeline`, `rangeStart` and `rangeEnd`; `gtext_anim_world_attach_timeline()` is `animation.timeline = timeline`; the world's frame aligns and runs the pending tasks.
+* **Not here:** a `CSSAnimation` on a progress-based timeline as an object (`getAnimations()` and the events of CSS animations skip an effect whose timeline is not `auto`: the set of a style's animations holds
+  document-timeline effects only) and the effect of `animation-play-state: paused` on a sampled scroll animation; `ScrollTimeline` and `ViewTimeline` as JavaScript objects, `AnimationTimeline.currentTime` as a
+  `CSSUnitValue` and the `TimelineRangeOffset` dictionary are the binding's. Where the text and the browsers differ the library reads one and names it in `css_readings.h`.
+
 # Checks
 
-`tests/test-anim-timing.cpp`, `test-anim-animation.cpp`, `test-anim-css.cpp`, `test-anim-world.cpp` and `test-anim-effect.cpp` (each rule a test that quotes its text, an allocation sweep, planted defects of every function in
+`tests/test-anim-timing.cpp`, `test-anim-timeline.cpp` (the probes of Chromium 156 are the numbers of its tests), `test-anim-animation.cpp`, `test-anim-css.cpp`, `test-anim-world.cpp` and `test-anim-effect.cpp` (each rule a test that quotes its text, an allocation sweep, planted defects of every function in
 `tools/conformance/CSS_ANIMATION_PLANTS` and `CSS_CSSOM_PLANTS`, each seen to fail); the pages of web-platform-tests that read `getAnimations()` and the effect's timing are scored by the CSSOM script gate against
 the recorded answers of both browsers.
