@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include <ghoti.io/text/css/css_cssom_decl.h>
+#include <ghoti.io/text/css/css_keyframes.h>
 
 #include "animation_internal.h"
 #include "world_internal.h"
@@ -438,7 +439,20 @@ static GTEXT_Anim_Status finish_props(const GTEXT_Anim_World * w, kframe * f) {
 }
 
 static bool finite_offset(const GTEXT_Anim_Offset * o) {
+  if (o->has_range) {
+    /* a point of a named timeline range ("is interpreted as defined for @keyframes": `<timeline-range-name> <percentage [0,100]>`): a name that is a range, and a percentage in the range of the selector */
+    return o->range_name >= GTEXT_ANIM_RANGE_COVER && o->range_name <= GTEXT_ANIM_RANGE_EXIT_CROSSING && o->range_percent >= 0.0 && o->range_percent <= 100.0;
+  }
   return o->is_null || (o->value == o->value && o->value - o->value == 0.0);
+}
+
+/// Put what an offset said into a keyframe.
+static void set_offset(kframe * f, const GTEXT_Anim_Offset * o) {
+  f->has_range = o->has_range;
+  f->range_name = o->has_range ? (int)o->range_name : 0;
+  f->range_percent = o->has_range ? o->range_percent : 0.0;
+  f->offset_null = o->has_range ? false : o->is_null;
+  f->offset = (o->has_range || o->is_null) ? 0.0 : o->value;
 }
 
 /// The steps that follow the assembly of "processed keyframes" in both forms.
@@ -447,8 +461,8 @@ static GTEXT_Anim_Status finish_keyframes(GTEXT_Anim_World * w, GTEXT_Anim_Keyfr
   double previous = 0.0;
   bool have_previous = false;
   for (size_t i = 0; i < k->n; i++) {
-    if (k->frames[i].offset_null) {
-      continue;
+    if (k->frames[i].offset_null || k->frames[i].has_range) {
+      continue;   /* a keyframe attached to a named range has no offset until a timeline places it */
     }
     if (have_previous && k->frames[i].offset < previous) {
       return GTEXT_ANIM_TYPE_ERROR;
@@ -458,7 +472,7 @@ static GTEXT_Anim_Status finish_keyframes(GTEXT_Anim_World * w, GTEXT_Anim_Keyfr
   }
   /* "If there exist any keyframe in processed keyframes whose keyframe offset is non-null and less than zero or greater than one, throw a TypeError" */
   for (size_t i = 0; i < k->n; i++) {
-    if (!k->frames[i].offset_null && (k->frames[i].offset < 0.0 || k->frames[i].offset > 1.0)) {
+    if (!k->frames[i].offset_null && !k->frames[i].has_range && (k->frames[i].offset < 0.0 || k->frames[i].offset > 1.0)) {
       return GTEXT_ANIM_TYPE_ERROR;
     }
   }
@@ -491,7 +505,32 @@ static GTEXT_Anim_Status finish_keyframes(GTEXT_Anim_World * w, GTEXT_Anim_Keyfr
       return st;
     }
   }
-  compute_missing_offsets(k->frames, k->n);
+  /* "the ones attached to a named range ... after any <percentage> keyframes" (CSS Animations 2, the computed keyframe order, which `@keyframes` follows and which an offset that is a TimelineRangeOffset is
+     "interpreted as defined for"): the keyframes that have an offset or none, in the order they were given, then those attached to a range, in the order they were given. The missing offsets are computed
+     among the first, and the computed offset of the others is NaN until a timeline places them. */
+  size_t numeric = 0;
+  for (size_t i = 0; i < k->n; i++) {
+    if (!k->frames[i].has_range) {
+      numeric++;
+    }
+  }
+  if (numeric < k->n) {
+    kframe * ordered = gtext_allocator_malloc(&w->alloc, k->n * sizeof *ordered);
+    if (!ordered) {
+      return GTEXT_ANIM_OOM;
+    }
+    size_t at = 0, later = numeric;
+    for (size_t i = 0; i < k->n; i++) {
+      ordered[k->frames[i].has_range ? later++ : at++] = k->frames[i];
+    }
+    memcpy(k->frames, ordered, k->n * sizeof *ordered);
+    gtext_allocator_free(&w->alloc, ordered);
+  }
+  compute_missing_offsets(k->frames, numeric);
+  for (size_t i = numeric; i < k->n; i++) {
+    volatile double zero = 0.0;
+    k->frames[i].computed = zero / zero;
+  }
   return GTEXT_ANIM_OK;
 }
 
@@ -536,8 +575,7 @@ static GTEXT_Anim_Status process_array(GTEXT_Anim_World * w, const GTEXT_Anim_Ke
     if (in->null_entry) {
       continue;   /* a null or undefined element: a keyframe-like object with no members, the defaults */
     }
-    f->offset_null = in->offset.is_null;
-    f->offset = in->offset.is_null ? 0.0 : in->offset.value;
+    set_offset(f, &in->offset);
     f->composite = in->composite;
     GTEXT_Anim_Status st = set_easing_text(w, f, &in->easing);
     for (size_t j = 0; j < in->property_count && st == GTEXT_ANIM_OK; j++) {
@@ -702,8 +740,7 @@ static GTEXT_Anim_Status process_indexed(GTEXT_Anim_World * w, const GTEXT_Anim_
   k->cap = groups ? groups : 1;
   /* "Assign each value in offsets to the keyframe offset of the keyframe with the corresponding position, until the end of either sequence is reached" */
   for (size_t i = 0; i < in->offset_count && i < k->n; i++) {
-    k->frames[i].offset_null = in->offsets[i].is_null;
-    k->frames[i].offset = in->offsets[i].is_null ? 0.0 : in->offsets[i].value;
+    set_offset(&k->frames[i], &in->offsets[i]);
   }
   /* "easings": as given, or linear, repeated to the number of keyframes; the excess is validated */
   const size_t ne = in->easing_count;
@@ -720,6 +757,31 @@ static GTEXT_Anim_Status process_indexed(GTEXT_Anim_World * w, const GTEXT_Anim_
     return st;
   }
   return finish_keyframes(w, k, ne > k->n ? in->easings + k->n : NULL, ne > k->n ? ne - k->n : 0);
+}
+
+GTEXT_Anim_Status gtext_anim_offset_parse(GTEXT_Anim_World * world, const char * text, size_t length, GTEXT_Anim_Offset * out) {
+  if (!world || !out || (!text && length)) {
+    return GTEXT_ANIM_INVALID;
+  }
+  memset(out, 0, sizeof *out);
+  bool valid = false;
+  GTEXT_CSS_Keyframe_Selector sel;
+  const GTEXT_CSS_Status st = gtext_css_keyframe_selector_parse(text, length, &world->alloc, &valid, &sel);
+  if (st == GTEXT_CSS_E_OOM) {
+    return GTEXT_ANIM_OOM;
+  }
+  if (st != GTEXT_CSS_OK || !valid) {
+    return GTEXT_ANIM_TYPE_ERROR;   /* "If the DOMString fails to parse as a valid <keyframe-selector>, then the keyframe is invalid, and will throw a TypeError when processed" */
+  }
+  if (sel.has_range) {
+    out->has_range = true;
+    out->range_name = (GTEXT_Anim_Range_Name)sel.range_name;   /* the two enums of the named ranges are in one order */
+    out->range_percent = sel.range_percent;
+  }
+  else {
+    out->value = sel.offset;
+  }
+  return GTEXT_ANIM_OK;
 }
 
 GTEXT_Anim_Status gtext_anim_keyframes_process(GTEXT_Anim_World * world, const GTEXT_Anim_Keyframes_Argument * arg, GTEXT_Anim_Keyframes ** out) {
@@ -774,6 +836,7 @@ struct GTEXT_Anim_Effect {
   GTEXT_CSS_Keyframe_Property * sprops;
   const GTEXT_CSS_Easing ** seasings;
   signed char * scomposites;
+  size_t sn;                              ///< How many keyframes the sampler has: all of them, less those attached to a range that the timeline has none of.
   bool sampler_ready;
 };
 
@@ -791,6 +854,7 @@ static void sampler_drop(GTEXT_Anim_Effect * e) {
   e->sprops = NULL;
   e->seasings = NULL;
   e->scomposites = NULL;
+  e->sn = 0;
   e->sampler_ready = false;
 }
 
@@ -1283,6 +1347,8 @@ static GTEXT_Anim_Status effect_computed_timing(const GTEXT_Anim_Effect * e, GTE
 
 /* ---- the keyframes of an effect ----------------------------------------------------------------------------------------------------------------- */
 
+static bool effect_place(const GTEXT_Anim_Effect * e, int range_name, double percent, double * offset);
+
 static GTEXT_Anim_Keyframes * kf_clone(GTEXT_Anim_World * w, const GTEXT_Anim_Keyframes * src) {
   GTEXT_Anim_Keyframes * k = kf_new(&w->alloc);
   if (!k) {
@@ -1483,6 +1549,13 @@ GTEXT_Anim_Status gtext_anim_effect_get_keyframes(GTEXT_Anim_Effect * e, GTEXT_A
   if (!k) {
     return GTEXT_ANIM_OOM;
   }
+  /* "computedOffset" of a keyframe attached to a named range is the offset the effect's timeline places it at, and NaN (`null`) where it has none */
+  for (size_t i = 0; i < k->n; i++) {
+    double off;
+    if (k->frames[i].has_range && effect_place(e, k->frames[i].range_name, k->frames[i].range_percent, &off)) {
+      k->frames[i].computed = off;
+    }
+  }
   *out = k;
   return GTEXT_ANIM_OK;
 }
@@ -1593,32 +1666,69 @@ GTEXT_Anim_Status gtext_anim_animation_set_effect_object(GTEXT_Anim_Animation * 
 
 /* ---- what the sampler reads ------------------------------------------------------------------------------------------------------------------------ */
 
-/// The keyframes of an effect as the sampler reads them (css_style.h, GTEXT_CSS_Script_Effect). The arrays are built once and kept until the keyframes change.
+/// Where the timeline of the effect's animation puts the point of a named range, as an offset of the animation (Scroll-driven Animations 1, "Named Timeline Range Keyframe Selectors"). False: the effect has no
+/// animation, or it is not on a measured scroll or view timeline, or the timeline has no such range.
+static bool effect_place(const GTEXT_Anim_Effect * e, int range_name, double percent, double * offset) {
+  const GTEXT_Anim_Timeline * tl = e->animation ? gtext_anim_animation_progress_timeline(e->animation) : NULL;
+  GTEXT_Anim_Range_Offset start, end;
+  double from, to;
+  return tl && gtext_anim_animation_range_offsets(e->animation, &start, &end) && gtext_anim_timeline_attachment_range(tl, &start, &end, &from, &to)
+      && gtext_anim_timeline_place_keyframe(tl, from, to, (GTEXT_Anim_Range_Name)range_name, percent, offset);
+}
+
+/// The keyframes of an effect as the sampler reads them (css_style.h, GTEXT_CSS_Script_Effect). The arrays are built once and kept until the keyframes change, or, for keyframes attached to named ranges (which
+/// the timeline places, and the timeline moves), at every sample: "The used order of keyframes ... is found by attaching the keyframes onto the animation effect's timeline ... and ordering them from earliest to
+/// latest, breaking ties by using the computed keyframe order"; a keyframe the timeline has no range for is ignored.
 static GTEXT_Anim_Status sampler_build(GTEXT_Anim_Effect * e) {
-  if (e->sampler_ready) {
+  const GTEXT_Anim_Keyframes * k = e->keyframes;
+  bool ranged = false;
+  for (size_t i = 0; i < k->n; i++) {
+    ranged = ranged || k->frames[i].has_range;
+  }
+  if (e->sampler_ready && !ranged) {
     return GTEXT_ANIM_OK;
   }
+  sampler_drop(e);
   const GTEXT_Allocator * al = &e->world->alloc;
   const GTEXT_CSS_Registry * reg = anim_world_registry(e->world);
-  const GTEXT_Anim_Keyframes * k = e->keyframes;
   size_t total = 0;
   for (size_t i = 0; i < k->n; i++) {
     total += k->frames[i].nprops;
   }
+  /* the keyframes that are used, in the used order: the placed ones by offset, ties in the computed order (a stable sort) */
+  size_t * order = gtext_allocator_malloc(al, (k->n ? k->n : 1) * sizeof *order);
+  double * offsets = gtext_allocator_malloc(al, (k->n ? k->n : 1) * sizeof *offsets);
   e->sframes = gtext_allocator_calloc(al, k->n + 1, sizeof *e->sframes);
   e->sprops = gtext_allocator_calloc(al, total + 1, sizeof *e->sprops);
   e->seasings = gtext_allocator_calloc(al, k->n + 1, sizeof *e->seasings);
   e->scomposites = gtext_allocator_calloc(al, k->n + 1, sizeof *e->scomposites);
-  if (!e->sframes || !e->sprops || !e->seasings || !e->scomposites) {
+  if (!order || !offsets || !e->sframes || !e->sprops || !e->seasings || !e->scomposites) {
+    gtext_allocator_free(al, order);
+    gtext_allocator_free(al, offsets);
     sampler_drop(e);
     return GTEXT_ANIM_OOM;
   }
-  size_t at = 0;
+  size_t used = 0;
   for (size_t i = 0; i < k->n; i++) {
     const kframe * f = &k->frames[i];
-    e->sframes[i].offset = f->computed;
-    e->sframes[i].properties = &e->sprops[at];
-    e->sframes[i].property_count = f->nprops;
+    double off = f->computed;
+    if (f->has_range && !effect_place(e, f->range_name, f->range_percent, &off)) {
+      continue;
+    }
+    offsets[i] = off;
+    size_t j = used++;
+    while (j > 0 && offsets[order[j - 1]] > off) {
+      order[j] = order[j - 1];
+      j--;
+    }
+    order[j] = i;
+  }
+  size_t at = 0;
+  for (size_t u = 0; u < used; u++) {
+    const kframe * f = &k->frames[order[u]];
+    e->sframes[u].offset = offsets[order[u]];
+    e->sframes[u].properties = &e->sprops[at];
+    e->sframes[u].property_count = f->nprops;
     for (size_t j = 0; j < f->nprops; j++) {
       GTEXT_CSS_Keyframe_Property * p = &e->sprops[at++];
       p->property = is_custom(f->props[j].name, f->props[j].name_length) ? 0 : gtext_css_registry_find_property(reg, f->props[j].name, f->props[j].name_length);
@@ -1626,9 +1736,12 @@ static GTEXT_Anim_Status sampler_build(GTEXT_Anim_Effect * e) {
       p->text = (GTEXT_CSS_String){f->props[j].value, f->props[j].value_length};
       p->set = NULL;
     }
-    e->seasings[i] = f->easing;
-    e->scomposites[i] = f->composite == GTEXT_ANIM_KF_COMPOSITE_AUTO ? (signed char)-1 : (signed char)(f->composite - GTEXT_ANIM_KF_COMPOSITE_REPLACE);
+    e->seasings[u] = f->easing;
+    e->scomposites[u] = f->composite == GTEXT_ANIM_KF_COMPOSITE_AUTO ? (signed char)-1 : (signed char)(f->composite - GTEXT_ANIM_KF_COMPOSITE_REPLACE);
   }
+  gtext_allocator_free(al, order);
+  gtext_allocator_free(al, offsets);
+  e->sn = used;
   e->sampler_ready = true;
   return GTEXT_ANIM_OK;
 }
@@ -1649,7 +1762,7 @@ GTEXT_Anim_Status anim_effect_sample(GTEXT_Anim_Effect * e, GTEXT_Anim_Time now,
   }
   memset(out, 0, sizeof *out);
   out->frames = e->sframes;
-  out->frame_count = e->keyframes->n;
+  out->frame_count = e->sn;
   out->easings = e->seasings;
   out->composites = e->scomposites;
   out->composite = (GTEXT_CSS_Anim_Composite)gtext_anim_effect_get_composite(e);

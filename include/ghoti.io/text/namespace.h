@@ -255,6 +255,7 @@
 #define gtext_anim_keyframes_at GHOTIIO_TEXT(gtext_anim_keyframes_at)
 #define gtext_anim_keyframes_count GHOTIIO_TEXT(gtext_anim_keyframes_count)
 #define gtext_anim_keyframes_free GHOTIIO_TEXT(gtext_anim_keyframes_free)
+#define gtext_anim_offset_parse GHOTIIO_TEXT(gtext_anim_offset_parse)
 #define gtext_anim_keyframes_process GHOTIIO_TEXT(gtext_anim_keyframes_process)
 #define gtext_anim_keyframes_property_at GHOTIIO_TEXT(gtext_anim_keyframes_property_at)
 #define gtext_anim_style_values_at GHOTIIO_TEXT(gtext_anim_style_values_at)

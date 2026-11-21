@@ -279,3 +279,13 @@ atrule-calc-selector-is-not-clamped	css_atrule.c	      *percent = gtext_css_math
 atrule-calc-selector-that-needs-the-element-is-read	css_atrule.c	      *kind = KS_DEFERRED;\n    }\n    else {	      *kind = KS_VALUE;\n      *percent = 0.0;\n    }\n    else {	atrule,ranges
 atrule-calc-of-a-length-is-a-selector	css_atrule.c	  if (m->category == GTEXT_CSS_MATH_CAT_PERCENTAGE) {	  if (1) {	atrule
 atrule-range-selector-has-the-wrong-range	css_keyframes.c	        slots[n].range = b->selrange[j];	        slots[n].range = 1;	atrule,ranges
+effect-ranged-keyframes-are-not-after-the-others	effect.c	      ordered[k->frames[i].has_range ? later++ : at++] = k->frames[i];	      ordered[i] = k->frames[i];	animeffect
+effect-ranged-keyframe-is-among-the-missing-offsets	effect.c	    if (!k->frames[i].has_range) {\n      numeric++;	    if (1) {\n      numeric++;	animeffect
+effect-unplaced-ranged-keyframe-is-kept	effect.c	    if (f->has_range && !effect_place(e, f->range_name, f->range_percent, &off)) {\n      continue;\n    }	    if (f->has_range && !effect_place(e, f->range_name, f->range_percent, &off)) {\n      off = 0.0;\n    }	animeffect
+effect-sampler-keeps-the-first-placement	effect.c	  if (e->sampler_ready && !ranged) {	  if (e->sampler_ready) {	animeffect
+effect-get-keyframes-reports-no-placed-offset	effect.c	      k->frames[i].computed = off;	      (void)off;	animeffect
+effect-offset-parse-accepts-anything	effect.c	  if (st != GTEXT_CSS_OK || !valid) {\n    return GTEXT_ANIM_TYPE_ERROR;	  if (st != GTEXT_CSS_OK) {\n    return GTEXT_ANIM_TYPE_ERROR;	animeffect
+effect-ranged-offset-percent-is-not-checked	effect.c	o->range_percent >= 0.0 && o->range_percent <= 100.0;	o->range_percent == o->range_percent;	animeffect
+oom-effect-sampler-leaks-on-failure	effect.c	    gtext_allocator_free(al, order);\n    gtext_allocator_free(al, offsets);\n    sampler_drop(e);\n    return GTEXT_ANIM_OOM;	    sampler_drop(e);\n    return GTEXT_ANIM_OOM;	animeffect
+oom-effect-sampler-leaks-the-order	effect.c	  gtext_allocator_free(al, order);\n  gtext_allocator_free(al, offsets);\n  e->sn = used;	  gtext_allocator_free(al, offsets);\n  e->sn = used;	animeffect
+oom-effect-reorder-failure-is-not-checked	effect.c	    if (!ordered) {\n      return GTEXT_ANIM_OOM;\n    }\n    size_t at = 0, later = numeric;	    size_t at = 0, later = numeric;	animeffect

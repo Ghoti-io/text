@@ -142,7 +142,13 @@ subject's border box and the two insets of the visibility range, `auto` already 
 * **Script.** `animate()` takes `timeline`, `rangeStart` and `rangeEnd`; `gtext_anim_world_attach_timeline()` is `animation.timeline = timeline`; the world's frame aligns and runs the pending tasks.
 * `getKeyframes()` of a CSS animation reports a keyframe attached to a named range with `has_offset_range` (the `{ rangeName, offset }` of the page) after the keyframes that have an offset, in the order written, with
   the computed offset the timeline gives it (NaN where the effect's timeline has none: the document timeline, or one that is not measured).
-* **Not here:** `animate()` keyframes with a `TimelineRangeOffset` as their offset (they need `CSSNumericValue`); `ScrollTimeline` and `ViewTimeline` as JavaScript objects, `AnimationTimeline.currentTime` as a `CSSUnitValue` and the `TimelineRangeOffset` dictionary are the binding's. Where the text and the browsers differ the
+* **Keyframes of script attached to named ranges.** The `offset` of a keyframe may be a `TimelineRangeOffset` ("interpreted as defined for `@keyframes`"): `GTEXT_Anim_Offset::has_range` with the range and the percentage, which a binding
+  reads from `{ rangeName, offset }` (the `CSSNumericValue` is a percentage) as it reads `rangeStart`, or `gtext_anim_offset_parse()` reads from a `DOMString` (a `<keyframe-selector>`; one that is not one is a
+  `TypeError`). A percentage outside 0 to 100, a name that is not a range and the whole timeline as the name are a `TypeError` too. The keyframes attached to a range follow the others, in the order given
+  (the computed keyframe order of CSS Animations 2); the missing offsets are computed among the others, and a ranged keyframe has no offset and a computed offset of NaN (`null`) until a timeline places it:
+  `getKeyframes()` reports the offset that the timeline of the effect's animation gives it (`gtext_anim_timeline_place_keyframe()`), and the sampler sets them on the timeline at every sample, in the used order,
+  leaving out a keyframe that the timeline has no range for. The text does not say how the missing offsets are computed beside a keyframe with no offset yet; this reading leaves the ranged ones out of that.
+* **Not here:** a `CSSNumericValue` as the offset (and as `rangeStart`) is the binding's: it reads the typed value and hands over the percentage and the length; `ScrollTimeline` and `ViewTimeline` as JavaScript objects, `AnimationTimeline.currentTime` as a `CSSUnitValue` and the `TimelineRangeOffset` dictionary are the binding's. Where the text and the browsers differ the
   library reads one and names it in `css_readings.h`.
 
 # Checks

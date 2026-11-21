@@ -89,10 +89,20 @@ typedef struct {
   size_t length;
 } GTEXT_Anim_Text;
 
-/** @brief A nullable `double` (`offset`): `is_null` is the value `null`. */
+/**
+ * @struct GTEXT_Anim_Offset
+ * @brief The `offset` of a keyframe: a nullable `double`, or a point of a named timeline range (Web Animations 2, "Modification to the `*Keyframe` dictionaries": `TimelineRangeOffset`, which is "interpreted as
+ * defined for `@keyframes`", where a keyframe is attached to `<timeline-range-name> <percentage>`).
+ *
+ * With `has_range` the offset is the range and the percentage (what a binding reads from `{ rangeName, offset }`, with the `CSSNumericValue` a percentage, or from the `DOMString` that
+ * gtext_anim_offset_parse() reads) and `is_null` and `value` are not meaningful; the keyframe has no offset until the timeline of its effect's animation places it.
+ */
 typedef struct {
   bool is_null;
   double value;
+  bool has_range;                         ///< The offset is `{ rangeName, offset }`: `range_name` and `range_percent`.
+  GTEXT_Anim_Range_Name range_name;       ///< With `has_range`: a named range of a timeline (`GTEXT_ANIM_RANGE_COVER` to `GTEXT_ANIM_RANGE_EXIT_CROSSING`; not the whole timeline).
+  double range_percent;                   ///< With `has_range`: the percentage of the range, 0 to 100.
 } GTEXT_Anim_Offset;
 
 /** @brief One property of a keyframe-like object: the name the object had it under (an IDL attribute name such as `marginLeft` or `cssFloat`, or a custom property's name) and its value as a string. */
@@ -209,6 +219,14 @@ GTEXT_API bool gtext_anim_keyframes_property_at(const GTEXT_Anim_Keyframes * key
 
 /** @brief Release a list; NULL is ignored. */
 GTEXT_API void gtext_anim_keyframes_free(GTEXT_Anim_Keyframes * keyframes);
+
+/**
+ * @brief The `offset` of a keyframe that a script gave as a `DOMString`: read as a `<keyframe-selector>` (`from`, `to`, `50%`, `entry 20%`, `cover calc(10% + 5%)`: css_keyframes.h).
+ *
+ * @param world The world. @param text The string, not terminated. @param length Its length. @param out Receives the offset: a number (0 to 1), or a point of a range.
+ * @return GTEXT_ANIM_OK; GTEXT_ANIM_TYPE_ERROR (not a valid selector: "the keyframe is invalid, and will throw a TypeError when processed"); GTEXT_ANIM_INVALID; GTEXT_ANIM_OOM.
+ */
+GTEXT_API GTEXT_Anim_Status gtext_anim_offset_parse(GTEXT_Anim_World * world, const char * text, size_t length, GTEXT_Anim_Offset * out);
 
 /**
  * @brief "Process a keyframes argument" for a document (the registry of its properties says which names are animatable and what a value must parse as).

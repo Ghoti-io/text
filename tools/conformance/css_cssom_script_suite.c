@@ -5632,7 +5632,7 @@ static int composite_enum(const char * s, int allow_auto, GTEXT_Anim_Keyframe_Co
 }
 
 static GTEXT_Anim_Offset jv_offset(const jv * v) {
-  GTEXT_Anim_Offset o = {0, 0};
+  GTEXT_Anim_Offset o = {0};
   o.is_null = v->kind != 'n';
   o.value = v->kind == 'n' ? v->num : 0;
   return o;

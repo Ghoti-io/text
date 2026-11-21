@@ -176,6 +176,14 @@ struct Arg {
     arg.kind = GTEXT_ANIM_KEYFRAMES_ARRAY;
     return *this;
   }
+  /// The offset of the last array-form keyframe is a point of a named range: `{ rangeName: name, offset: percent }`.
+  Arg & at_range(GTEXT_Anim_Range_Name name, double percent) {
+    frames.back().offset.is_null = false;
+    frames.back().offset.has_range = true;
+    frames.back().offset.range_name = name;
+    frames.back().offset.range_percent = percent;
+    return *this;
+  }
   /// The object form: `{ name: [values] }`.
   Arg & list(const std::string & name, std::vector<std::string> v) {
     values.emplace_back();
@@ -188,7 +196,7 @@ struct Arg {
   }
   Arg & offset(std::vector<double> o) {
     for (double d : o) {
-      offsets.push_back({d != d, d != d ? 0 : d});
+      offsets.push_back({d != d, d != d ? 0 : d, false, GTEXT_ANIM_RANGE_ENTIRE, 0.0});
     }
     arg.kind = GTEXT_ANIM_KEYFRAMES_INDEXED;
     return *this;
@@ -2449,4 +2457,373 @@ TEST(AnimEffectScroll, AnEffectOnAScrollTimelineIsSampledOverItsAttachmentRange)
   w.has_progress_timeline = false;
   w.progress_version++;
   EXPECT_EQ(w.v("#a", "opacity"), "0.25") << "a timeline the host does not know: the underlying value";
+}
+
+/* ---- keyframes attached to named timeline ranges, made by script ------------------------------------------------------------------------------------ */
+
+namespace {
+
+GTEXT_Anim_Timeline view_timeline(double offset) {
+  GTEXT_Anim_Timeline t{};
+  t.kind = GTEXT_ANIM_TIMELINE_VIEW;
+  t.geometry.scroller.scrollable = true;
+  t.geometry.scroller.scroll_offset = offset;
+  t.geometry.scroller.scrollable_size = 500;
+  t.geometry.scroller.container_size = 100;
+  t.geometry.has_subject = true;
+  t.geometry.subject_start = 200;
+  t.geometry.subject_size = 50;
+  return t;
+}
+
+/// The keyframes of an effect as text: the offset the keyframe has (`range3/20` for a point of a range), its computed offset, and `opacity`.
+std::string ranged_text(GTEXT_Anim_Keyframes * k) {
+  std::string out;
+  for (size_t i = 0; i < gtext_anim_keyframes_count(k); i++) {
+    GTEXT_Anim_Keyframe_Info f{};
+    EXPECT_TRUE(gtext_anim_keyframes_at(k, i, &f));
+    char buf[96];
+    if (f.has_offset_range) {
+      std::snprintf(buf, sizeof buf, "%srange%d/%g=%s", i ? " " : "", static_cast<int>(f.offset_range_name), f.offset_range_percent, std::isnan(f.computed_offset) ? "null" : std::to_string(f.computed_offset).substr(0, 6).c_str());
+    }
+    else {
+      std::snprintf(buf, sizeof buf, "%s%s=%g", i ? " " : "", f.offset_null ? "null" : std::to_string(f.offset).substr(0, 4).c_str(), f.computed_offset);
+    }
+    out += buf;
+  }
+  return out;
+}
+
+std::string keyframes_of(GTEXT_Anim_Animation * an, Ew & w) {
+  GTEXT_Anim_Effect * e = gtext_anim_animation_effect(an);
+  EXPECT_NE(e, nullptr);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  EXPECT_EQ(gtext_anim_effect_get_keyframes(e, &k), GTEXT_ANIM_OK);
+  const std::string out = ranged_text(k);
+  gtext_anim_keyframes_free(k);
+  (void)w;
+  return out;
+}
+
+GTEXT_Anim_Effect_Options on_timeline(const GTEXT_Anim_Timeline * tl) {
+  GTEXT_Anim_Effect_Options o = duration(1000);
+  o.timing.present |= GTEXT_ANIM_TIMING_FILL;
+  o.timing.values.fill = GTEXT_ANIM_FILL_BOTH;
+  o.timeline = tl;
+  return o;
+}
+
+}  // namespace
+
+/* "Named Timeline Range Keyframe Selectors" and Web Animations 2, "Modification to the *Keyframe dictionaries": the `offset` of a keyframe may be a TimelineRangeOffset, "interpreted as defined for @keyframes". The
+   example of the specification, as keyframes of script: the view timeline's `entry` is the first third of the animation and `exit` the last (the numbers are those of tests/test-css-animation-ranges.cpp). */
+TEST(AnimEffectRanges, ScriptKeyframesAttachedToEntryAndExitAreAtTheThirdsOfTheCoverRange) {
+  struct Row { double scroll; const char * opacity; };
+  for (const Row & r : std::vector<Row>{{100, "0"}, {125, "0.5"}, {150, "1"}, {175, "1"}, {200, "1"}, {225, "0.5"}, {250, "0"}}) {
+    Ew w(PAGE);
+    w.at(0);
+    GTEXT_Anim_Timeline tl = view_timeline(r.scroll);
+    Arg a;
+    a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 0);
+    a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 100);
+    a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_EXIT, 0);
+    a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_EXIT, 100);
+    const GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+    GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+    ASSERT_NE(an, nullptr);
+    w.frame();
+    EXPECT_EQ(w.v("#a", "opacity"), r.opacity) << r.scroll;
+  }
+}
+
+/* The timeline moves and the keyframes follow it: the used order is found again at every sample, from the geometry of the moment ("attaching the keyframes onto the animation effect's timeline"). The animation is
+   in the `contain` range of a subject of 50 px (the scroll offsets 150 to 200), and its keyframes are at `cover` 0% and 100% (100 and 250: outside it, at -1 and 2); a subject of 70 px has a `contain` of 30 px and a
+   `cover` of 170: the keyframes are at -7/3 and 10/3. */
+TEST(AnimEffectRanges, TheKeyframesAreSetOnTheTimelineAgainWhenTheGeometryChanges) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = view_timeline(150);
+  Arg a;
+  a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_COVER, 0);
+  a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_COVER, 100);
+  GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+  o.has_range_start = o.has_range_end = true;
+  o.range_start = {false, GTEXT_ANIM_RANGE_CONTAIN, 0, 0};
+  o.range_end = {false, GTEXT_ANIM_RANGE_CONTAIN, 100, 0};
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  w.frame();
+  EXPECT_NEAR(std::strtod(w.v("#a", "opacity").c_str(), nullptr), 1.0 / 3.0, 1e-6);
+  EXPECT_EQ(keyframes_of(an, w), "range1/0=-1.000 range1/100=2.0000");
+  tl.geometry.subject_size = 70;
+  tl.geometry.scroller.scroll_offset = 170;   /* the start of `contain` again */
+  w.progress_version++;
+  w.frame();
+  EXPECT_NEAR(std::strtod(w.v("#a", "opacity").c_str(), nullptr), (7.0 / 3.0) / (17.0 / 3.0), 1e-6);
+  EXPECT_EQ(keyframes_of(an, w), "range1/0=-2.333 range1/100=3.3333");
+}
+
+/* "If the timeline does not have a corresponding named timeline range, then any keyframes attached to points on that named timeline range are ignored": a scroll timeline has the whole timeline only. */
+TEST(AnimEffectRanges, AScrollTimelineHasNoNamedRangeAndIgnoresTheKeyframesAttachedToOne) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = scroll_timeline(200);
+  Arg a;
+  a.frame({{"opacity", "0"}}, 0);
+  a.frame({{"opacity", "0.9"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 50);
+  a.frame({{"opacity", "1"}}, 1);
+  const GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.5") << "from 0 to 1: the keyframe attached to `entry` is not used";
+  EXPECT_EQ(keyframes_of(an, w), "0.00=0 1.00=1 range3/50=null");
+}
+
+/* The computed keyframe order: "the ones attached to a named range ... after any <percentage> keyframes", whatever order they were given in; the missing offsets are computed among the others. */
+TEST(AnimEffectRanges, TheKeyframesAttachedToARangeFollowTheOthersAndAreNotAmongTheMissingOffsets) {
+  Ew w(PAGE);
+  Arg a;
+  a.frame({{"opacity", "0.1"}}).at_range(GTEXT_ANIM_RANGE_COVER, 20);
+  a.frame({{"opacity", "0.2"}});
+  a.frame({{"opacity", "0.3"}}, 0.25);
+  a.frame({{"opacity", "0.4"}});
+  a.frame({{"opacity", "0.5"}}).at_range(GTEXT_ANIM_RANGE_EXIT, 80);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_anim_keyframes_process(w.world, a.get(), &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(ranged_text(k), "null=0 0.25=0.25 null=1 range1/20=null range4/80=null");
+  gtext_anim_keyframes_free(k);
+}
+
+TEST(AnimEffectRanges, AnOffsetThatIsNotAPointOfARangeIsATypeError) {
+  Ew w(PAGE);
+  struct Row { GTEXT_Anim_Range_Name name; double percent; };
+  for (const Row & r : std::vector<Row>{{GTEXT_ANIM_RANGE_ENTIRE, 10}, {GTEXT_ANIM_RANGE_ENTRY, -1}, {GTEXT_ANIM_RANGE_ENTRY, 100.5}, {GTEXT_ANIM_RANGE_ENTRY, NAN}, {GTEXT_ANIM_RANGE_EXIT, INFINITY}, {(GTEXT_Anim_Range_Name)9, 10}}) {
+    Arg a;
+    a.frame({{"opacity", "0"}}).at_range(r.name, r.percent);
+    GTEXT_Anim_Status st = GTEXT_ANIM_OK;
+    EXPECT_EQ(processed(w, a, &st), "") << r.percent;
+    EXPECT_EQ(st, GTEXT_ANIM_TYPE_ERROR) << static_cast<int>(r.name) << "/" << r.percent;
+  }
+  Arg indexed;
+  indexed.list("opacity", {"0", "1"});
+  GTEXT_Anim_Offset bad{};
+  bad.has_range = true;
+  bad.range_name = GTEXT_ANIM_RANGE_COVER;
+  bad.range_percent = 101;
+  indexed.offsets.push_back(bad);
+  indexed.arg.kind = GTEXT_ANIM_KEYFRAMES_INDEXED;
+  GTEXT_Anim_Status st = GTEXT_ANIM_OK;
+  processed(w, indexed, &st);
+  EXPECT_EQ(st, GTEXT_ANIM_TYPE_ERROR);
+}
+
+/* The object form: `offset` is a list, and an item of it may be a TimelineRangeOffset. */
+TEST(AnimEffectRanges, TheObjectFormTakesAPointOfARangeAsAnOffset) {
+  Ew w(PAGE);
+  Arg a;
+  a.list("opacity", {"0", "0.5", "1"});
+  a.offset({0.0});
+  GTEXT_Anim_Offset in{};
+  in.has_range = true;
+  in.range_name = GTEXT_ANIM_RANGE_CONTAIN;
+  in.range_percent = 30;
+  a.offsets.push_back(in);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_anim_keyframes_process(w.world, a.get(), &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(ranged_text(k), "0.00=0 null=1 range2/30=null") << "the ranged one follows the others, and the keyframe with no offset is the last of those that have one";
+  gtext_anim_keyframes_free(k);
+}
+
+/* "a DOMString is parsed into a TimelineRangeOffset according to the syntax of <keyframe-selector>"; one that does not parse "is invalid, and will throw a TypeError when processed". */
+TEST(AnimEffectRanges, AStringOffsetIsAKeyframeSelector) {
+  Ew w(PAGE);
+  struct Row { const char * text; int kind; double value; };   // kind: 0 a number, else the range
+  for (const Row & r : std::vector<Row>{{"from", 0, 0}, {"to", 0, 1}, {"50%", 0, 0.5}, {" 12.5% ", 0, 0.125}, {"entry 20%", 3, 20}, {"COVER 0%", 1, 0}, {"exit-crossing 100%", 6, 100},
+         {"cover calc(10% + 5%)", 1, 15}, {"calc(10% + 30%)", 0, 0.4}, {"calc(150%)", 0, 1.0}, {"entry calc(-30%)", 3, 0}, {"min(20%, 50%)", 0, 0.2}}) {
+    GTEXT_Anim_Offset o;
+    ASSERT_EQ(gtext_anim_offset_parse(w.world, r.text, std::strlen(r.text), &o), GTEXT_ANIM_OK) << r.text;
+    EXPECT_EQ(o.has_range, r.kind != 0) << r.text;
+    if (r.kind) {
+      EXPECT_EQ(static_cast<int>(o.range_name), r.kind) << r.text;
+      EXPECT_DOUBLE_EQ(o.range_percent, r.value) << r.text;
+    }
+    else {
+      EXPECT_DOUBLE_EQ(o.value, r.value) << r.text;
+      EXPECT_FALSE(o.is_null) << r.text;
+    }
+  }
+  for (const char * bad : {"", "entry", "20", "entry 120%", "101%", "-1%", "entry 1% 2%", "calc(10px)", "calc(10)", "entry calc(1px)", "sibling-index()", "calc(10% * sibling-index())", "middle 10%", "from, to", "50% foo"}) {
+    GTEXT_Anim_Offset o;
+    EXPECT_EQ(gtext_anim_offset_parse(w.world, bad, std::strlen(bad), &o), GTEXT_ANIM_TYPE_ERROR) << bad;
+  }
+  GTEXT_Anim_Offset o;
+  EXPECT_EQ(gtext_anim_offset_parse(nullptr, "50%", 3, &o), GTEXT_ANIM_INVALID);
+  EXPECT_EQ(gtext_anim_offset_parse(w.world, "50%", 3, nullptr), GTEXT_ANIM_INVALID);
+}
+
+/* The animation holds the keyframes it was given: `setKeyframes()` puts others in, and the effect follows. A keyframe effect with no animation has no timeline to place a keyframe on. */
+TEST(AnimEffectRanges, SetKeyframesReplacesThePlacedKeyframesAndAnEffectWithNoTimelineHasNone) {
+  Ew w(PAGE);
+  w.at(0);
+  GTEXT_Anim_Timeline tl = view_timeline(125);
+  Arg a;
+  a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 0);
+  a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 100);
+  const GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+  GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.5");
+  Arg b;
+  b.frame({{"opacity", "0.8"}}).at_range(GTEXT_ANIM_RANGE_EXIT, 0);
+  b.frame({{"opacity", "0.2"}}).at_range(GTEXT_ANIM_RANGE_EXIT, 100);
+  ASSERT_EQ(gtext_anim_effect_set_keyframes(gtext_anim_animation_effect(an), b.get()), GTEXT_ANIM_OK);
+  w.frame();
+  EXPECT_EQ(w.v("#a", "opacity"), "0.3875") << "before the first keyframe of `exit` (at 2/3): from the underlying value, 0.25, at 0 to 0.8, and the animation is at 1/6";
+  GTEXT_Anim_Effect * lone = nullptr;
+  Arg c;
+  c.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 40);
+  ASSERT_EQ(gtext_anim_world_effect_new(w.world, w.h("#b"), c.get(), nullptr, &lone), GTEXT_ANIM_OK);
+  GTEXT_Anim_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_anim_effect_get_keyframes(lone, &k), GTEXT_ANIM_OK);
+  EXPECT_EQ(ranged_text(k), "range3/40=null");
+  gtext_anim_keyframes_free(k);
+}
+
+/* ---- allocation failure: keyframes attached to named ranges --------------------------------------------------------------------------------------------- */
+
+/* "Process a keyframes argument" whose offsets are points of named ranges (the keyframes are put after the others, which takes room of its own), `animate()` with them on a timeline and the keyframes `getKeyframes()` has,
+   at every allocation of the world: a call that fails makes nothing (and leaves nothing behind), the same call then does it. */
+TEST(AnimEffectRangesOom, ProcessingKeyframesAttachedToRangesIsWholeOrNothing) {
+  size_t failures = 0;
+  for (size_t n = 1; n < 2000; n++) {
+    FaultAllocator fa;
+    bool done = false;
+    {
+      Ew w(PAGE, &fa.alloc);
+      Arg a;
+      a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_COVER, 0);
+      a.frame({{"opacity", "0.5"}});
+      a.frame({{"opacity", "1"}}, 0.75).at_range(GTEXT_ANIM_RANGE_EXIT, 50);
+      a.frame({{"opacity", "0.2"}});
+      GTEXT_Anim_Keyframes * k = nullptr;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_keyframes_process(w.world, a.get(), &k);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_EQ(ranged_text(k), "null=0 null=1 range1/0=null range4/50=null");
+        done = true;
+      }
+      else {
+        failures++;
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+        EXPECT_EQ(k, nullptr) << n;
+      }
+      gtext_anim_keyframes_free(k);
+    }
+    EXPECT_TRUE(fa.live.empty()) << n << ": a block is left";
+    EXPECT_EQ(fa.bad_frees, 0u) << n;
+    if (done) {
+      break;
+    }
+  }
+  EXPECT_GT(failures, 20u);
+}
+
+TEST(AnimEffectRangesOom, AnimateWithKeyframesAttachedToRangesIsWholeOrNothing) {
+  size_t failures = 0;
+  for (size_t n = 1; n < 2000; n++) {
+    FaultAllocator fa;
+    bool done = false;
+    {
+      Ew w(PAGE, &fa.alloc);
+      w.at(0);
+      GTEXT_Anim_Timeline tl = view_timeline(125);
+      Arg a;
+      a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 0);
+      a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 100);
+      const GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+      GTEXT_Anim_Animation * an = nullptr;
+      uint64_t id = 7;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_world_animate(w.world, w.h("#a"), a.get(), &o, nullptr, &id, &an);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_EQ(keyframes_of(an, w), "range3/0=0.0000 range3/100=0.3333");
+        done = true;
+      }
+      else {
+        failures++;
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+        EXPECT_EQ(an, nullptr) << n;
+        EXPECT_EQ(gtext_anim_world_control_count(w.world), 0u) << n;
+        GTEXT_Anim_Animation * again = nullptr;
+        ASSERT_EQ(gtext_anim_world_animate(w.world, w.h("#a"), a.get(), &o, nullptr, &id, &again), GTEXT_ANIM_OK) << n;
+      }
+    }
+    EXPECT_TRUE(fa.live.empty()) << n << ": a block is left";
+    if (done) {
+      break;
+    }
+  }
+  EXPECT_GT(failures, 20u);
+}
+
+/* The sampler of the effect (the keyframes placed on the timeline, in the used order) at every allocation: the style fails as OOM, and the same style then is the style. `getKeyframes()` with the placed offsets too. */
+TEST(AnimEffectRangesOom, SamplingKeyframesAttachedToRangesIsWholeOrNothing) {
+  FaultAllocator fa;
+  {
+    Ew w(PAGE, &fa.alloc);
+    w.at(0);
+    GTEXT_Anim_Timeline tl = view_timeline(125);
+    Arg a;
+    a.frame({{"opacity", "0"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 0);
+    a.frame({{"opacity", "0.9"}}, 0.5);
+    a.frame({{"opacity", "1"}}).at_range(GTEXT_ANIM_RANGE_ENTRY, 100);
+    a.frame({{"opacity", "0.7"}}).at_range(GTEXT_ANIM_RANGE_CONTAIN, 100);
+    const GTEXT_Anim_Effect_Options o = on_timeline(&tl);
+    GTEXT_Anim_Animation * an = w.animate("#a", a, 0, nullptr, &o);
+    ASSERT_NE(an, nullptr);
+    w.frame();
+    /* 125: the first sixth of the animation; `entry 0%` at 0 (opacity 0) and `entry 100%` at 1/3 (opacity 1), the keyframe at 0.5 (0.9) after them, and `contain 100%` (the scroll offset 200: 2/3) at 2/3 (0.7) */
+    size_t failures = 0;
+    for (size_t n = 1; n < 2000; n++) {
+      GTEXT_CSS_Status st = GTEXT_CSS_OK;
+      w.progress_version++;
+      w.at(static_cast<double>(n));   /* a style computed for another time is not served */
+      auto d = w.m.computed("#a", nullptr, &st);
+      ASSERT_EQ(st, GTEXT_CSS_OK);
+      fa.arm(n);
+      const std::string got = get(d.d, "opacity");   /* the style is computed when it is read */
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(got, "0.5") << "half way from 0 to 1";
+        break;
+      }
+      failures++;
+      EXPECT_EQ(got, std::string("<") + gtext_css_status_string(GTEXT_CSS_E_OOM) + ">") << n;
+      EXPECT_EQ(w.v("#a", "opacity"), "0.5") << n << ": the same style again";
+    }
+    EXPECT_GT(failures, 0u) << "the sweep reached the allocations of the sampler";
+    for (size_t n = 1; n < 2000; n++) {
+      GTEXT_Anim_Keyframes * k = nullptr;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_effect_get_keyframes(gtext_anim_animation_effect(an), &k);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_EQ(ranged_text(k), "0.50=0.5 range3/0=0.0000 range3/100=0.3333 range2/100=0.6666") << "the keyframe with an offset first; `entry 100%` is at 1/3, and `contain 100%` at 2/3 (the offset 200 of 100 to 250)";
+        gtext_anim_keyframes_free(k);
+        break;
+      }
+      EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+      EXPECT_EQ(k, nullptr) << n;
+    }
+  }
+  EXPECT_TRUE(fa.live.empty()) << "a block is left";
+  EXPECT_EQ(fa.bad_frees, 0u);
 }
