@@ -601,7 +601,7 @@ static uint64_t timeline_version(const css_core * core, bool * cacheable) {
   if (core->layout.timeline_version) {
     v += core->layout.timeline_version(core->layout.user);
   }
-  else if (core->layout.animation_time && (core->keyframes || core->script.effects)) {
+  else if ((core->layout.animation_time || core->layout.animation_progress) && (core->keyframes || core->script.effects)) {
     *cacheable = false;
   }
   /* the version of the transitions is a part of the same key; a layout that gives transitions and no version keeps no style across reads */
@@ -642,6 +642,24 @@ static GTEXT_CSS_Status animation_time(void * user, GTEXT_CSS_Element_Handle ele
     return GTEXT_CSS_OK;
   }
   const GTEXT_CSS_Status st = core->layout.animation_time(core->layout.user, element, pseudo, effect, time_ms, known);
+  if (st != GTEXT_CSS_OK) {
+    *known = false;
+    if (core->cs) {
+      core->cs->anim_failed = true;
+    }
+  }
+  return st;
+}
+
+/// The progress of an animation on a scroll or view timeline of the caller's layout, for the sampler of a style (css_style.h).
+static GTEXT_CSS_Status animation_progress(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time,
+    bool * known) {
+  css_core * core = user;
+  *known = false;
+  if (!core->has_layout || !core->layout.animation_progress) {
+    return GTEXT_CSS_OK;
+  }
+  const GTEXT_CSS_Status st = core->layout.animation_progress(core->layout.user, element, pseudo, effect, range_length, time, known);
   if (st != GTEXT_CSS_OK) {
     *known = false;
     if (core->cs) {
@@ -744,6 +762,7 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
     anim.keyframes = core->keyframes;
     anim.user = core;
     anim.current_time = animation_time;
+    anim.progress = core->has_layout && core->layout.animation_progress ? animation_progress : NULL;
     anim.script_effects = core->script.effects ? script_effects : NULL;
     anim.probe = core->kf_probe;
     anim.underlying = core->before_change && core->before_change->element == element && core->before_change->pseudo == (pseudo != NULL) ? before_change_underlying : NULL;

@@ -207,6 +207,10 @@ typedef struct {
    *  the computation returns) is the value as the declaration `property: <text>` would say it, or NULL for the value of the cascade. Any status but GTEXT_CSS_OK fails the style. NULL: none. */
   GTEXT_CSS_Status (*underlying)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, GTEXT_CSS_Property_Id property, const char * name, size_t name_length,
       const char ** text, size_t * length);
+  /** The progress of an effect whose timeline is a scroll or view timeline or a named one: the length of its attachment range and its current time, in the timeline's percent (see
+   *  GTEXT_CSSOM_Layout_Interface::animation_progress); the effect is played over the range. `*known` false: not sampled. NULL: no effect that is not on the document timeline is sampled. */
+  GTEXT_CSS_Status (*progress)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time,
+      bool * known);
 } GTEXT_CSS_Style_Animation;
 
 /**

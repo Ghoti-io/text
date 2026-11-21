@@ -52,6 +52,9 @@ struct Ew {
   GTEXT_CSSOM_Transition_Tracker * tracker = nullptr;
   GTEXT_Anim_World * world = nullptr;
   Cs m;
+  /// The scroll timeline the host measured for the page's animations, or none (the host's fact, like a time): `animation-timeline: scroll()` of any element is this one.
+  GTEXT_Anim_Timeline progress_timeline{};
+  bool has_progress_timeline = false;
   explicit Ew(const std::string & html, const GTEXT_Allocator * world_alloc = nullptr)
       : m(html, [this](GTEXT_CSSOM_Config & c) {
           iface.size = sizeof iface;
@@ -60,6 +63,7 @@ struct Ew {
           iface.transition_version = &Ew::ver;
           iface.animation_time = &Ew::time;
           iface.timeline_version = &Ew::ver;
+          iface.animation_progress = &Ew::progress;
           c.layout = &iface;
         }) {
     EXPECT_EQ(gtext_cssom_transition_tracker_new(m.doc->d, nullptr, &tracker), GTEXT_CSS_OK);
@@ -80,7 +84,33 @@ struct Ew {
     return gtext_cssom_transition_tracker_animation_time(self->tracker, element, pseudo, effect, ms, known);
   }
   static uint64_t ver(void * user) {
-    return gtext_cssom_transition_tracker_version(static_cast<Ew *>(user)->tracker);
+    /* a style computed before the timeline moved is not served after it: the version moves with the tracker's and with every call that changes the timeline */
+    Ew * self = static_cast<Ew *>(user);
+    return gtext_cssom_transition_tracker_version(self->tracker) + 0x10000 * self->progress_version;
+  }
+  uint64_t progress_version = 0;
+  /// `animation_progress`: what a host does with an effect that is on a progress-based timeline: the attachment range of the effect on its measured timeline, and the time of the animation in it.
+  static GTEXT_CSS_Status progress(void * user, const void *, const GTEXT_CSS_Selector_List *, const GTEXT_CSS_Anim_Effect * e, double * range_length, double * time, bool * known) {
+    Ew * self = static_cast<Ew *>(user);
+    if (!self->has_progress_timeline || e->timeline_kind != GTEXT_CSS_ANIM_TIMELINE_SCROLL) {
+      return GTEXT_CSS_OK;
+    }
+    /* the enums of the style's range names and the model's are in one order */
+    GTEXT_Anim_Range_Offset s{e->range_start.normal, static_cast<GTEXT_Anim_Range_Name>(e->range_start.name), e->range_start.percent, e->range_start.px};
+    GTEXT_Anim_Range_Offset en{e->range_end.normal, static_cast<GTEXT_Anim_Range_Name>(e->range_end.name), e->range_end.percent, e->range_end.px};
+    double rs, re;
+    const GTEXT_Anim_Time t = gtext_anim_timeline_time(&self->progress_timeline);
+    if (!t.resolved || !gtext_anim_timeline_attachment_range(&self->progress_timeline, &s, &en, &rs, &re)) {
+      return GTEXT_CSS_OK;
+    }
+    *range_length = re - rs;
+    *time = t.ms - rs;
+    *known = true;
+    return GTEXT_CSS_OK;
+  }
+  void scroll_to(double offset) {
+    progress_timeline.geometry.scroller.scroll_offset = offset;
+    progress_version++;
   }
   void at(double ms) {
     gtext_cssom_transition_tracker_set_time(tracker, ms);
@@ -2398,4 +2428,34 @@ TEST(AnimEffectScroll, AnInactiveTimelineLeavesTheEffectUnresolvedUntilItHasRang
   EXPECT_DOUBLE_EQ(c.timing.duration, 100) << "getComputedTiming() is in the timeline's percent";
   EXPECT_DOUBLE_EQ(c.progress, 0.5);
   EXPECT_EQ(w.v("#a", "opacity"), "0.5");
+}
+
+TEST(AnimEffectScroll, AnEffectOnAScrollTimelineIsSampledOverItsAttachmentRange) {
+  Ew w("<style>@keyframes kf { from { opacity: 0 } to { opacity: 1 } }"
+       "#a { opacity: 0.25; animation: kf linear both; animation-timeline: scroll() }"
+       "#b { opacity: 0.25; animation: kf linear both; animation-timeline: scroll(); animation-range: 20% 80% }"
+       "#c { opacity: 0.25; animation: kf linear both; animation-timeline: none }"
+       "#d { opacity: 0.25; animation: kf 1s linear 200ms both; animation-timeline: scroll() }"
+       "</style><div id=a></div><div id=b></div><div id=c></div><div id=d></div>");
+  w.at(0);
+  w.progress_timeline.kind = GTEXT_ANIM_TIMELINE_SCROLL;
+  w.progress_timeline.geometry.scroller = {true, 0, 500, 100};
+  w.has_progress_timeline = true;
+  w.scroll_to(0);
+  EXPECT_EQ(w.v("#a", "opacity"), "0");
+  EXPECT_EQ(w.v("#b", "opacity"), "0") << "before the range, with a backwards fill";
+  w.scroll_to(100);   /* 25% */
+  EXPECT_EQ(w.v("#a", "opacity"), "0.25");
+  EXPECT_EQ(w.v("#d", "opacity"), "0.1") << "the probe of Chromium: 1s with a delay of 200ms at 25% of the scroll is (25 - 16.6667) / 83.3333";
+  w.scroll_to(200);   /* 50% */
+  EXPECT_EQ(w.v("#a", "opacity"), "0.5");
+  EXPECT_EQ(w.v("#b", "opacity"), "0.5") << "the middle of 20% .. 80%";
+  EXPECT_EQ(w.v("#d", "opacity"), "0.4");
+  w.scroll_to(400);   /* 100% */
+  EXPECT_EQ(w.v("#a", "opacity"), "1");
+  EXPECT_EQ(w.v("#b", "opacity"), "1");
+  EXPECT_EQ(w.v("#c", "opacity"), "0.25") << "`animation-timeline: none` applies nothing";
+  w.has_progress_timeline = false;
+  w.progress_version++;
+  EXPECT_EQ(w.v("#a", "opacity"), "0.25") << "a timeline the host does not know: the underlying value";
 }

@@ -225,6 +225,14 @@ typedef struct {
   /** A number the caller advances whenever what `transitions` would answer could have changed (a set was updated, the time moved): the version of the transitions, kept in the key of
    *  the styles computed for a read as `timeline_version` is. Without it, a document with `transitions` keeps no style across reads. Optional. */
   uint64_t (*transition_version)(void * user);
+  /** The progress of an animation whose `animation-timeline` is not `auto` (Scroll-driven Animations 1): `effect->timeline_kind` says which timeline (a name, `scroll()`, `view()`; the caller finds the
+   *  scroll container and the subject, which is layout) and `effect->range_start` and `effect->range_end` the attachment range. The caller measures the timeline (animation/timeline.h:
+   *  GTEXT_Anim_Timeline) and gives, in the percent of the timeline, the length of the attachment range in `*range_length` and the current time of the animation (the timeline's current time less
+   *  the start of the range) in `*time`; the library then plays the effect over that range (gtext_anim_timing_normalize()) at that time, as it plays one on the document timeline at the time
+   *  `animation_time` gives. With `*known` false (the default: the timeline is inactive, none was found, or the callback is NULL) the animation is not sampled and the properties its `@keyframes`
+   *  set are the underlying value (GTEXT_CSSOM_ORIGIN_ABSENT_TIMELINE). `animation-timeline: none` is never asked: it has no timeline and applies nothing. The version `timeline_version` gives covers
+   *  this callback's answers. Any status but GTEXT_CSS_OK fails the read, and gtext_cssom_computed_failure() names `animation_time` (the one of the two). Optional. */
+  GTEXT_CSS_Status (*animation_progress)(void * user, const void * element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, double * range_length, double * time, bool * known);
 } GTEXT_CSSOM_Layout_Interface;
 
 /** @brief The finalizer of a user-data pair: called with the pointer and the kind of the object that held it. It must not call any `gtext_cssom_*` function on that object. */

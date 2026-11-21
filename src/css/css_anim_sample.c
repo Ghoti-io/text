@@ -39,6 +39,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <ghoti.io/text/animation/timing.h>
 #include <ghoti.io/text/css/css_animation.h>
 #include <ghoti.io/text/css/css_style.h>
 
@@ -48,6 +49,12 @@
 #include "css_creg.h"
 #include "css_pseudo_apply.h"
 #include "css_substitute_internal.h"
+
+/// The iteration count of `infinite`, made by arithmetic on a volatile zero as the rest of the library does (no <math.h>).
+static double infinite_count(void) {
+  volatile double zero = 0.0;
+  return 1.0 / zero;
+}
 
 #define MAX_KEYS 8192u
 
@@ -1914,8 +1921,8 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     GTEXT_CSS_Anim_Effect ef;
     gtext_css_anim_list_at(list, i, &ef);
     const GTEXT_CSS_Keyframes * kf = gtext_css_atrule_set_keyframes(an->keyframes, ef.name.data, ef.name.length);
-    if (!kf || !ef.timeline_auto) {
-      continue;
+    if (!kf || ef.timeline_kind == GTEXT_CSS_ANIM_TIMELINE_NONE || (!ef.timeline_auto && !an->progress)) {
+      continue;   /* an effect with no timeline applies nothing, and one on a progress-based timeline needs the caller's measure of it */
     }
     /* "After successfully setting the effect of a CSSAnimation to null or some AnimationEffect other than the original KeyframeEffect ... any change to matching @keyframes rules will not be reflected": the
        effect of the list at this place is script's now, and comes with the script effects, in this place */
@@ -1928,7 +1935,33 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     }
     double ms = 0;
     bool known = false;
-    if (an->current_time) {
+    if (!ef.timeline_auto) {
+      /* Scroll-driven Animations 1 and Web Animations 2: an effect on a progress-based timeline plays over its attachment range, its delays and its duration proportions of the range
+       * (normalized timing), and its time is the timeline's less the start of the range; both are the caller's measure */
+      double range = 0;
+      st = an->progress(an->user, element, options->pseudo, &ef, &range, &ms, &known);
+      if (st != GTEXT_CSS_OK) {
+        break;
+      }
+      if (known) {
+        GTEXT_Anim_Effect_Timing spec = gtext_anim_timing_default(), norm;
+        spec.delay = ef.delay_start_ms;
+        spec.end_delay = ef.delay_end_ms;
+        spec.duration_auto = ef.duration_auto;
+        spec.duration = ef.duration_ms;
+        spec.iterations = ef.infinite ? infinite_count() : ef.iteration_count;
+        if (gtext_anim_timing_normalize(&spec, range, &norm) != GTEXT_ANIM_OK) {
+          known = false;
+        }
+        else {
+          ef.delay_start_ms = norm.delay;
+          ef.delay_end_ms = norm.end_delay;
+          ef.duration_ms = norm.duration;
+          ef.duration_auto = false;
+        }
+      }
+    }
+    else if (an->current_time) {
       st = an->current_time(an->user, element, options->pseudo, &ef, &ms, &known);
       if (st != GTEXT_CSS_OK) {
         break;
