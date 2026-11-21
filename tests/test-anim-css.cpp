@@ -28,6 +28,9 @@
 
 #include <string>
 
+#include <functional>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "css_compute_test_support.h"
@@ -504,6 +507,157 @@ TEST(AnimCssSetOom, EveryAllocationOfAnUpdateAndAFrameFailsCleanly) {
     }
   }
   EXPECT_GT(failures, 0u);
+}
+
+/* ---- the set on a progress-based timeline, allocation failure ----------------------------------------------------------------------------------------- */
+
+/// A host that measures every timeline as the scroll timeline of a scroller of 100 px over 500 px, at an offset the test sets.
+struct Scroller {
+  double offset = 0.0;
+  size_t asked = 0;
+  static GTEXT_CSS_Status measure(void * user, const GTEXT_CSS_Anim_Effect *, GTEXT_Anim_Timeline * timeline, bool * known) {
+    Scroller * self = static_cast<Scroller *>(user);
+    self->asked++;
+    timeline->kind = GTEXT_ANIM_TIMELINE_SCROLL;
+    timeline->geometry.scroller = {true, self->offset, 500, 100};
+    *known = true;
+    return GTEXT_CSS_OK;
+  }
+};
+
+/// The notes of the Animations of a set on progress timelines, as numbers: what a call that made them has made, whichever allocation was failed.
+size_t notes_of(GTEXT_Anim_Css_Set * set) {
+  size_t total = 0;
+  for (size_t i = 0; i < gtext_anim_css_set_count(set); i++) {
+    GTEXT_Anim_Css_Info info{};
+    EXPECT_EQ(gtext_anim_css_set_info(set, i, 0, &info), GTEXT_CSS_OK);
+    GTEXT_Anim_Animation * a = gtext_anim_css_set_peek(set, info.id);
+    total += a ? gtext_anim_animation_note_count(a) : 0;
+  }
+  return total;
+}
+
+/// What one run of the steps of the frames of a set on progress timelines came to: the notes the Animations made, and the events and applied timelines of the frames.
+struct StepRun {
+  size_t notes = 0;
+  std::string events;
+  size_t applied = 0;
+  bool reached = false;   ///< The swept step ran to its end with no allocation failed.
+  size_t failures = 0;    ///< The allocations of the swept step that were failed.
+  bool whole = true;      ///< Every call that failed left the set as it was.
+};
+
+constexpr int kSteps = 8;
+
+/// The steps of two frames on progress timelines: update (the records are made), measure, apply, frame (the animations start); then `calls` pairs of calls of a host that script the Animations (`pause()` and `play()`,
+/// which leave notes no frame has taken), and the timelines move to the end of the scroll range: measure, apply, frame (the animations finish). `step` is the one that is swept (0 to 7, or -1 for none): it is tried with
+/// the `n`-th allocation failed, and again with none.
+StepRun run_steps(const Effects & effects, const Frames & frames, size_t calls, int step, size_t n) {
+  FaultAllocator fa;
+  StepRun out;
+  {
+    Scroller host;
+    GTEXT_Anim_Css_Set * set = nullptr;
+    EXPECT_EQ(gtext_anim_css_set_new(&fa.alloc, &set), GTEXT_CSS_OK);
+    gtext_anim_css_set_host(set, &Scroller::measure, &host);
+    auto script = [&]() -> GTEXT_CSS_Status {
+      for (size_t i = 0; i < gtext_anim_css_set_count(set); i++) {
+        GTEXT_Anim_Css_Info info{};
+        EXPECT_EQ(gtext_anim_css_set_info(set, i, 0, &info), GTEXT_CSS_OK);
+        GTEXT_Anim_Animation * a = gtext_anim_css_set_peek(set, info.id);
+        if (!a) {
+          return GTEXT_CSS_E_INTERNAL;
+        }
+        for (size_t c = 0; c < calls; c++) {
+          if (gtext_anim_animation_pause(a, {true, 16}) != GTEXT_ANIM_OK || gtext_anim_animation_play(a, {true, 16}) != GTEXT_ANIM_OK) {
+            return GTEXT_CSS_E_OOM;
+          }
+        }
+      }
+      return GTEXT_CSS_OK;
+    };
+    auto measure = [&] { return gtext_anim_css_set_measure(set); };
+    auto apply = [&] { out.applied += gtext_anim_css_set_apply_timelines(set); return GTEXT_CSS_OK; };
+    auto frame = [&] {
+      GTEXT_Anim_Events * ev = nullptr;
+      EXPECT_EQ(gtext_anim_events_new(nullptr, &ev), GTEXT_ANIM_OK);
+      const GTEXT_CSS_Status st = gtext_anim_css_set_frame(set, 16, ev);
+      if (st == GTEXT_CSS_OK) {
+        out.events += std::to_string(gtext_anim_events_count(ev)) + ",";
+      }
+      gtext_anim_events_free(ev);
+      return st;
+    };
+    std::function<GTEXT_CSS_Status()> steps[kSteps] = {
+        [&] { return gtext_anim_css_set_update(set, effects.list, frames.set, 0, nullptr); }, measure, apply, frame, script, measure, apply, frame};
+    for (int s0 = 0; s0 < kSteps; s0++) {
+      host.offset = s0 < 4 ? 100 : 400;
+      GTEXT_CSS_Status st;
+      if (s0 == step) {
+        const size_t notes_before = notes_of(set);
+        const size_t count_before = gtext_anim_css_set_count(set);
+        const std::string events_before = out.events;
+        fa.arm(n);
+        st = steps[s0]();
+        const bool failed = fa.failed;
+        fa.disarm();
+        out.reached = !failed;
+        if (failed) {
+          out.failures = 1;
+          if (st != GTEXT_CSS_OK) {
+            EXPECT_EQ(st, GTEXT_CSS_E_OOM) << step << "/" << n;
+            if (s0 == 0) {
+              out.whole = out.whole && gtext_anim_css_set_count(set) == count_before;
+            }
+            else if (s0 != 4) {
+              out.whole = out.whole && notes_of(set) == notes_before && out.events == events_before;
+            }
+            st = steps[s0]();   /* the same call again */
+          }
+          else if (s0 == 2 || s0 == 6) {
+            out.whole = false;   /* applying cannot fail: an allocation it could not do is a note it did not make */
+          }
+        }
+      }
+      else {
+        st = steps[s0]();
+      }
+      EXPECT_EQ(st, GTEXT_CSS_OK) << step << "/" << n << "/" << s0;
+    }
+    out.notes = notes_of(set);
+    gtext_anim_css_set_free(set);
+  }
+  EXPECT_TRUE(fa.live.empty()) << step << "/" << n << ": a block is left";
+  EXPECT_EQ(fa.bad_frees, 0u) << step << "/" << n;
+  return out;
+}
+
+/* A set whose Animations are made with its allocator: the update that makes them, the measure of the timelines, applying what was measured and the frame fail whole or not at all, whichever allocation fails and
+   whether script has called the Animations in between, and what the Animations noted and the frames reported is the same in the end as with no failure (a note that was not made is a promise that never settled). */
+TEST(AnimCssSetOom, ProgressTimelinesAreWholeOrNothingAtEveryAllocationOfTheUpdateTheMeasureAndTheFrame) {
+  Frames frames(kFrames);
+  Effects effects("animation: a 1s linear both, b 1s linear both; animation-timeline: scroll(), scroll(x)");
+  size_t failures = 0;
+  for (size_t calls = 0; calls < 3; calls++) {
+    const StepRun want = run_steps(effects, frames, calls, -1, 0);
+    EXPECT_EQ(want.events, "2,2,") << calls << ": the start of each, then the end of each";
+    EXPECT_EQ(want.applied, 4u) << calls;
+    EXPECT_GT(want.notes, 0u) << "the steps make notes: the sweep has something to compare";
+    for (int step = 0; step < kSteps; step++) {
+      for (size_t n = 1; n < 2000; n++) {
+        const StepRun got = run_steps(effects, frames, calls, step, n);
+        failures += got.failures;
+        EXPECT_EQ(got.events, want.events) << calls << "/" << step << "/" << n;
+        EXPECT_EQ(got.applied, want.applied) << calls << "/" << step << "/" << n;
+        EXPECT_EQ(got.notes, want.notes) << calls << "/" << step << "/" << n << ": the Animations noted what they note with no failure";
+        EXPECT_TRUE(got.whole) << calls << "/" << step << "/" << n;
+        if (got.reached || ::testing::Test::HasFailure()) {
+          break;
+        }
+      }
+    }
+  }
+  EXPECT_GT(failures, 50u);
 }
 
 }  // namespace

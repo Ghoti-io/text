@@ -29,7 +29,9 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <map>
+#include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
@@ -53,7 +55,8 @@ struct Pw {
   size_t measures = 0;                                    ///< How many times the library asked.
   bool fail_measure = false;
   uint64_t progress_version = 0;
-  explicit Pw(const std::string & html, const GTEXT_Allocator * alloc = nullptr)
+  /// `alloc` is what the tracker and the world allocate with, `doc_alloc` the document (and so its styles).
+  explicit Pw(const std::string & html, const GTEXT_Allocator * alloc = nullptr, const GTEXT_Allocator * doc_alloc = nullptr)
       : m(html, [this](GTEXT_CSSOM_Config & c) {
           iface.size = sizeof iface;
           iface.user = this;
@@ -63,7 +66,16 @@ struct Pw {
           iface.timeline_version = &Pw::ver;
           iface.animation_progress = &Pw::progress;
           c.layout = &iface;
-        }) {
+        }, doc_alloc) {
+    EXPECT_EQ(gtext_cssom_transition_tracker_new(m.doc->d, alloc, &tracker), GTEXT_CSS_OK);
+    EXPECT_EQ(gtext_anim_world_new(m.doc->d, tracker, alloc, &world), GTEXT_ANIM_OK);
+  }
+  /// A new tracker and a new world over the same document, made with `alloc` (the document and what the host measured are as they were): a sweep over the allocations of the library does not need a new page for each.
+  void restart(const GTEXT_Allocator * alloc) {
+    gtext_anim_world_free(world);
+    gtext_cssom_transition_tracker_free(tracker);
+    world = nullptr;
+    tracker = nullptr;
     EXPECT_EQ(gtext_cssom_transition_tracker_new(m.doc->d, alloc, &tracker), GTEXT_CSS_OK);
     EXPECT_EQ(gtext_anim_world_new(m.doc->d, tracker, alloc, &world), GTEXT_ANIM_OK);
   }
@@ -166,9 +178,7 @@ struct Pw {
   GTEXT_Anim_Info byid(uint64_t id = 1) {
     return find(GTEXT_ANIM_KIND_CSS_ANIMATION, id);
   }
-  std::string frame() {
-    GTEXT_Anim_Events * ev = nullptr;
-    EXPECT_EQ(gtext_anim_world_update(world, &ev), GTEXT_ANIM_OK);
+  static std::string events_text(GTEXT_Anim_Events * ev) {
     static const char * const names[] = {"animationstart", "animationiteration", "animationend", "animationcancel", "transitionrun", "transitionstart", "transitionend", "transitioncancel", "finish", "cancel", "remove"};
     std::string out;
     for (size_t i = 0; i < gtext_anim_events_count(ev); i++) {
@@ -178,8 +188,25 @@ struct Pw {
       std::snprintf(buf, sizeof buf, ":%g", e.elapsed_time);
       out += std::string(i ? " " : "") + names[e.type] + ":" + std::string(e.name.data, e.name.length) + buf;
     }
+    return out;
+  }
+  std::string frame() {
+    GTEXT_Anim_Events * ev = nullptr;
+    EXPECT_EQ(gtext_anim_world_update(world, &ev), GTEXT_ANIM_OK);
+    const std::string out = events_text(ev);
     gtext_anim_events_free(ev);
     return out;
+  }
+  /// A frame whose status is the caller's to judge: the events when it went through, else nothing.
+  GTEXT_Anim_Status try_frame(std::string * events) {
+    GTEXT_Anim_Events * ev = nullptr;
+    const GTEXT_Anim_Status st = gtext_anim_world_update(world, &ev);
+    *events = st == GTEXT_ANIM_OK ? events_text(ev) : "";
+    if (st != GTEXT_ANIM_OK) {
+      EXPECT_EQ(ev, nullptr);
+    }
+    gtext_anim_events_free(ev);
+    return st;
   }
   std::string v(const char * selector, const char * property = "opacity") {
     return m.value(selector, property);
@@ -629,6 +656,350 @@ TEST(AnimProgress, AMeasureThatFailsFailsTheEventWholeAndTheSameEventAgainGoesTh
   w.fail_measure = false;
   w.frame();
   EXPECT_DOUBLE_EQ(w.first("#t").current_time.ms, 50);
+}
+
+/* ---- allocation failure: the records of the progress timelines ------------------------------------------------------------------------------------- */
+
+/* Every allocation of the tracker, the world and the document fails in turn, on each step of the path of a `CSSAnimation` on a progress timeline: making its record at the style change event, measuring the timeline
+   at the frame and applying it, the events, `getAnimations()`, the style that places the keyframes attached to named ranges, and `getKeyframes()`. A step that fails is whole or not at all (the set, the list and
+   the events are as they were, the same call then does it), and nothing is left behind. The page has two records: `#t` on a view timeline, with keyframes at the named ranges `cover`, `entry` and `exit`
+   (one of them a calculation); `#u` on a scroll timeline, two iterations. */
+const char * kOomKeys = "@keyframes k { cover 0% { opacity: 0 } entry 50% { opacity: 0.5 } exit 0% { opacity: 0.25 } cover calc(100% * 1) { opacity: 1 } } "
+                        "#t { animation: k linear both; animation-timeline: view() } #u { animation: a linear 2; animation-timeline: scroll() }";
+
+std::string oom_page() {
+  return page(std::string(kKeys) + kOomKeys, "<div id=t></div><div id=u></div>");
+}
+
+/// The page as a host has it before the step that is swept: both records made, the timelines measured, `#t` a third of the way through its view, `#u` at 10% of its scroll (the first of its iterations).
+void oom_start(Pw & w) {
+  w.view_timeline("view", 150);
+  w.scroll_timeline("scroll", 40);
+  w.at(0);
+  w.flush("#t");
+  w.flush("#u");
+  EXPECT_EQ(w.frame(), "animationstart:k:0 animationstart:a:0");
+}
+
+/// The next allocation a sweep gives up on: every one up to 400, then every 7th (`scale` times that for a step of tens of thousands), so that a step is swept in the time of a test. `GHOTI_OOM_STRIDE=1` in the environment sweeps every
+/// allocation of every step (the run that is made once, after the last change).
+size_t oom_next(size_t n, size_t scale = 1) {
+  static const long set = [] {
+    const char * e = std::getenv("GHOTI_OOM_STRIDE");
+    return e ? std::strtol(e, nullptr, 10) : 0;
+  }();
+  return n < 400 ? n + 1 : n + (set > 0 ? static_cast<size_t>(set) : 7 * scale);
+}
+
+/// The mark of a sweep that went through the whole step: no allocation failed.
+struct OomEnd {
+  FaultAllocator & fa;
+  ~OomEnd() {
+    EXPECT_EQ(fa.live.size(), 0u) << "a block is left";
+    EXPECT_EQ(fa.bad_frees, 0u);
+  }
+};
+
+/// The event that makes the records, with the allocator failing in the tracker and the world (each step over a new tracker and world of the same page) or in the document too.
+void records_sweep(bool in_document) {
+  size_t failures = 0;
+  bool done = false;
+  FaultAllocator doc_fa;
+  std::unique_ptr<Pw> shared;
+  if (!in_document) {
+    shared = std::make_unique<Pw>(oom_page());
+  }
+  for (size_t n = 1; n < 400000 && !done; n = oom_next(n, in_document ? 25 : 3)) {
+    FaultAllocator fa;
+    std::unique_ptr<Pw> own;
+    if (in_document) {
+      own = std::make_unique<Pw>(oom_page(), &fa.alloc, &fa.alloc);
+    }
+    Pw & w = in_document ? *own : *shared;
+    if (!in_document) {
+      w.restart(&fa.alloc);
+    }
+    w.view_timeline("view", 150);
+    w.scroll_timeline("scroll", 40);
+    w.at(0);
+    fa.arm(n);
+    const GTEXT_CSS_Status st = gtext_cssom_transition_tracker_flush(w.tracker, w.m.handle("#t"), nullptr, 0);
+    const bool failed = fa.failed;
+    fa.disarm();
+    if (!failed) {
+      EXPECT_EQ(st, GTEXT_CSS_OK) << n;
+      EXPECT_EQ(w.list(nullptr, true), "") << "idle until the first frame";
+      done = true;
+    }
+    else {
+      failures++;
+      /* the call either fails whole, or the document absorbed the failure (a cache entry it could not keep) and the call is whole: what the events and the styles say below is the same either way */
+      EXPECT_TRUE(st == GTEXT_CSS_E_OOM || st == GTEXT_CSS_OK) << n;
+      EXPECT_EQ(w.list(nullptr, true), "") << n << ": a failed event makes no record, and a record is idle until its first frame";
+      EXPECT_EQ(gtext_cssom_transition_tracker_flush(w.tracker, w.m.handle("#t"), nullptr, 0), GTEXT_CSS_OK) << n << ": the same event again goes through";
+    }
+    w.flush("#u");
+    EXPECT_EQ(w.frame(), "animationstart:k:0 animationstart:a:0") << n;
+    EXPECT_EQ(w.list(nullptr, true), "A:k A:a") << n;
+    EXPECT_EQ(w.v("#t").substr(0, 6), "0.4166") << n;
+    EXPECT_EQ(w.v("#u"), "0.2") << n;
+    if (!in_document) {
+      w.restart(nullptr);   /* the tracker and the world of this sweep go, and everything they allocated with them */
+    }
+    else {
+      own.reset();
+    }
+    EXPECT_EQ(fa.live.size(), 0u) << n << ": a block is left";
+    EXPECT_EQ(fa.bad_frees, 0u) << n;
+  }
+  EXPECT_TRUE(done) << "the sweep reached the end of the event";
+  EXPECT_GT(failures, in_document ? 20u : 10u) << "the sweep reached the allocations of the records";
+}
+
+TEST(AnimProgressOom, EveryAllocationOfTheTrackerAndTheWorldInTheEventThatMakesTheRecordsFailsCleanly) {
+  records_sweep(false);
+}
+
+TEST(AnimProgressOom, EveryAllocationOfTheDocumentInTheEventThatMakesTheRecordsFailsCleanly) {
+  records_sweep(true);
+}
+
+/* The first frame of new records: the room their Animations have for notes and events is made, the timelines are measured for the first time (the room for the measures), and the animations start. Every allocation of
+   the tracker and the world fails in turn in that frame, over the same page: the frame fails whole (the records are as they were, idle) and the next one does it. */
+TEST(AnimProgressOom, EveryAllocationOfTheFirstFrameOfNewRecordsFailsCleanly) {
+  size_t failures = 0, absorbed = 0, idle_still = 0, applied_late = 0;
+  bool done = false;
+  Pw w(oom_page());
+  for (size_t n = 1; n < 400000 && !done; n = oom_next(n)) {
+    FaultAllocator fa;
+    w.restart(&fa.alloc);
+    w.view_timeline("view", 150);
+    w.scroll_timeline("scroll", 40);
+    w.at(0);
+    w.flush("#t");
+    w.flush("#u");
+    EXPECT_EQ(w.list(nullptr, true), "") << "idle until the first frame";
+    fa.arm(n);
+    std::string events;
+    const GTEXT_Anim_Status st = w.try_frame(&events);
+    const bool failed = fa.failed;
+    fa.disarm();
+    if (!failed) {
+      EXPECT_EQ(st, GTEXT_ANIM_OK) << n;
+      EXPECT_EQ(events, "animationstart:k:0 animationstart:a:0") << n;
+      done = true;
+    }
+    else {
+      failures++;
+      if (st == GTEXT_ANIM_OK) {
+        /* the allocation was one the call could do without: it is whole */
+        EXPECT_EQ(events, "animationstart:k:0 animationstart:a:0") << n;
+        absorbed++;
+      }
+      else {
+        /* a frame that fails while it measures leaves the records idle; one that fails later has applied the timelines, and the events wait in the world; the next frame reports them, once */
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+        const std::string now = w.list(nullptr, true);
+        EXPECT_TRUE(now == "" || now == "A:k A:a") << n << ": " << now;
+        (now.empty() ? idle_still : applied_late)++;
+        EXPECT_EQ(w.frame(), "animationstart:k:0 animationstart:a:0") << n << ": the next frame is the first, whole";
+      }
+    }
+    EXPECT_EQ(w.list(nullptr, true), "A:k A:a") << n;
+    EXPECT_NEAR(w.first("#t").current_time.ms, 33.3333, 1e-3) << n;
+    EXPECT_DOUBLE_EQ(w.first("#u").current_time.ms, 10.0) << n;
+    EXPECT_EQ(w.frame(), "") << n;
+    w.restart(nullptr);
+    EXPECT_EQ(fa.live.size(), 0u) << n << ": a block is left";
+    EXPECT_EQ(fa.bad_frees, 0u) << n;
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(failures, 5u);
+  EXPECT_GT(idle_still, 0u) << "a frame that fails while it measures leaves the records idle";
+  (void)absorbed;
+  (void)applied_late;
+}
+
+TEST(AnimProgressOom, EveryAllocationOfAFrameThatMeasuresAgainFailsCleanly) {
+  size_t failures = 0, applied_late = 0, unmoved_early = 0;
+  bool done = false;
+  for (size_t n = 1; n < 40000 && !done; n = oom_next(n)) {
+    FaultAllocator fa;
+    {
+      OomEnd end{fa};
+      Pw w(oom_page(), &fa.alloc, &fa.alloc);
+      oom_start(w);
+      const double t_before = w.first("#t").current_time.ms, u_before = w.first("#u").current_time.ms;
+      EXPECT_NEAR(t_before, 33.3333, 1e-3);
+      EXPECT_DOUBLE_EQ(u_before, 10.0);
+      w.view_timeline("view", 200);
+      w.scroll("scroll", 240);
+      fa.arm(n);
+      std::string events;
+      const GTEXT_Anim_Status st = w.try_frame(&events);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK) << n;
+        EXPECT_EQ(events, "animationiteration:a:0.05") << n;
+        done = true;
+      }
+      else {
+        failures++;
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+        /* "the frame measures timelines first (it can fail) and applies them before the pending tasks": a frame that failed while it measured moved nothing; one that failed later (making its events) has applied
+           the timelines, and the events wait in the world; either way the next frame reports the event, once */
+        const double t_now = w.first("#t").current_time.ms, u_now = w.first("#u").current_time.ms;
+        const bool unmoved = std::fabs(t_now - t_before) < 1e-9 && u_now == u_before;
+        const bool applied = std::fabs(t_now - 66.6667) < 1e-3 && u_now == 60.0;
+        EXPECT_TRUE(unmoved || applied) << n << ": " << t_now << " " << u_now;
+        (applied ? applied_late : unmoved_early)++;
+        EXPECT_EQ(w.frame(), "animationiteration:a:0.05") << n << ": the next frame does it whole, and the event is not lost";
+      }
+      EXPECT_NEAR(w.first("#t").current_time.ms, 66.6667, 1e-3) << n;
+      EXPECT_DOUBLE_EQ(w.first("#u").current_time.ms, 60.0) << n;
+      EXPECT_EQ(w.frame(), "") << n << ": nothing is reported twice";
+    }
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(failures, 5u);
+  EXPECT_GT(unmoved_early, 0u) << "a frame that fails while it measures moves nothing";
+  EXPECT_GT(applied_late, 0u) << "and one that fails later has applied the timelines";
+}
+
+TEST(AnimProgressOom, EveryAllocationOfTheFramesThatEndAnAnimationFailsCleanly) {
+  size_t failures = 0;
+  bool done = false;
+  for (size_t n = 1; n < 40000 && !done; n = oom_next(n)) {
+    FaultAllocator fa;
+    {
+      OomEnd end{fa};
+      Pw w(oom_page(), &fa.alloc, &fa.alloc);
+      oom_start(w);
+      w.scroll("scroll", 400);
+      fa.arm(n);
+      std::string events;
+      const GTEXT_Anim_Status st = w.try_frame(&events);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK) << n;
+        EXPECT_EQ(events, "animationend:a:0.1") << n;
+        done = true;
+      }
+      else {
+        failures++;
+        EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+        EXPECT_EQ(w.frame(), "animationend:a:0.1") << n << ": the next frame reports the end whole";
+      }
+      w.scroll("scroll", 0);
+      EXPECT_EQ(w.frame(), "animationstart:a:0.1") << n << ": and back: the animation starts again at the end of its interval";
+    }
+  }
+  EXPECT_TRUE(done);
+  EXPECT_GT(failures, 5u);
+}
+
+TEST(AnimProgressOom, EveryAllocationOfGetAnimationsFailsCleanly) {
+  FaultAllocator fa;
+  {
+    OomEnd end{fa};
+    Pw w(oom_page(), &fa.alloc, &fa.alloc);
+    oom_start(w);
+    size_t failures = 0;
+    for (size_t n = 1; n < 2000; n++) {
+      GTEXT_Anim_List * l = nullptr;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_world_get_animations(w.world, nullptr, nullptr, 0, true, &l);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        ASSERT_NE(l, nullptr);
+        EXPECT_EQ(gtext_anim_list_count(l), 2u);
+        gtext_anim_list_free(l);
+        break;
+      }
+      failures++;
+      EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+      EXPECT_EQ(l, nullptr) << n;
+      EXPECT_EQ(w.list(nullptr, true), "A:k A:a") << n << ": the same call again goes through";
+    }
+    EXPECT_GT(failures, 0u);
+    /* and the lookup of one by its id, which makes the same copy of an animation */
+    for (size_t n = 1; n < 2000; n++) {
+      GTEXT_Anim_Info a{};
+      bool found = false;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_world_find(w.world, GTEXT_ANIM_KIND_CSS_ANIMATION, 1, &found, &a);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_TRUE(found);
+        break;
+      }
+      EXPECT_EQ(st, GTEXT_ANIM_OOM) << n;
+    }
+  }
+}
+
+/* `getKeyframes()` of an animation with keyframes attached to named ranges: the probe asks the document's style, and the list is made with the world's allocator. (The sampler that places the same keyframes in a style
+   is swept in tests/test-css-animation-ranges.cpp and tests/test-anim-effect.cpp, where the allocator of the style is the test's.) */
+TEST(AnimProgressOom, EveryAllocationOfGetKeyframesOfAnAnimationWithNamedRangeKeyframesFailsCleanly) {
+  FaultAllocator fa;
+  {
+    OomEnd end{fa};
+    Pw w(oom_page(), &fa.alloc, &fa.alloc);
+    oom_start(w);
+    GTEXT_Anim_Animation * an = nullptr;
+    ASSERT_EQ(gtext_anim_world_control(w.world, GTEXT_ANIM_KIND_CSS_ANIMATION, w.first("#t").id, &an), GTEXT_ANIM_OK);
+    GTEXT_Anim_Effect * effect = nullptr;
+    ASSERT_EQ(gtext_anim_world_effect_of(w.world, an, &effect), GTEXT_ANIM_OK);
+    auto text = [&](GTEXT_Anim_Keyframes * k) {
+      std::string out;
+      for (size_t i = 0; i < gtext_anim_keyframes_count(k); i++) {
+        GTEXT_Anim_Keyframe_Info f{};
+        EXPECT_TRUE(gtext_anim_keyframes_at(k, i, &f));
+        char buf[96];
+        std::snprintf(buf, sizeof buf, "%s%d/%g=%s", i ? " " : "", f.has_offset_range ? static_cast<int>(f.offset_range_name) : 0, f.has_offset_range ? f.offset_range_percent : f.computed_offset,
+            std::isnan(f.computed_offset) ? "null" : std::to_string(f.computed_offset).substr(0, 5).c_str());
+        out += buf;
+      }
+      return out;
+    };
+    const char * expected = "0/0=0.000 1/50=0.166 1/100=1.000 3/80=0.666";
+    (void)expected;
+    std::string whole;
+    {
+      GTEXT_Anim_Keyframes * k = nullptr;
+      ASSERT_EQ(gtext_anim_effect_get_keyframes(effect, &k), GTEXT_ANIM_OK);
+      whole = text(k);
+      gtext_anim_keyframes_free(k);
+    }
+    EXPECT_NE(whole.find("/50="), std::string::npos) << whole;
+    size_t failures = 0;
+    bool done = false;
+    for (size_t n = 1; n < 400000 && !done; n = oom_next(n)) {
+      GTEXT_Anim_Keyframes * k = nullptr;
+      fa.arm(n);
+      const GTEXT_Anim_Status st = gtext_anim_effect_get_keyframes(effect, &k);
+      const bool failed = fa.failed;
+      fa.disarm();
+      if (!failed) {
+        EXPECT_EQ(st, GTEXT_ANIM_OK);
+        EXPECT_EQ(text(k), whole);
+        gtext_anim_keyframes_free(k);
+        done = true;
+        break;
+      }
+      failures++;
+      EXPECT_NE(st, GTEXT_ANIM_OK) << n;
+      EXPECT_EQ(k, nullptr) << n;
+    }
+    EXPECT_TRUE(done);
+    EXPECT_GT(failures, 20u);
+  }
 }
 
 }  // namespace
