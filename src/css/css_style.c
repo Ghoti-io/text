@@ -814,6 +814,8 @@ static GTEXT_CSS_Status style_compute_pass(const GTEXT_CSS_Compute_Context * con
     bool added = false;
     st = style_add_picks(context, cascaded, &roll, picks, &added);
     if (st != GTEXT_CSS_OK) {
+      gtext_css_computed_free(style);   /* made, and not handed out: the style of a pass that failed after it is this pass's to free */
+      style = NULL;
       fail(&b, st, NULL, 0, "the declarations to roll back could not be listed");
     }
     else if (added) {

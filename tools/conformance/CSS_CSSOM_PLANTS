@@ -592,3 +592,4 @@ exact-scope-rounds-a-percentage-that-becomes-a-number	css_property_canon.c	  if 
 exact-scope-is-not-the-threads	css_serialize.c	static _Thread_local unsigned exact_numbers_depth;	static unsigned exact_numbers_depth;	numbers
 text-decoration-inset-equal-pair-kept	css_property_canon.c	  R("text-decoration-inset", rule_pair, MODE_WHOLE),		canon
 grid-lanes-container-is-not-a-grid-container	cssom_resolved.c	 || text_is(t, n, "grid-lanes") ||\n        text_is(t, n, "inline-grid-lanes"));	);	computed
+style-of-a-pass-whose-rollback-list-failed-is-not-freed	css_style.c	      gtext_css_computed_free(style);   /* made, and not handed out: the style of a pass that failed after it is this pass's to free */\n      style = NULL;\n      fail(&b, st, NULL, 0, "the declarations to roll back could not be listed");	      fail(&b, st, NULL, 0, "the declarations to roll back could not be listed");	computedoom

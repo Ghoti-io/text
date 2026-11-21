@@ -28,6 +28,8 @@
  * counters of live objects unchanged; an allocation the layer tolerates (a style that is not cached) leaves the answer the healthy one; and nothing leaks.
  */
 
+#include <memory>
+
 #include <gtest/gtest.h>
 
 #include "cssom_computed_test_support.h"
@@ -90,7 +92,15 @@ struct Scenario {
   bool layout;
   bool mutate;   ///< a mutation of the document between the first read and the one that is failed
   bool timeline = false;   ///< the layout gives the animations a time (0), so that `#b` is sampled
+  size_t cold_stride = 11;   ///< the stride through the making of the context, which is the same in every scenario of one configuration: the scenarios that repeat one sweep it more sparsely, since the reads of theirs are swept in full with the context made
+  const char * warm = nullptr;   ///< an element read before the sweep: the compute context is made, so that the sweep is of the read alone (a few hundred allocations, every one of them failed)
 };
+
+size_t env_size(const char * name, size_t otherwise) {
+  const char * e = std::getenv(name);
+  const long v = e ? std::strtol(e, nullptr, 10) : 0;
+  return v > 0 ? static_cast<size_t>(v) : otherwise;
+}
 
 void sweep(const Scenario & sc) {
   SCOPED_TRACE(sc.name);
@@ -126,6 +136,13 @@ void sweep(const Scenario & sc) {
           lay.install(c);
         }
       }, &fa.alloc);
+      std::unique_ptr<Decl> warmed;
+      if (sc.warm) {
+        warmed.reset(new Decl(m.computed(sc.warm)));
+        GTEXT_CSS_Status ws = GTEXT_CSS_OK;
+        EXPECT_FALSE(everything(warmed->d, &ws).empty());
+        EXPECT_EQ(ws, GTEXT_CSS_OK);
+      }
       GTEXT_CSSOM_Decl * made = nullptr;
       const void * h = m.handle(sc.selector);
       const size_t plen = sc.pseudo ? std::strlen(sc.pseudo) : 0;
@@ -179,10 +196,12 @@ void sweep(const Scenario & sc) {
     EXPECT_EQ(fa.bad_frees, 0u);
     return fired;
   };
+  const size_t first = env_size("GHOTI_OOM_FIRST", 1);
+  const size_t stride = sc.warm ? 1 : env_size("GHOTI_OOM_STRIDE", sc.cold_stride);
   for (const bool in_make : {true, false}) {
     // every one of the first allocations, which are the distinct sites (a context, a session, the first record), then every eleventh: the sites past them repeat
     // (a declaration added to the block, a value made) hundreds of times, and a stride that is coprime with their period still lands on each of them in turn
-    for (size_t n = 1; n < 100000; n += n < 80 ? 1 : 11) {
+    for (size_t n = first; n < env_size("GHOTI_OOM_LAST", 100000); n += n < 80 ? 1 : stride) {
       if (!run(n, in_make)) {
         break;
       }
@@ -196,11 +215,11 @@ TEST(CssomComputedOom, ReadingAnElement) {
 }
 
 TEST(CssomComputedOom, ReadingAnElementWhoseDeclarationsRollBackAfterTheirFunctionsWereReplaced) {
-  sweep({"rolled back", "#r", nullptr, false, false});
+  sweep({"rolled back", "#r", nullptr, false, false, false, 97});
 }
 
 TEST(CssomComputedOom, ReadingAPseudoElement) {
-  sweep({"pseudo-element", "#a", "::before", false, false});
+  sweep({"pseudo-element", "#a", "::before", false, false, false, 97});
 }
 
 TEST(CssomComputedOom, ReadingWithTheLayout) {
@@ -213,11 +232,48 @@ TEST(CssomComputedOom, ReadingAnAnimatedElement) {
 }
 
 TEST(CssomComputedOom, ReadingAnAnimatedElementWhoseTimeWasNotGiven) {
-  sweep({"animation without a time", "#b", nullptr, true, false, false});
+  sweep({"animation without a time", "#b", nullptr, true, false, false, 97});
 }
 
 TEST(CssomComputedOom, ReadingAgainAfterTheTreeMoved) {
-  sweep({"after a move", "#a", nullptr, false, true});
+  sweep({"after a move", "#a", nullptr, false, true, false, 97});
+}
+
+/* The same reads with the compute context already made (an element read before), every allocation of the read failed. The sweeps above reach the read through the
+   making of the context, which is some twenty-five thousand allocations of the same sites in every scenario, so a stride that lands on a site of the read itself
+   is a matter of how many allocations the context made: the leak of a style in the step that lists the declarations to roll back was found by a stride that landed
+   on its one allocation on one platform and not on another. Here the read is a few hundred allocations and none is skipped. */
+void sweep_warm(Scenario sc, const char * warm) {
+  sc.warm = warm;
+  sweep(sc);
+}
+
+TEST(CssomComputedOom, ReadingAnElementWithTheContextMade) {
+  sweep_warm({"element, warm", "#a", nullptr, false, false}, "#d");
+}
+
+TEST(CssomComputedOom, ReadingAnElementWhoseDeclarationsRollBackWithTheContextMade) {
+  sweep_warm({"rolled back, warm", "#r", nullptr, false, false}, "#a");
+}
+
+TEST(CssomComputedOom, ReadingAPseudoElementWithTheContextMade) {
+  sweep_warm({"pseudo-element, warm", "#a", "::before", false, false}, "#d");
+}
+
+TEST(CssomComputedOom, ReadingWithTheLayoutWithTheContextMade) {
+  sweep_warm({"layout, warm", "#b", nullptr, true, false}, "#a");
+}
+
+TEST(CssomComputedOom, ReadingAnAnimatedElementWithTheContextMade) {
+  sweep_warm({"animation, warm", "#b", nullptr, true, false, true}, "#a");
+}
+
+TEST(CssomComputedOom, ReadingAnAnimatedElementWhoseTimeWasNotGivenWithTheContextMade) {
+  sweep_warm({"animation without a time, warm", "#b", nullptr, true, false, false}, "#a");
+}
+
+TEST(CssomComputedOom, ReadingAgainAfterTheTreeMovedWithTheContextMade) {
+  sweep_warm({"after a move, warm", "#a", nullptr, false, true}, "#d");
 }
 
 /* gtext_cssom_document_element_released() from a callback of a read writes the element down for the end of the read; when that cannot be done the computed state of the
