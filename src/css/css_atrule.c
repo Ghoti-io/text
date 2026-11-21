@@ -29,8 +29,10 @@
 #include <string.h>
 
 #include <ghoti.io/text/css/css_condition.h>
+#include <ghoti.io/text/css/css_animation.h>
 #include <ghoti.io/text/css/css_container.h>
 #include <ghoti.io/text/css/css_font_rules.h>
+#include <ghoti.io/text/css/css_math.h>
 
 #include "css_atrule_internal.h"
 #include "css_atrule_tables.h"
@@ -179,6 +181,8 @@ static void atrule_destroy(GTEXT_CSS_Atrule * a) {
   gtext_allocator_free(&al, a->quoted);
   gtext_allocator_free(&al, a->offsets);
   gtext_allocator_free(&al, a->seltext);
+  gtext_allocator_free(&al, a->selrange);
+  gtext_allocator_free(&al, a->selpct);
   gtext_allocator_free(&al, a->sels);
   css_arena_free(&a->arena);
   gtext_allocator_free(&al, a);
@@ -1763,29 +1767,184 @@ static bool holds_bad_token(const GTEXT_Allocator * alloc, const GTEXT_CSS_Compo
   return bad;
 }
 
-static bool range_name(const GTEXT_CSS_Component_Value * v) {
-  static const char * const names[] = {"entry", "exit", "entry-crossing", "exit-crossing", "contain", "cover"};
+/// The named timeline range a value names, as its GTEXT_CSS_Anim_Range_Name (css_animation.h), or 0 for anything else.
+static int range_name(const GTEXT_CSS_Component_Value * v) {
+  static const struct { const char * name; int range; } names[] = {
+    {"entry", GTEXT_CSS_ANIM_RANGE_ENTRY}, {"exit", GTEXT_CSS_ANIM_RANGE_EXIT}, {"entry-crossing", GTEXT_CSS_ANIM_RANGE_ENTRY_CROSSING},
+    {"exit-crossing", GTEXT_CSS_ANIM_RANGE_EXIT_CROSSING}, {"contain", GTEXT_CSS_ANIM_RANGE_CONTAIN}, {"cover", GTEXT_CSS_ANIM_RANGE_COVER},
+  };
   if (v->kind != GTEXT_CSS_VALUE_TOKEN || v->type != GTEXT_CSS_TOKEN_IDENT) {
-    return false;
+    return 0;
   }
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
-    if (lower_eq(&v->value, names[i])) {
-      return true;
+    if (lower_eq(&v->value, names[i].name)) {
+      return names[i].range;
     }
   }
-  return false;
+  return 0;
 }
 
-static bool is_calc(const GTEXT_CSS_Component_Value * v) {
-  return v->kind == GTEXT_CSS_VALUE_FUNCTION && lower_eq(&v->value, "calc");
+static bool is_math(const GTEXT_CSS_Component_Value * v) {
+  return v->kind == GTEXT_CSS_VALUE_FUNCTION && gtext_css_math_is_function(v->value.data, v->value.length);
 }
 
 static bool plain_percentage(const GTEXT_CSS_Component_Value * v) {
   return v->kind == GTEXT_CSS_VALUE_TOKEN && v->type == GTEXT_CSS_TOKEN_PERCENTAGE && v->number >= 0 && v->number <= 100;
 }
 
-/// <keyframe-selector> = from | to | <percentage [0,100]> | <timeline-range-name> <percentage [0,100]> (Animations 2); a `calc()` stands for a percentage. A selector whose
-/// offset depends on a timeline or on `sibling-index()` is valid and kept as written (offset -1): it is not in the normalized list.
+/// What the `<percentage [0,100]>` of a keyframe selector came to.
+typedef enum {
+  KS_INVALID = 0,   ///< Not a percentage: the selector is not valid.
+  KS_VALUE,         ///< A percentage, 0 to 100, in `*percent`.
+  KS_DEFERRED       ///< A calculation that needs the element it is applied to (`sibling-index()`): valid, and not read (a rule is shared by every element that names it).
+} ks_kind;
+
+/// The `<percentage [0,100]>` of a keyframe selector (CSS Animations 2, `<keyframe-selector>`), which is a percentage or a math function that is one (Values 4, 10.9: a calculation is valid where its type is
+/// the property's, and "never causes a declaration to become invalid" for its value: it "is clamped to the range allowed in the context it is used", here 0 to 100, with NaN as 0).
+static GTEXT_CSS_Status read_percentage(const GTEXT_Allocator * al, const GTEXT_CSS_Component_Value * v, ks_kind * kind, double * percent) {
+  *kind = KS_INVALID;
+  if (plain_percentage(v)) {
+    *kind = KS_VALUE;
+    *percent = v->number;
+    return GTEXT_CSS_OK;
+  }
+  if (!is_math(v)) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSS_Math_Options mo = gtext_css_math_options_default();
+  mo.allocator = al;
+  bool valid = false;
+  GTEXT_CSS_Math * m = NULL;
+  const GTEXT_CSS_Status st = gtext_css_math_parse(v, NULL, &mo, &valid, &m, NULL);
+  if (st != GTEXT_CSS_OK || !valid) {
+    return st;
+  }
+  double n = 0.0;
+  bool is_percent = false;
+  if (m->category == GTEXT_CSS_MATH_CAT_PERCENTAGE) {
+    if (gtext_css_math_numeric(m, &n, NULL, &is_percent) && is_percent) {
+      *kind = KS_VALUE;
+      *percent = gtext_css_math_clamp(n, 0.0, 100.0);
+    }
+    else if (m->has_symbols) {
+      *kind = KS_DEFERRED;
+    }
+    else {
+      /* `min(20%, 50%)` does not simplify to a percentage (the parse cannot compare percentages), but it is one, and nothing in it needs the element: resolved against 100 it is the number of percent */
+      GTEXT_CSS_Math_Env env;
+      memset(&env, 0, sizeof env);
+      env.has_percent_basis = true;
+      env.percent_basis = 100.0;
+      bool resolved = false;
+      const GTEXT_CSS_Status rs = gtext_css_math_resolve(m, &env, al, &n, &resolved);
+      if (rs != GTEXT_CSS_OK) {
+        gtext_css_math_free(m);
+        return rs;
+      }
+      if (resolved) {
+        *kind = KS_VALUE;
+        *percent = gtext_css_math_clamp(n, 0.0, 100.0);
+      }
+    }
+  }
+  gtext_css_math_free(m);
+  return GTEXT_CSS_OK;
+}
+
+/// One <keyframe-selector> as read.
+typedef struct {
+  bool valid;
+  bool deferred;       ///< A calculation that needs the element: no offset and no range.
+  bool keep_text;      ///< It is a calculation or names a range: the serialization keeps it as written.
+  double offset;       ///< 0 to 1 when it has one, else -1.
+  int range;           ///< The GTEXT_CSS_Anim_Range_Name it is attached to, or 0.
+  double percent;      ///< With `range`: the percentage after the name, 0 to 100.
+} ks_read;
+
+/// The one selector that `sig` (`ns` component values other than white space) is: from | to | <percentage [0,100]> | <timeline-range-name> <percentage> (Animations 2, Scroll-driven Animations 1). A `calc()` or another
+/// math function stands for a percentage.
+static GTEXT_CSS_Status read_selector(const GTEXT_Allocator * al, const GTEXT_CSS_Component_Value * const * sig, size_t ns, ks_read * r) {
+  memset(r, 0, sizeof *r);
+  r->offset = -1;
+  ks_kind kind = KS_INVALID;
+  double pct = 0.0;
+  if (ns == 1 && sig[0]->kind == GTEXT_CSS_VALUE_TOKEN && sig[0]->type == GTEXT_CSS_TOKEN_IDENT && (lower_eq(&sig[0]->value, "from") || lower_eq(&sig[0]->value, "to"))) {
+    r->valid = true;
+    r->offset = lower_eq(&sig[0]->value, "from") ? 0.0 : 1.0;
+  }
+  else if (ns == 1) {
+    const GTEXT_CSS_Status st = read_percentage(al, sig[0], &kind, &pct);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    r->valid = kind != KS_INVALID;
+    r->deferred = kind == KS_DEFERRED;
+    r->keep_text = is_math(sig[0]);
+    r->offset = kind == KS_VALUE ? pct / 100.0 : -1;
+  }
+  else if (ns == 2 && range_name(sig[0])) {
+    const GTEXT_CSS_Status st = read_percentage(al, sig[1], &kind, &pct);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    r->valid = kind != KS_INVALID;
+    r->deferred = kind == KS_DEFERRED;
+    r->keep_text = true;
+    if (kind == KS_VALUE) {
+      r->range = range_name(sig[0]);
+      r->percent = pct;
+    }
+  }
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status gtext_css_keyframe_selector_parse(const char * text, size_t length, const GTEXT_Allocator * allocator, bool * valid, GTEXT_CSS_Keyframe_Selector * out) {
+  if ((!text && length) || !valid || !out) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  *valid = false;
+  memset(out, 0, sizeof *out);
+  GTEXT_CSS_Parse_Options po = gtext_css_parse_options_default();
+  po.allocator = allocator;
+  GTEXT_CSS_Tree * tree = NULL;
+  GTEXT_CSS_Status st = gtext_css_parse_component_values(text ? text : "", length, &po, &tree, NULL);
+  if (st != GTEXT_CSS_OK) {
+    return st == GTEXT_CSS_E_OOM ? st : GTEXT_CSS_E_INVALID;
+  }
+  const GTEXT_CSS_Component_Value * sig[3];
+  size_t ns = 0;
+  bool shape = true;
+  for (size_t i = 0; i < tree->value_count; i++) {
+    if (tree->values[i].type == GTEXT_CSS_TOKEN_WHITESPACE) {
+      continue;
+    }
+    if (ns == 3) {
+      shape = false;
+      break;
+    }
+    sig[ns++] = &tree->values[i];
+  }
+  ks_read r;
+  memset(&r, 0, sizeof r);
+  if (shape && ns > 0) {
+    st = read_selector(allocator, sig, ns, &r);
+  }
+  gtext_css_tree_free(tree);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (r.valid && !r.deferred) {
+    *valid = true;
+    out->has_range = r.range != 0;
+    out->offset = out->has_range ? 0.0 : r.offset;
+    out->range_name = r.range;
+    out->range_percent = r.percent;
+  }
+  return GTEXT_CSS_OK;
+}
+
+/// <keyframe-selector># of a keyframe block's prelude. A selector that is a calculation or has a range name is kept as written (`seltext`, for the serialization). One that names a range has no offset (-1), and its
+/// range and percentage are `selrange` and `selpct`; a calculation that needs the element has neither an offset nor a range (-1, 0): it is valid, and no animation reads it.
 static bool keyframe_selectors(ctx * c, const GTEXT_CSS_Component_Value * p, size_t n, bool * valid) {
   GTEXT_CSS_Atrule * a = c->a;
   size_t start = 0;
@@ -1807,27 +1966,20 @@ static bool keyframe_selectors(ctx * c, const GTEXT_CSS_Component_Value * p, siz
       }
       sig[ns++] = &p[i];
     }
-    double off = -1;
-    bool deferred = false;
-    if (ns == 1 && sig[0]->kind == GTEXT_CSS_VALUE_TOKEN && sig[0]->type == GTEXT_CSS_TOKEN_IDENT && lower_eq(&sig[0]->value, "from")) {
-      off = 0;
+    ks_read r;
+    const GTEXT_CSS_Status rs = read_selector(&a->alloc, sig, ns, &r);
+    if (rs != GTEXT_CSS_OK) {
+      fail(c, rs, &a->span, NULL);
+      return false;
     }
-    else if (ns == 1 && sig[0]->kind == GTEXT_CSS_VALUE_TOKEN && sig[0]->type == GTEXT_CSS_TOKEN_IDENT && lower_eq(&sig[0]->value, "to")) {
-      off = 1;
-    }
-    else if (ns == 1 && plain_percentage(sig[0])) {
-      off = sig[0]->number / 100.0;
-    }
-    else if (ns == 1 && is_calc(sig[0])) {
-      deferred = true;
-    }
-    else if (ns == 2 && range_name(sig[0]) && (plain_percentage(sig[1]) || is_calc(sig[1]))) {
-      deferred = true;
-    }
-    else {
+    if (!r.valid) {
       *valid = false;
       return true;
     }
+    const double off = r.offset;
+    const int range = r.range;
+    const double pct = r.percent;
+    const bool keep_text = r.keep_text;
     if (a->noffsets >= c->opt.max_list) {
       fail(c, GTEXT_CSS_E_LIMIT_DESCRIPTORS, &a->span, "max_list");
       return false;
@@ -1842,8 +1994,20 @@ static bool keyframe_selectors(ctx * c, const GTEXT_CSS_Component_Value * p, siz
       fail(c, GTEXT_CSS_E_OOM, NULL, NULL);
       return false;
     }
+    size_t cap3 = a->noffsets;
+    if (!grow(&a->alloc, (void **)&a->selrange, &cap3, a->noffsets + 1, sizeof *a->selrange)) {
+      fail(c, GTEXT_CSS_E_OOM, NULL, NULL);
+      return false;
+    }
+    size_t cap4 = a->noffsets;
+    if (!grow(&a->alloc, (void **)&a->selpct, &cap4, a->noffsets + 1, sizeof *a->selpct)) {
+      fail(c, GTEXT_CSS_E_OOM, NULL, NULL);
+      return false;
+    }
     a->seltext[a->noffsets] = NULL;
-    if (deferred) {
+    a->selrange[a->noffsets] = range;
+    a->selpct[a->noffsets] = range ? pct : 0.0;
+    if (keep_text) {
       GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
       so.allocator = &a->alloc;
       char * buf = NULL;

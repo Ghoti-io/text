@@ -79,6 +79,26 @@ typedef struct GTEXT_CSS_Keyframes {
   void * priv_;
 } GTEXT_CSS_Keyframes;
 
+/** @struct GTEXT_CSS_Keyframe_Selector @brief One `<keyframe-selector>` read from text: a point of the animation, or a point of a named timeline range. */
+typedef struct {
+  bool has_range;                        ///< `<timeline-range-name> <percentage>`: `range_name` and `range_percent`, and no offset.
+  double offset;                         ///< Without `has_range`: 0 to 1 (`from` is 0, `to` is 1, `50%` is 0.5).
+  int range_name;                        ///< With `has_range`: a GTEXT_CSS_Anim_Range_Name other than `NONE` (css_animation.h).
+  double range_percent;                  ///< With `has_range`: the percentage after the name, 0 to 100.
+} GTEXT_CSS_Keyframe_Selector;
+
+/**
+ * @brief Read one `<keyframe-selector>` (CSS Animations 2, Scroll-driven Animations 1): `from`, `to`, `<percentage [0,100]>` or `<timeline-range-name> <percentage>`, where a percentage may be a math function
+ * that is one (`calc(10% + 5%)`: Values 4 clamps its value to 0 to 100). White space around it is ignored.
+ *
+ * What a script's `offset` that is a string is read as ("Modification to the *Keyframe dictionaries" of Web Animations 2). A calculation that needs the element it is applied to (`sibling-index()`) is not valid here.
+ *
+ * @param text The selector, not terminated. @param length Its length. @param allocator NULL for the default.
+ * @param valid Receives whether it is a selector; written on success. @param out Receives it when it is. Not NULL.
+ * @return GTEXT_CSS_OK (valid or not); GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM; a limit of the math functions.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_css_keyframe_selector_parse(const char * text, size_t length, const GTEXT_Allocator * allocator, bool * valid, GTEXT_CSS_Keyframe_Selector * out);
+
 /** @brief Read a `@keyframes` rule. @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM. */
 GTEXT_API GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, GTEXT_CSS_Keyframes ** out);
 

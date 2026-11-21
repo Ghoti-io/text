@@ -28,6 +28,9 @@
  */
 
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <memory>
 #include <map>
 #include <string>
 #include <vector>
@@ -169,6 +172,20 @@ TEST(CssAnimationRanges, KeyframesAttachedToEntryAndExitAreAtTheThirdsOfTheCover
   }
 }
 
+/* Values 4 (10.9, 10.12): where a `<percentage>` is valid so is a math function that is one, and its value is clamped to 0 to 100 (`calc(150%)` is 100%). The keyframes of the specification's example, written with
+   calculations, are where they are with percentages; one that needs the element (`sibling-index()`) is read by no animation, and the animation is that of the others. */
+TEST(CssAnimationRanges, KeyframeSelectorsThatAreCalculationsAreWhereTheyComeTo) {
+  const std::string keyframes = "@keyframes k { entry calc(0% * 3) { opacity: 0 } entry calc(50% + 50%) { opacity: 1 } exit calc(-10%) { opacity: 1 } exit calc(1% * 1000) { opacity: 0 } "
+                                "cover calc(10% * sibling-index()) { opacity: 0.7 } calc(150%) { width: 99px } }";
+  struct Row { double progress; double opacity; };
+  for (const Row & r : std::vector<Row>{{0.0, 0.0}, {1.0 / 6.0, 0.5}, {1.0 / 3.0, 1.0}, {0.5, 1.0}, {2.0 / 3.0, 1.0}, {5.0 / 6.0, 0.5}, {1.0, 0.0}}) {
+    Sampled s(keyframes, kFill, r.progress);
+    ASSERT_EQ(s.status, GTEXT_CSS_OK);
+    EXPECT_NEAR(s.number("opacity"), r.opacity, 1e-9) << r.progress;
+    EXPECT_EQ(s.value("width").substr(0, 4), r.progress >= 0.5 ? "99px" : "auto") << "`calc(150%)` is the keyframe at 100% (`auto` to a length does not interpolate: it changes at the middle)";
+  }
+}
+
 /* "If the timeline does not have a corresponding named timeline range, then any keyframes attached to points on that named timeline range are ignored": a scroll timeline has the whole timeline and no more, and
    the document timeline has none. What the other keyframes say stands, and a property only the ignored keyframes set has no effect (no `from` and `to` are made for it). */
 TEST(CssAnimationRanges, ATimelineWithoutTheRangeIgnoresTheKeyframesAttachedToIt) {
@@ -242,6 +259,140 @@ TEST(CssAnimationRanges, AnUnsampledEffectReportsThePropertiesOfItsRangedKeyfram
   ASSERT_EQ(s.status, GTEXT_CSS_OK);
   EXPECT_TRUE(gtext_css_computed_animation_untimed(s.style, find(R(), "margin-left")));
   EXPECT_FALSE(gtext_css_computed_animation_untimed(s.style, find(R(), "margin-right")));
+}
+
+/* ---- allocation failure ---------------------------------------------------------------------------------------------------------------------------- */
+
+/* Every allocation of the style of an element whose keyframes are attached to named ranges (and to calculations) fails in turn: reading the keyframes, grouping them, the computed and the used order, placing them on
+   the timeline that was measured, sampling. The style fails as OOM and leaves nothing behind (the blocks of the context are those it held before), and the next call makes it whole. The same for the keyframes as
+   `getKeyframes()` has them, which the probe asks for. */
+struct OomRig {
+  FaultAllocator fa;
+  GTEXT_CSS_Compute_Options co = gtext_css_compute_options_default();
+  std::unique_ptr<Context> ctx;
+  std::unique_ptr<Frames> frames;
+  Host host;
+  GTEXT_CSS_Style_Animation animation{};
+  GTEXT_CSS_Style_Entry entry;
+  GTEXT_CSS_Style_Options options{};
+  GTEXT_CSS_Keyframes_Probe probe{};
+  OomRig() {
+    co.allocator = &fa.alloc;
+    ctx = std::make_unique<Context>(R(), nullptr, &co);
+    EXPECT_EQ(ctx->status, GTEXT_CSS_OK);
+    frames = std::make_unique<Frames>("@keyframes k { cover 0% { opacity: 0; margin-left: 10px } entry calc(25% + 25%) { opacity: 0.5 } exit 0% { opacity: 0.25; animation-timing-function: ease-in } "
+                                      "cover calc(100% * 1) { opacity: 1; margin-left: 30px } cover calc(10% * sibling-index()) { opacity: 0.9 } 40% { margin-left: 20px } }");
+    host.progress = 1.0 / 3.0;
+    animation.size = sizeof animation;
+    animation.keyframes = frames->set;
+    animation.user = &host;
+    animation.progress = &Host::call;
+    animation.current_time = &Host::clock;
+    options.animation = &animation;
+    std::memset(&entry, 0, sizeof entry);
+    entry.keys.origin = GTEXT_CSS_ORIGIN_AUTHOR;
+    static const char decls[] = "animation: k auto linear both; animation-timeline: view(); animation-range: contain 0% contain 100%";
+    entry.text = {decls, sizeof decls - 1};
+  }
+};
+
+TEST(CssAnimationRangesOom, TheStyleThatPlacesNamedRangeKeyframesSweptOverEveryAllocation) {
+  OomRig r;
+  {
+    GTEXT_CSS_Computed_Style * warm = nullptr;
+    ASSERT_EQ(gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &warm, nullptr), GTEXT_CSS_OK);
+    gtext_css_computed_free(warm);
+  }
+  const size_t baseline = r.fa.live.size();
+  size_t failures = 0;
+  std::string expected;
+  for (size_t n = 1; n < 400000; n += n < 600 ? 1 : 5) {
+    GTEXT_CSS_Computed_Style * s = nullptr;
+    r.fa.arm(n);
+    const GTEXT_CSS_Status st = gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &s, nullptr);
+    r.fa.disarm();
+    if (!r.fa.failed) {
+      EXPECT_EQ(st, GTEXT_CSS_OK);
+      ASSERT_NE(s, nullptr);
+      gtext_css_computed_free(s);
+      EXPECT_EQ(r.fa.live.size(), baseline) << "a block is left";
+      break;
+    }
+    failures++;
+    EXPECT_EQ(st, GTEXT_CSS_E_OOM) << n;
+    EXPECT_EQ(s, nullptr) << n;
+    EXPECT_EQ(r.fa.live.size(), baseline) << n << ": a block is left";
+    EXPECT_EQ(r.fa.bad_frees, 0u) << n;
+  }
+  EXPECT_GT(failures, 100u) << "the sweep reached the allocations of the sampler";
+  /* and the style the sweep ended with is the one a style with no failure has: `opacity` between `entry 50%` (1/6: 0.5) and `exit 0%` (2/3: 0.25) at 1/3 of the animation, which is the contain range */
+  GTEXT_CSS_Computed_Style * s = nullptr;
+  ASSERT_EQ(gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &s, nullptr), GTEXT_CSS_OK);
+  const GTEXT_CSS_Value * root = gtext_css_computed_root(s, find(R(), "opacity"));
+  ASSERT_NE(root, nullptr);
+  char * text = nullptr;
+  size_t len = 0;
+  ASSERT_EQ(gtext_css_serialize_value_buffer(root, nullptr, &text, &len), GTEXT_CSS_OK);
+  expected.assign(text, len);
+  gtext_css_serialize_buffer_free(nullptr, text);
+  gtext_css_computed_free(s);
+  /* the animation's 0 to 1 is `contain`, the scroll offsets 150 to 200, and the keyframes are at -1 (`cover 0%`), -0.5 (`entry 50%`, the offset 125), 1 (`exit 0%`, 200) and 2 (`cover 100%`): at 1/3 of the way, a third of the
+     way from -0.5 (opacity 0.5) to 1 (0.25) and a half of the interval more, 0.5 - 0.25 * (1/3 + 0.5) / 1.5 */
+  EXPECT_EQ(expected.substr(0, 6), "0.3611");
+}
+
+TEST(CssAnimationRangesOom, TheKeyframesOfTheProbeSweptOverEveryAllocation) {
+  OomRig r;
+  r.options.animation = &r.animation;
+  r.animation.probe = &r.probe;
+  r.probe.size = sizeof r.probe;
+  r.probe.index = 0;
+  r.probe.allocator = &r.fa.alloc;
+  std::string whole;
+  {
+    GTEXT_CSS_Computed_Style * warm = nullptr;
+    ASSERT_EQ(gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &warm, nullptr), GTEXT_CSS_OK);
+    gtext_css_computed_free(warm);
+    ASSERT_TRUE(r.probe.found);
+    for (size_t i = 0; i < r.probe.keyframe_count; i++) {
+      const GTEXT_CSS_Computed_Keyframe & k = r.probe.keyframes[i];
+      char buf[64];
+      std::snprintf(buf, sizeof buf, "%s%d/%g=%g", i ? " " : "", k.has_range ? k.range_name : 0, k.has_range ? k.range_percent : k.offset, k.offset);
+      whole += buf;
+    }
+    gtext_css_keyframes_probe_free(&r.probe);
+  }
+  EXPECT_EQ(whole, "0/0.4=0.4 1/0=-1 3/50=-0.5 4/0=1 1/100=2") << "the percentage first, then the ranged ones as written, the calculations read (`entry calc(25% + 25%)`, `cover calc(100% * 1)`), the one that needs the element not";
+  const size_t baseline = r.fa.live.size();
+  size_t failures = 0;
+  for (size_t n = 1; n < 400000; n += n < 600 ? 1 : 5) {
+    GTEXT_CSS_Computed_Style * s = nullptr;
+    r.fa.arm(n);
+    const GTEXT_CSS_Status st = gtext_css_style_compute(r.ctx->c, nullptr, nullptr, &r.entry, 1, &r.options, &s, nullptr);
+    r.fa.disarm();
+    if (!r.fa.failed) {
+      EXPECT_EQ(st, GTEXT_CSS_OK);
+      gtext_css_computed_free(s);
+      std::string got;
+      for (size_t i = 0; i < r.probe.keyframe_count; i++) {
+        const GTEXT_CSS_Computed_Keyframe & k = r.probe.keyframes[i];
+        char buf[64];
+        std::snprintf(buf, sizeof buf, "%s%d/%g=%g", i ? " " : "", k.has_range ? k.range_name : 0, k.has_range ? k.range_percent : k.offset, k.offset);
+        got += buf;
+      }
+      EXPECT_EQ(got, whole);
+      gtext_css_keyframes_probe_free(&r.probe);
+      EXPECT_EQ(r.fa.live.size(), baseline) << "a block is left";
+      break;
+    }
+    failures++;
+    EXPECT_EQ(st, GTEXT_CSS_E_OOM) << n;
+    EXPECT_EQ(s, nullptr) << n;
+    gtext_css_keyframes_probe_free(&r.probe);
+    EXPECT_EQ(r.fa.live.size(), baseline) << n << ": a block is left";
+    EXPECT_EQ(r.fa.bad_frees, 0u) << n;
+  }
+  EXPECT_GT(failures, 50u);
 }
 
 }  // namespace

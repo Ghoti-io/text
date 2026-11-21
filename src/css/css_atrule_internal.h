@@ -81,7 +81,9 @@ struct GTEXT_CSS_Atrule {
   bool statement;                    ///< The rule had no block (`@layer a, b;`): it is written with a semicolon.
   double * offsets;                  ///< A keyframe block: its offsets (0 to 1), in order, duplicates kept.
   size_t noffsets;
-  char ** seltext;                   ///< Per offset: the selector as written when its offset needs a timeline or `sibling-index()` (the offset is then -1), else NULL.
+  char ** seltext;                   ///< Per offset: the selector as written when it is a calculation or names a timeline range, else NULL.
+  int * selrange;                    ///< Per offset: the GTEXT_CSS_Anim_Range_Name the selector is attached to (the offset is then -1), or 0 for none. Parallel to `seltext`.
+  double * selpct;                   ///< Per offset: with `selrange`, the percentage after the name, 0 to 100.
   GTEXT_CSS_Page_Selector * sels;    ///< A page: its selectors.
   size_t nsels;
   size_t max_children;

@@ -394,20 +394,7 @@ static void placer_make(placer * pl, const GTEXT_CSS_Anim_Effect * ef, const GTE
 /// 0% and 100%; a point before or after it has an offset below 0 or above 1). False: the timeline has no such range (a scroll timeline has only the whole timeline, the document timeline none), or the attachment range has
 /// no length, and "any keyframes attached to points on that named timeline range are ignored".
 static bool place_range(const placer * pl, int range_name, double percent, double * offset) {
-  if (!pl || !pl->have || !(pl->end > pl->start)) {
-    return false;
-  }
-  double a, b, p;
-  const GTEXT_Anim_Range_Offset o = {false, (GTEXT_Anim_Range_Name)range_name, percent, 0.0};
-  if (!gtext_anim_timeline_range(&pl->timeline, o.name, &a, &b) || !gtext_anim_timeline_range_percent(&pl->timeline, &o, false, &p)) {
-    return false;
-  }
-  const double v = (p - pl->start) / (pl->end - pl->start);
-  if (!(v - v == 0.0)) {
-    return false;
-  }
-  *offset = v;
-  return true;
+  return pl && pl->have && gtext_anim_timeline_place_keyframe(&pl->timeline, pl->start, pl->end, (GTEXT_Anim_Range_Name)range_name, percent, offset);
 }
 
 /// "Collect Declared Keyframes" (CSS Animations 2, "Processing Keyframes"): the keyframe blocks that share their offset, their last declared `animation-timing-function` computed value (the effect's

@@ -354,7 +354,7 @@ const GTEXT_CSS_Atrule_Set * keyframes_set() {
         "@keyframes b { 0% { opacity: 0; transform: translate(1px) } 50% { opacity: .5; animation-timing-function: steps(2) } 100% { opacity: 1; transform: translate(10px) } }"
         "@keyframes c { from { margin-left: calc(1px + 2%); letter-spacing: normal } to { margin-left: 10em; letter-spacing: 3px; animation-composition: add } }"
         "@keyframes d { to { text-shadow: 1px 1px red; font-style: oblique 10deg; color: revert; background-image: linear-gradient(red, blue) } }"
-        "@keyframes e { entry 0% { opacity: 0; width: 0 } 50% { opacity: .2 } entry 100%, exit 0% { opacity: 1 } cover 100% { width: 10px; animation-timing-function: steps(2) } contain 50% { opacity: .9 } }";
+        "@keyframes e { entry 0% { opacity: 0; width: 0 } 50% { opacity: .2 } entry 100%, exit 0% { opacity: 1 } cover 100% { width: 10px; animation-timing-function: steps(2) } contain 50% { opacity: .9 } calc(25% + 5%), exit calc(10% * 2) { opacity: .7 } cover calc(5% * sibling-index()) { opacity: .6 } }";
     /* The set only reads the tree (css_atrule_set.h; CssAtruleSet.ASetDoesNotBorrowFromItsTrees), so the tree is freed once it is collected. It was kept in a static
        for the life of the process on the belief that the set borrowed from it, and since the tree lives inside its own arena that static pointed into the middle of a
        block: valgrind reported the tree's two arena blocks as "possibly lost". */

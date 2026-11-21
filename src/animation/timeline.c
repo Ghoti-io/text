@@ -173,6 +173,23 @@ bool gtext_anim_timeline_attachment_range(const GTEXT_Anim_Timeline * tl, const 
   return true;
 }
 
+bool gtext_anim_timeline_place_keyframe(const GTEXT_Anim_Timeline * tl, double attach_start, double attach_end, GTEXT_Anim_Range_Name name, double percent, double * offset) {
+  if (!tl || !offset || !(attach_end > attach_start)) {
+    return false;
+  }
+  double a, b, p;
+  const GTEXT_Anim_Range_Offset o = {false, name, percent, 0.0};
+  if (!gtext_anim_timeline_range(tl, o.name, &a, &b) || !gtext_anim_timeline_range_percent(tl, &o, false, &p)) {
+    return false;
+  }
+  const double v = (p - attach_start) / (attach_end - attach_start);
+  if (!(v - v == 0.0)) {
+    return false;
+  }
+  *offset = v;
+  return true;
+}
+
 /* "Named Timeline Scoping and Lookup": the target timeline. */
 const void * gtext_anim_timeline_lookup(const GTEXT_Anim_Scope_Host * h, const void * element, const char * name, size_t length) {
   if (!h || !h->parent || !h->defines || !h->scopes || !h->last_defined_below || !element || !name) {

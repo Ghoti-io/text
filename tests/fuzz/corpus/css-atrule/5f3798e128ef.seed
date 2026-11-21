@@ -1,0 +1,1 @@
+!@keyframes u { cover calc(10% + 5%) { color: red } min(20%, 50%) { color: blue } calc(150%) { width: 1px } calc(10px) { color: red } calc(10% * sibling-index()) { color: green } exit max(1%, 2%) { width: 2px } entry calc(1% + 2%), to { color: red } }

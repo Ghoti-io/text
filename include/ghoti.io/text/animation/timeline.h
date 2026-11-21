@@ -177,6 +177,17 @@ GTEXT_API bool gtext_anim_timeline_range_percent(const GTEXT_Anim_Timeline * tim
 GTEXT_API bool gtext_anim_timeline_attachment_range(const GTEXT_Anim_Timeline * timeline, const GTEXT_Anim_Range_Offset * start, const GTEXT_Anim_Range_Offset * end, double * out_start, double * out_end);
 
 /**
+ * @brief "Named Timeline Range Keyframe Selectors": where a keyframe attached to a point of a named range is, as an offset of the animation, that is, in its attachment range (the range is the animation's 0% and
+ * 100%; a point before it has an offset below 0 and one after it above 1).
+ *
+ * @param attach_start,attach_end The attachment range in the percent of the timeline (gtext_anim_timeline_attachment_range()). @param name A named range other than the whole timeline. @param percent The percentage of it, 0 to 100.
+ * @param offset Receives the offset. Written only on success.
+ * @return false when the timeline has no such range (a scroll timeline has the whole timeline only, and an inactive timeline none: "any keyframes attached to points on that named timeline range are ignored"), or the
+ * attachment range has no length.
+ */
+GTEXT_API bool gtext_anim_timeline_place_keyframe(const GTEXT_Anim_Timeline * timeline, double attach_start, double attach_end, GTEXT_Anim_Range_Name name, double percent, double * offset);
+
+/**
  * @brief The host a named timeline is looked up in: the flat tree and the timelines its elements define ("Named Timeline Scoping and Lookup", "Declaring a Named Timeline's Scope: the timeline-scope property").
  *
  * Elements are the host's handles. The callbacks answer for one element and one name (a dashed ident, as bytes).

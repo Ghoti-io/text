@@ -27,7 +27,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <ghoti.io/math/decimal.h>
 #include <ghoti.io/text/css/css_keyframes.h>
 
 #include "css_atrule_internal.h"
@@ -40,52 +39,6 @@ typedef struct {
   int range;
   double percent;
 } slot;
-
-/// `<timeline-range-name> <percentage [0,100]>` as the parser kept a selector that needs a timeline (css_atrule.c keyframe_selectors()): the serialized text. A `calc()` or anything else is not read.
-static bool range_selector(const char * text, int * range, double * percent) {
-  static const char * const NAMES[] = {"cover", "contain", "entry", "exit", "entry-crossing", "exit-crossing"};   /* GTEXT_CSS_ANIM_RANGE_COVER.. in order */
-  if (!text) {
-    return false;
-  }
-  size_t i = 0;
-  while (text[i] && text[i] != ' ') {
-    i++;
-  }
-  if (!text[i]) {
-    return false;
-  }
-  int found = 0;
-  for (int k = 0; k < 6; k++) {
-    const size_t n = strlen(NAMES[k]);
-    if (i == n) {
-      size_t c = 0;
-      while (c < n && ((text[c] >= 'A' && text[c] <= 'Z' ? text[c] + 32 : text[c]) == NAMES[k][c])) {
-        c++;
-      }
-      if (c == n) {
-        found = k + 1;
-      }
-    }
-  }
-  if (!found) {
-    return false;
-  }
-  while (text[i] == ' ') {
-    i++;
-  }
-  double v = 0.0;
-  size_t used = 0;
-  const size_t rest = strlen(text + i);
-  if (!(text[i] >= '0' && text[i] <= '9') && text[i] != '.') {
-    return false;
-  }
-  if (gmath_decimal_parse(text + i, rest, &v, &used, NULL) != GMATH_OK || used + 1 != rest || text[i + used] != '%' || !(v >= 0.0 && v <= 100.0)) {
-    return false;
-  }
-  *range = found;
-  *percent = v;
-  return true;
-}
 
 static int slot_cmp(const void * a, const void * b) {
   const slot * x = a;
@@ -145,11 +98,13 @@ GTEXT_CSS_Status gtext_css_keyframes_from_atrule(const GTEXT_CSS_Atrule * rule, 
     for (size_t j = 0; j < b->noffsets; j++) {
       memset(&slots[n], 0, sizeof slots[n]);
       if (b->offsets[j] < 0) {
-        /* a selector that needs a timeline is attached to a named range; one that needs sibling-index() or a calc() is not read */
-        if (!range_selector(b->seltext ? b->seltext[j] : NULL, &slots[n].range, &slots[n].percent)) {
+        /* a selector that needs a timeline is attached to a named range; a calculation that needs the element (`sibling-index()`) is not read: a rule is shared by every element that names it */
+        if (!b->selrange || !b->selrange[j]) {
           continue;
         }
         slots[n].has_range = true;
+        slots[n].range = b->selrange[j];
+        slots[n].percent = b->selpct[j];
       }
       else {
         slots[n].offset = b->offsets[j];

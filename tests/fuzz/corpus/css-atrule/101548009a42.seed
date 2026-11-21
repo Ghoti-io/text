@@ -1,0 +1,1 @@
+!@keyframes v { calc(-5%) { color: red } calc(10) { color: blue } entry calc(50% / 0) { width: 1px } cover calc(0% / 0) { width: 2px } exit calc(1px) { width: 3px } calc() { width: 4px } calc(1% + { width: 5px } }

@@ -267,7 +267,8 @@ TEST(CssAtrule, SrcListIsForgiving) {
   }
 }
 
-// Animations 2: a keyframe selector may be a timeline range with a percentage or a calc(); it is kept as written and has no offset in the normalized list.
+// Animations 2: a keyframe selector may be a timeline range with a percentage, or a calc() that is a percentage; it is kept as written. A calc() has the offset it comes to (`calc(10%)` is 0.1, in the
+// normalized list), and one that names a range has none there: the sampler places it on the timeline.
 TEST(CssAtrule, KeyframeSelectorsOfTimelines) {
   Parsed p("@keyframes k { entry 10% { color: red } calc(10%) { color: blue } 50% { color: green } exit calc(60%) { width: 1px } }");
   ASSERT_NE(p.a, nullptr);
@@ -276,12 +277,72 @@ TEST(CssAtrule, KeyframeSelectorsOfTimelines) {
   GTEXT_CSS_Keyframes * k = nullptr;
   ASSERT_EQ(gtext_css_keyframes_from_atrule(p.a, &k), GTEXT_CSS_OK);
   EXPECT_EQ(k->block_count, 4u);
-  EXPECT_EQ(k->frame_count, 1u);
+  EXPECT_EQ(k->frame_count, 2u) << "50% and calc(10%)";
+  ASSERT_EQ(k->entry_count, 4u);
+  EXPECT_TRUE(k->blocks[0].has_range);
+  EXPECT_EQ(k->blocks[0].range_name, GTEXT_CSS_ANIM_RANGE_ENTRY);
+  EXPECT_EQ(k->blocks[0].range_percent, 10.0);
+  EXPECT_FALSE(k->blocks[1].has_range);
+  EXPECT_DOUBLE_EQ(k->blocks[1].offset, 0.1);
+  EXPECT_TRUE(k->blocks[3].has_range);
+  EXPECT_EQ(k->blocks[3].range_name, GTEXT_CSS_ANIM_RANGE_EXIT);
+  EXPECT_EQ(k->blocks[3].range_percent, 60.0);
   gtext_css_keyframes_free(k);
   Parsed e("@keyframes \"\" { }");
   EXPECT_FALSE(e.res.valid);
   Parsed bad("@keyframes k { entry { color: red } 101% { color: red } cover 1% 2% { color: red } }");
   EXPECT_EQ(gtext_css_atrule_child_count(bad.a), 0u);
+}
+
+// Animations 2, `<keyframe-selector> = from | to | <percentage [0,100]> | ...` and Values 4 (10.9, 10.12): a math function that is a percentage is a percentage, whose value "is clamped to the range allowed in the
+// context", never invalid for being out of it; a calculation of another type is not a percentage; one that needs the element (`sibling-index()`) is valid and is read by no animation.
+TEST(CssAtrule, KeyframeSelectorsThatAreCalculations) {
+  Parsed p("@keyframes k { calc(10% + 20%) { color: red } calc(200%) { color: red } calc(-5%) { color: red } min(20%, 50%) { color: red } cover calc(5% + 5%) { color: red } "
+           "calc(10px) { color: red } calc(10) { color: red } entry calc(1px) { color: red } calc(10% * sibling-index()) { color: red } exit calc(10% * sibling-index()) { color: red } calc(1% +) { color: red } }");
+  ASSERT_NE(p.a, nullptr);
+  EXPECT_EQ(gtext_css_atrule_child_count(p.a), 7u) << "the calculations that are not percentages are not selectors, and the block is dropped";
+  GTEXT_CSS_Keyframes * k = nullptr;
+  ASSERT_EQ(gtext_css_keyframes_from_atrule(p.a, &k), GTEXT_CSS_OK);
+  ASSERT_EQ(k->entry_count, 5u) << "the two that need the element are valid and are not read";
+  EXPECT_DOUBLE_EQ(k->blocks[0].offset, 0.3);
+  EXPECT_DOUBLE_EQ(k->blocks[1].offset, 1.0) << "clamped";
+  EXPECT_DOUBLE_EQ(k->blocks[2].offset, 0.0) << "clamped";
+  EXPECT_DOUBLE_EQ(k->blocks[3].offset, 0.2);
+  EXPECT_TRUE(k->blocks[4].has_range);
+  EXPECT_EQ(k->blocks[4].range_name, GTEXT_CSS_ANIM_RANGE_COVER);
+  EXPECT_DOUBLE_EQ(k->blocks[4].range_percent, 10.0);
+  EXPECT_EQ(k->frame_count, 4u);
+  gtext_css_keyframes_free(k);
+  EXPECT_EQ(p.css().find("calc(30%)") != std::string::npos || p.css().find("calc(10% + 20%)") != std::string::npos, true) << p.css();
+}
+
+TEST(CssAtrule, AKeyframeSelectorIsReadFromTextOnItsOwn) {
+  struct Row { const char * text; bool valid; bool range; int name; double value; };
+  for (const Row & r : std::vector<Row>{{"from", true, false, 0, 0.0}, {"TO", true, false, 0, 1.0}, {"  37.5%  ", true, false, 0, 0.375}, {"entry-crossing 12%", true, true, GTEXT_CSS_ANIM_RANGE_ENTRY_CROSSING, 12.0},
+         {"cover calc(40% + 70%)", true, true, GTEXT_CSS_ANIM_RANGE_COVER, 100.0}, {"calc(25%)", true, false, 0, 0.25}, {"", false, false, 0, 0}, {"50", false, false, 0, 0},
+         {"entry", false, false, 0, 0}, {"entry 5% 6%", false, false, 0, 0}, {"from to", false, false, 0, 0}, {"101%", false, false, 0, 0}, {"calc(10% * sibling-index())", false, false, 0, 0},
+         {"a, b", false, false, 0, 0}, {"calc(1px)", false, false, 0, 0}}) {
+    bool valid = true;
+    GTEXT_CSS_Keyframe_Selector sel;
+    ASSERT_EQ(gtext_css_keyframe_selector_parse(r.text, std::strlen(r.text), nullptr, &valid, &sel), GTEXT_CSS_OK) << r.text;
+    EXPECT_EQ(valid, r.valid) << r.text;
+    if (!r.valid) {
+      continue;
+    }
+    EXPECT_EQ(sel.has_range, r.range) << r.text;
+    if (r.range) {
+      EXPECT_EQ(sel.range_name, r.name) << r.text;
+      EXPECT_DOUBLE_EQ(sel.range_percent, r.value) << r.text;
+    }
+    else {
+      EXPECT_DOUBLE_EQ(sel.offset, r.value) << r.text;
+    }
+  }
+  bool valid = false;
+  GTEXT_CSS_Keyframe_Selector sel;
+  EXPECT_EQ(gtext_css_keyframe_selector_parse("50%", 3, nullptr, nullptr, &sel), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_keyframe_selector_parse("50%", 3, nullptr, &valid, nullptr), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_keyframe_selector_parse(nullptr, 3, nullptr, &valid, &sel), GTEXT_CSS_E_INVALID);
 }
 
 // An empty source list has no value to take components from (a NULL plus zero once reached the sanitizer).

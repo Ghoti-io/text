@@ -24,7 +24,7 @@ descriptor goes through the registry's grammar for it and is kept as a typed val
 `gtext_css_atrule_ledger_row()` is the table of which kinds parse, validate, serialize, apply and are typed.
 
 - `@font-face src` is a forgiving list (Fonts 4, 4.3.1): each comma separated component is judged alone, the valid ones are kept, and the descriptor is dropped only when none is valid.
-- A keyframe selector is `from`, `to`, a percentage from 0 to 100, a `<timeline-range-name>` with a percentage, or a `calc()`. The last two are kept as written and have no offset, so they are blocks of the rule (and in its serialization) but not frames of the normalized list. An empty string is not a keyframes name.
+- A keyframe selector is `from`, `to`, a `<percentage [0,100]>` or a `<timeline-range-name>` with one, and a percentage may be a math function that is one (`calc(10% + 5%)`, `min(20%, 50%)`: Values 4 clamps its value to 0 to 100, so one that comes to 150% is 100%, and one of another type, `calc(10px)`, is not a selector). A calculation that comes to a percentage has that offset and is a frame of the normalized list (the serialization keeps it as written); a selector that names a range has none there, and its range and percentage are in `blocks` for the sampler to place on a timeline. A calculation that needs the element it is applied to (`sibling-index()`) is valid and is read by no animation, since a rule is shared by every element that names it and the pinned text does not say when such a selector is resolved. `gtext_css_keyframe_selector_parse()` reads one selector from text (what a script's string `offset` is). An empty string is not a keyframes name.
 
 ## Typed views
 

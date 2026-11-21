@@ -263,7 +263,7 @@ canon-view-equal-insets-are-written-twice	css_property_canon.c	          put_sp(
 shorthand-timeline-name-is-omitted-when-none	css_shorthand_serialize.c	  if (is_init && !(follows && need_s1) && !(name_first && h == 0)) {	  if (is_init && !(follows && need_s1)) {	shorthand
 shorthand-auto-duration-is-not-written-before-a-delay	css_shorthand_serialize.c	    if (omitted_auto_duration && delay_written) {	    if (0) {	shorthand
 property-first-time-is-the-duration-beside-auto	css_property.c	  bool auto_duration = count > 0 && item_has_auto(values, count, 0);	  bool auto_duration = false;	shorthand
-ranges-offset-is-not-in-the-attachment-range	css_anim_sample.c	  const double v = (p - pl->start) / (pl->end - pl->start);	  const double v = p / 100.0;	ranges
+ranges-offset-is-not-in-the-attachment-range	timeline.c	  const double v = (p - attach_start) / (attach_end - attach_start);	  const double v = p / 100.0;	ranges,animeffect
 ranges-unplaced-group-is-kept	css_anim_sample.c	    if (g.has_range && !place_range(pl, g.range_name, g.range_percent, &off)) {	    if (0) {	ranges
 ranges-ties-are-not-in-computed-order	css_anim_sample.c	  *ng = keep;\n  for (size_t i = 1; i < keep; i++) {\n    for (size_t j = i; j > 0 && groups[j - 1].offset > groups[j].offset; j--) {	  *ng = keep;\n  for (size_t i = 1; i < keep; i++) {\n    for (size_t j = i; j > 0 && groups[j - 1].offset >= groups[j].offset; j--) {	ranges
 ranges-group-ignores-the-range-name	css_anim_sample.c	  return b->has_range ? g->range_name == b->range_name && g->range_percent == b->range_percent : g->offset == b->offset;	  return b->has_range ? g->range_percent == b->range_percent : g->offset == b->offset;	ranges
@@ -275,3 +275,7 @@ progress-a-timeline-change-keeps-the-object	css_animations.c	  if (old && old->p
 progress-paused-is-played	css_animations.c	    st = paused ? gtext_anim_animation_css_pause(m, at) : gtext_anim_animation_play_from(m, at);	    st = gtext_anim_animation_play_from(m, at);	animprogress
 
 ranges-probe-initial-keyframe-only-at-exactly-zero	css_anim_sample.c	          at0[k] = at0[k] || off <= 0.0;	          at0[k] = at0[k] || off == 0.0;	animprogress
+atrule-calc-selector-is-not-clamped	css_atrule.c	      *percent = gtext_css_math_clamp(n, 0.0, 100.0);\n    }\n    else if (m->has_symbols) {	      *percent = n;\n    }\n    else if (m->has_symbols) {	atrule,ranges
+atrule-calc-selector-that-needs-the-element-is-read	css_atrule.c	      *kind = KS_DEFERRED;\n    }\n    else {	      *kind = KS_VALUE;\n      *percent = 0.0;\n    }\n    else {	atrule,ranges
+atrule-calc-of-a-length-is-a-selector	css_atrule.c	  if (m->category == GTEXT_CSS_MATH_CAT_PERCENTAGE) {	  if (1) {	atrule
+atrule-range-selector-has-the-wrong-range	css_keyframes.c	        slots[n].range = b->selrange[j];	        slots[n].range = 1;	atrule,ranges

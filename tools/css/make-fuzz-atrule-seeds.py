@@ -81,6 +81,14 @@ def put(out, data):
     out[hashlib.sha256(data).hexdigest()[:12]] = bytes(data)
 
 
+# Keyframe selectors that are calculations (Values 4: a math function that is a percentage is one, clamped to 0 to 100; one of another type is not a selector; one that needs the element is valid and read by no
+# animation), alone and cut, each with no allocation failed and with some. They come after the others and use no random number, so the seeds above are the ones a generator without them writes.
+KEYFRAME_CALCULATIONS = [
+    '@keyframes u { cover calc(10% + 5%) { color: red } min(20%, 50%) { color: blue } calc(150%) { width: 1px } calc(10px) { color: red } calc(10% * sibling-index()) { color: green } exit max(1%, 2%) { width: 2px } entry calc(1% + 2%), to { color: red } }',
+    '@keyframes v { calc(-5%) { color: red } calc(10) { color: blue } entry calc(50% / 0) { width: 1px } cover calc(0% / 0) { width: 2px } exit calc(1px) { width: 3px } calc() { width: 4px } calc(1% + { width: 5px } }',
+]
+
+
 def main():
     rng = random.Random(0xA7B01E)
     out = {}
@@ -99,6 +107,11 @@ def main():
         if rng.random() < 0.25:
             text = text[: rng.randrange(1, len(text))]
         put(out, bytes([rng.randrange(256), rng.randrange(256)]) + text.encode())
+    for f in KEYFRAME_CALCULATIONS:
+        for first, second in ((0, 0), (0x21, 0x01), (0x7f, 0x13)):
+            put(out, bytes([first, second]) + f.encode())
+        for cut in range(10, len(f), 37):
+            put(out, bytes([0, 0]) + f[:cut].encode())
     os.makedirs(OUT, exist_ok=True)
     for name in os.listdir(OUT):
         if name.endswith(".seed") and not name.startswith("reproducer-"):
