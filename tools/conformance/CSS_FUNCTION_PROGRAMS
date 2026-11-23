@@ -1,3 +1,5 @@
 # tools/css/plant-function.py: further test programs a plant of CSS_FUNCTION_PLANTS can name, one a line: the key, a tab, the file of tests/. scopefuzz replays the seeds of the tree scope fuzzer (tests/fuzz/fuzz_cssom_scope.cpp) without a fuzzer built.
 scopefuzz	test-cssom-scope-fuzz-seeds.cpp
 funcrule	test-cssom-function-rule.cpp
+declset	test-cssom-decl.cpp
+cssstyle	test-css-style.cpp

@@ -52,6 +52,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cctype>
 #include <cstring>
 #include <map>
 #include <string>
@@ -130,7 +131,71 @@ const GTEXT_CSS_Registry * registry() {
 /// valid is in `*added`. A status other than OK, a rejected declaration or an unsupported shorthand is returned and the block is the declarations before it.
 /// `newline_ends`: a newline ends a declaration as a semicolon does (the generated input is written that way). The cssText of a block is read with semicolons only: it may
 /// hold a newline inside a value (a `\` delimiter is written with one after it, so that it is not read as an escape), and a split there read it back as another block.
-GTEXT_CSS_Status build(const std::string & text, FaultAllocator * fa, GTEXT_CSS_Declaration_Block ** out, const std::string & input, bool newline_ends = true) {
+/// The name an identifier spells (CSS Syntax, "consume an escaped code point"): `\9 b` is a tab and `b`, `\>` is `>`. The cssText of a block writes a custom name as an identifier, so reading it
+/// back is reading the name as one.
+std::string unescape_identifier(const std::string & s) {
+  std::string out;
+  for (size_t i = 0; i < s.size(); i++) {
+    if (s[i] != '\\' || i + 1 >= s.size()) {
+      out += s[i];
+      continue;
+    }
+    i++;
+    size_t hex = 0;
+    unsigned long cp = 0;
+    while (hex < 6 && i < s.size() && std::isxdigit(static_cast<unsigned char>(s[i]))) {
+      cp = cp * 16 + static_cast<unsigned long>(std::isdigit(static_cast<unsigned char>(s[i])) ? s[i] - '0' : (std::tolower(s[i]) - 'a' + 10));
+      i++;
+      hex++;
+    }
+    if (hex == 0) {
+      out += s[i];
+      continue;
+    }
+    if (i < s.size() && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r' || s[i] == '\f')) {
+      i++;
+    }
+    i--;
+    if (cp == 0 || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff)) {
+      cp = 0xfffd;
+    }
+    if (cp < 0x80) {
+      out += static_cast<char>(cp);
+    }
+    else if (cp < 0x800) {
+      out += static_cast<char>(0xc0 | (cp >> 6));
+      out += static_cast<char>(0x80 | (cp & 0x3f));
+    }
+    else if (cp < 0x10000) {
+      out += static_cast<char>(0xe0 | (cp >> 12));
+      out += static_cast<char>(0x80 | ((cp >> 6) & 0x3f));
+      out += static_cast<char>(0x80 | (cp & 0x3f));
+    }
+    else {
+      out += static_cast<char>(0xf0 | (cp >> 18));
+      out += static_cast<char>(0x80 | ((cp >> 12) & 0x3f));
+      out += static_cast<char>(0x80 | ((cp >> 6) & 0x3f));
+      out += static_cast<char>(0x80 | (cp & 0x3f));
+    }
+  }
+  return out;
+}
+
+/// The first of `set` at or after `from`; with `skip_escaped`, one that a backslash escapes (`\:` in the name of an identifier) is not one.
+size_t find_unescaped(const std::string & s, const char * set, size_t from, bool skip_escaped) {
+  for (size_t i = from; i < s.size(); i++) {
+    if (skip_escaped && s[i] == '\\') {
+      i++;
+      continue;
+    }
+    if (std::strchr(set, s[i]) && s[i] != '\0') {
+      return i;
+    }
+  }
+  return std::string::npos;
+}
+
+GTEXT_CSS_Status build(const std::string & text, FaultAllocator * fa, GTEXT_CSS_Declaration_Block ** out, const std::string & input, bool newline_ends = true, bool decode_names = false) {
   GTEXT_CSS_Declaration_Options o = gtext_css_declaration_options_default();
   o.allocator = fa ? &fa->alloc : nullptr;
   GTEXT_CSS_Status st = gtext_css_block_new(registry(), &o, out);
@@ -142,13 +207,13 @@ GTEXT_CSS_Status build(const std::string & text, FaultAllocator * fa, GTEXT_CSS_
   po.allocator = o.allocator;
   size_t pos = 0;
   while (pos < text.size()) {
-    size_t end = text.find_first_of(newline_ends ? ";\n" : ";", pos);
+    size_t end = find_unescaped(text, newline_ends ? ";\n" : ";", pos, decode_names);
     if (end == std::string::npos) {
       end = text.size();
     }
     const std::string decl = text.substr(pos, end - pos);
     pos = end + 1;
-    const size_t colon = decl.find(':');
+    const size_t colon = find_unescaped(decl, ":", 0, decode_names);
     if (colon == std::string::npos || colon > 64) {
       continue;
     }
@@ -161,6 +226,9 @@ GTEXT_CSS_Status build(const std::string & text, FaultAllocator * fa, GTEXT_CSS_
     }
     if (name.empty()) {
       continue;
+    }
+    if (decode_names) {
+      name = unescape_identifier(name);
     }
     GTEXT_CSS_Property_Outcome outcome = GTEXT_CSS_PROP_RESULT_UNKNOWN;
     GTEXT_CSS_Shorthand_Result sr{};
@@ -324,7 +392,7 @@ void check_block(const std::string & text, size_t fault, const std::string & inp
   }
   // the fixed point: the cssText is read into a block that holds the same longhands and writes the same text
   GTEXT_CSS_Declaration_Block * b2 = nullptr;
-  const GTEXT_CSS_Status st2 = build(css, nullptr, &b2, input, false);
+  const GTEXT_CSS_Status st2 = build(css, nullptr, &b2, input, false, true);
   if (st2 != GTEXT_CSS_OK) {
     gtext_css_block_free(b2);
     if (st2 == GTEXT_CSS_E_LIMIT_DECLARATIONS || st2 == GTEXT_CSS_E_LIMIT_WORK) {

@@ -1298,15 +1298,17 @@ TEST(CssStyleDump, ALineBreakOfAnyKindInACustomValueIsASpaceInTheDump) {
   EXPECT_NE(text.find("\n--s: a b c d\n"), std::string::npos) << text.substr(0, 160);
 }
 
-TEST(CssBlockCustomNames, TheSpellingOfAnIdentifierIsTheLimit) {
+// A custom property name is any string of two dashes and at least one more code point but U+0000 (Chromium and Firefox keep `--a b`, `--a+b`, `--a\` and a name with a control character, and write
+// them as identifiers); the name is the string it is, so a backslash in it is a backslash.
+TEST(CssBlockCustomNames, AnyNameOfTwoDashesAndMoreIsAProperty) {
   GTEXT_CSS_Declaration_Block * b = nullptr;
   ASSERT_EQ(gtext_css_block_new(R(), nullptr, &b), GTEXT_CSS_OK);
   struct Case {
     const char * name;
     bool ok;
   };
-  for (const Case & c : {Case{"--a", true}, Case{"--\\123456 b", true}, Case{"--\\1234567 b", false}, Case{"--\\1234567b", true}, Case{"--\\12345 b", true},
-           Case{"--\\41 ", true}, Case{"--a\\\t", true}, Case{"--", false}, Case{"---", true}, Case{"-a", false}, Case{"--a\\\f", false}, Case{"--a\\\r", false}}) {
+  for (const Case & c : {Case{"--a", true}, Case{"--\\123456 b", true}, Case{"--\\1234567 b", true}, Case{"--\\1234567b", true}, Case{"--\\12345 b", true},
+           Case{"--\\41 ", true}, Case{"--a\\\t", true}, Case{"--", false}, Case{"---", true}, Case{"-a", false}, Case{"--a\\\f", true}, Case{"--a\\\r", true}, Case{"--a b", true}}) {
     const size_t before = gtext_css_block_count(b);
     GTEXT_CSS_Property_Outcome outcome = GTEXT_CSS_PROP_RESULT_UNKNOWN;
     ASSERT_EQ(gtext_css_block_add_text(b, c.name, strlen(c.name), "1", 1, false, nullptr, &outcome, nullptr), GTEXT_CSS_OK) << c.name;
@@ -1321,7 +1323,7 @@ TEST(CssBlockCustomNames, TheSpellingOfAnIdentifierIsTheLimit) {
   keys.origin = GTEXT_CSS_ORIGIN_AUTHOR;
   GTEXT_CSS_Property_Outcome outcome = GTEXT_CSS_PROP_RESULT_VALID;
   ASSERT_EQ(gtext_css_candidates_add_text(set, &keys, "--a b", 5, "1", 1, nullptr, &outcome, nullptr), GTEXT_CSS_OK);
-  EXPECT_EQ(outcome, GTEXT_CSS_PROP_RESULT_UNKNOWN) << "a name with a space is no property";
+  EXPECT_EQ(outcome, GTEXT_CSS_PROP_RESULT_VALID) << "a name with a space is a property";
   outcome = GTEXT_CSS_PROP_RESULT_UNKNOWN;
   ASSERT_EQ(gtext_css_candidates_add_text(set, &keys, "--a\\+b", 6, "1", 1, nullptr, &outcome, nullptr), GTEXT_CSS_OK);
   EXPECT_EQ(outcome, GTEXT_CSS_PROP_RESULT_VALID);
@@ -1477,8 +1479,9 @@ TEST(CssStyleDump, AWhiteSpaceTokenWithALineBreakInACustomValueIsOneSpaceInTheDu
   EXPECT_NE(text.find("--s: 'q'    b\n"), std::string::npos) << text.substr(0, 120);
 }
 
-TEST(CssBlockCustomNames, OnlyTheNameOfAnIdentifierIsAProperty) {
-  /* found by the fuzzer: a name with a byte that no identifier has cannot be written in a cssText and read back, so it is no property of a block */
+TEST(CssBlockCustomNames, ANameWithAnyByteButNulIsAPropertyAndIsWrittenAsAnIdentifier) {
+  /* found by the fuzzer: a name with a byte that no identifier has could not be written in a cssText and read back. It is a property all the same (both browsers keep it), and the cssText writes
+     it escaped, which reads back as the same name */
   GTEXT_CSS_Declaration_Block * b = nullptr;
   ASSERT_EQ(gtext_css_block_new(R(), nullptr, &b), GTEXT_CSS_OK);
   struct Case {
@@ -1486,7 +1489,7 @@ TEST(CssBlockCustomNames, OnlyTheNameOfAnIdentifierIsAProperty) {
     bool ok;
   };
   for (const Case & c : {Case{"--a", true}, Case{"--a-b_c9", true}, Case{"--\xc3\xa9", true}, Case{"--a\\+b", true}, Case{"--a\\3 b", true}, Case{"--a\\41", true},
-           Case{"--a+b", false}, Case{"--a b", false}, Case{"--a\\", false}, Case{"--a\\\n", false}, Case{"--a\x03", false}, Case{"--", false}}) {
+           Case{"--a+b", true}, Case{"--a b", true}, Case{"--a\\", true}, Case{"--a\\\n", true}, Case{"--a\x03", true}, Case{"--", false}}) {
     const size_t before = gtext_css_block_count(b);
     GTEXT_CSS_Property_Outcome outcome = GTEXT_CSS_PROP_RESULT_UNKNOWN;
     ASSERT_EQ(gtext_css_block_add_text(b, c.name, strlen(c.name), "1", 1, false, nullptr, &outcome, nullptr), GTEXT_CSS_OK) << c.name;

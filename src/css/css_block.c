@@ -484,7 +484,7 @@ GTEXT_CSS_Status gtext_css_block_add_text(GTEXT_CSS_Declaration_Block * block, c
     return GTEXT_CSS_OK;
   }
   if (name_length >= 2 && name[0] == '-' && name[1] == '-') {
-    if (!(block->decoded_names ? name_length >= 3 && memchr(name, 0, name_length) == NULL : css_custom_name_ok(name, name_length))) {
+    if (!css_custom_name_ok(name, name_length)) {
       /* as a declaration that is not valid is: not added, and not an error */
       if (outcome) {
         *outcome = GTEXT_CSS_PROP_RESULT_INVALID;
@@ -1219,7 +1219,6 @@ GTEXT_CSS_Status gtext_css_block_clone(const GTEXT_CSS_Declaration_Block * block
     st = css_block_push(c, it->property, it->custom_name, it->custom_length, it->important, it->outcome, it->wide, it->set, it->shorthand, it->declaration, it->context);
   }
   c->tree_context = block->tree_context;
-  c->decoded_names = block->decoded_names;
   if (st != GTEXT_CSS_OK) {
     gtext_css_block_free(c);
     return st;

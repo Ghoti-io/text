@@ -368,7 +368,7 @@ TEST(CssPrivateStyle, TheComputedStyleListsAndFindsNoHiddenName) {
   }
   GTEXT_CSS_String past;
   EXPECT_FALSE(gtext_css_computed_custom_at(c.s, count, &past, nullptr)) << "no index past the others";
-  EXPECT_EQ(names, (std::vector<std::string>{"--0", "--aa", "--m", "--n", "--zz"})) << "in the order of the names, and none that is private";
+  EXPECT_EQ(names, (std::vector<std::string>{"--0", "--aa", "--m", "--n", "--zz", "--\x7f"})) << "in the order of the names, and none that is private (`--\\7f` is a name like another)";
   EXPECT_EQ(c.custom("--m"), "5");
   EXPECT_EQ(c.custom("--" + std::string("\xF4\x8F\xBF\xBD") + "p1_0_--x"), "<gi>") << "found by no name";
   EXPECT_EQ(c.custom(hid + "--reg"), "<gi>") << "a registered one included";

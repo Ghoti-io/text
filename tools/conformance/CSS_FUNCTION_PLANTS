@@ -54,3 +54,6 @@ function-declarations-text-built-as-a-style-block	cssom_rule_serialize.c	rule->k
 function-rule-is-not-a-grouping-rule-to-insert-into	cssom_insert.c	  case GTEXT_CSSOM_RULE_MIXIN:\n  case GTEXT_CSSOM_RULE_FUNCTION:\n    return true;	  case GTEXT_CSSOM_RULE_MIXIN:\n    return true;	funcrule
 function-descriptors-keep-important-declarations	cssom_decl.c	    if (d.important) {\n      continue;\n    }\n    const bool result	    if (0 && d.important) {\n      continue;\n    }\n    const bool result	funcrule
 function-empty-body-written-with-two-spaces	cssom_rule_serialize.c	      emitz(w, " }");   /* "{ }"	      emitz(w, "  }");   /* "{ }"	funcrule
+custom-name-written-as-it-is-held	css_shorthand_serialize.c	  if (name_len >= 2 && name[0] == '-' && name[1] == '-') {\n    put_custom_name(	  if (0 && name_len >= 2 && name[0] == '-' && name[1] == '-') {\n    put_custom_name(	declset
+custom-name-with-a-space-is-no-property	css_registry.c	n[1] == '-' && memchr(n, '\0', len) == NULL;	n[1] == '-' && memchr(n, ' ', len) == NULL;	cssstyle,declset
+custom-name-space-written-unescaped	css_shorthand_serialize.c	c == '-' || c == '_' || c >= 0x80) {\n      tb_put(out, name + i, 1);	c == '-' || c == '_' || c == ' ' || c >= 0x80) {\n      tb_put(out, name + i, 1);	declset

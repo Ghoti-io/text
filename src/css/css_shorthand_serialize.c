@@ -2283,12 +2283,11 @@ static void put_custom_name(tbuf * out, const char * name, size_t name_len) {
   }
 }
 
-/// `decoded`: the name of a custom property is the decoded one (css_block_text of a block with `decoded_names`) and is written escaped.
-static void put_declaration(tbuf * out, const char * name, size_t name_len, const char * value, size_t value_len, bool important, bool first, bool decoded) {
+static void put_declaration(tbuf * out, const char * name, size_t name_len, const char * value, size_t value_len, bool important, bool first) {
   if (!first) {
     tb_puts(out, " ");
   }
-  if (decoded && name_len >= 2 && name[0] == '-' && name[1] == '-') {
+  if (name_len >= 2 && name[0] == '-' && name[1] == '-') {
     put_custom_name(out, name, name_len);
   }
   else {
@@ -2550,7 +2549,7 @@ GTEXT_CSS_Status css_block_text(const GTEXT_CSS_Declaration_Block * block, tbuf 
       /* kept as written (gtext_css_block_set_opaque()): the property and its value, in its place */
       GTEXT_CSS_Property_Info oi;
       gtext_css_registry_property_info(c.reg, it->property, &oi);
-      put_declaration(out, oi.name, oi.name_length, it->raw, it->raw_length, it->important, first, false);
+      put_declaration(out, oi.name, oi.name_length, it->raw, it->raw_length, it->important, first);
       first = false;
       continue;
     }
@@ -2574,7 +2573,7 @@ GTEXT_CSS_Status css_block_text(const GTEXT_CSS_Declaration_Block * block, tbuf 
         status = css_item_text(c.reg, &c.alloc, it->property, it->outcome, it->wide, it->set, &t, &tl);
       }
       if (status == GTEXT_CSS_OK && t) {
-        put_declaration(out, it->custom_name, it->custom_length, t, tl, it->important, first, block->decoded_names);
+        put_declaration(out, it->custom_name, it->custom_length, t, tl, it->important, first);
         first = false;
       }
       gtext_allocator_free(&c.alloc, t);
@@ -2588,7 +2587,7 @@ GTEXT_CSS_Status css_block_text(const GTEXT_CSS_Declaration_Block * block, tbuf 
       if (pl->first == i) {
         GTEXT_CSS_Property_Info si;
         gtext_css_registry_property_info(c.reg, pl->sh, &si);
-        put_declaration(out, si.name, si.name_length, pl->text, pl->length, pl->important, first, false);
+        put_declaration(out, si.name, si.name_length, pl->text, pl->length, pl->important, first);
         first = false;
       }
       continue;
@@ -2601,7 +2600,7 @@ GTEXT_CSS_Status css_block_text(const GTEXT_CSS_Declaration_Block * block, tbuf 
       /* a longhand left pending by a shorthand that holds `var()`, when that shorthand could not be written (one of its longhands was replaced): the text it holds is the
          shorthand's, not a value of this longhand. Values 5: "Pending-substitution values must be serialized as the empty string, if an API allows them to be observed", so it is
          written with no value (`margin-right: ;`), as the WPT page variable-cssText.html expects and as Chromium 156 and Firefox 158 write it. The text read back has lost it. */
-      put_declaration(out, info.name, info.name_length, "", 0, it->important, first, false);
+      put_declaration(out, info.name, info.name_length, "", 0, it->important, first);
       first = false;
       continue;
     }
@@ -2610,7 +2609,7 @@ GTEXT_CSS_Status css_block_text(const GTEXT_CSS_Declaration_Block * block, tbuf 
       if (it->outcome == GTEXT_CSS_PROP_RESULT_PENDING && !it->shorthand) {
         tl = strlen(t);
       }
-      put_declaration(out, info.name, info.name_length, t, tl, it->important, first, false);
+      put_declaration(out, info.name, info.name_length, t, tl, it->important, first);
       first = false;
     }
     gtext_allocator_free(&c.alloc, t);

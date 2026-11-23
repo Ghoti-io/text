@@ -144,9 +144,26 @@ TEST(CssomDeclSet, AnUnsupportedPropertyReturnsBeforeTheValueIsLookedAt) {
   EXPECT_EQ(r.o.kind, GTEXT_CSSOM_IGNORED_UNKNOWN_PROPERTY);
   r = set(d.d, "--", "1");
   EXPECT_EQ(r.o.kind, GTEXT_CSSOM_IGNORED_UNKNOWN_PROPERTY) << "-- is no custom property";
-  r = set(d.d, "--a b", "1");
-  EXPECT_EQ(r.o.kind, GTEXT_CSSOM_IGNORED_UNKNOWN_PROPERTY) << "a name that cannot be written in a cssText and read back is no property";
   EXPECT_EQ(dump(d.d), before);
+}
+
+// Chromium and Firefox keep any name that starts with two dashes as a custom property (`setProperty('--a b', '1')`, `--a+b`, `--a\`), hold it as the string it is and write it as an identifier:
+// `item()` is the name, `cssText` is the name escaped, and `getPropertyValue()` finds it by the name (the recorded answers of both: --a b is `--a\ b: 1;`, a name with a tab is `--a\9 b: 1;`).
+TEST(CssomDeclSet, AnyNameThatStartsWithTwoDashesIsACustomPropertyAndIsWrittenAsAnIdentifier) {
+  struct Case {
+    const char * name;
+    const char * text;
+  };
+  for (const Case & c : {Case{"--a b", "--a\\ b: 1;"}, Case{"--a+b", "--a\\+b: 1;"}, Case{"--a\\", "--a\\\\: 1;"}, Case{"--a\\9 b", "--a\\\\9\\ b: 1;"}, Case{"--a\tb", "--a\\9 b: 1;"},
+           Case{"--a:b", "--a\\:b: 1;"}}) {
+    Doc doc;
+    Decl d(doc);
+    const Result r = set(d.d, c.name, "1");
+    EXPECT_EQ(r.st, GTEXT_CSS_OK) << c.name;
+    EXPECT_EQ(get(d.d, c.name), "1") << c.name;
+    EXPECT_EQ(text_of(d.d), c.text) << c.name;
+    EXPECT_EQ(item(d.d, 0), c.name) << c.name;
+  }
 }
 
 // "3. If value is the empty string, invoke removeProperty() with property as argument and return."

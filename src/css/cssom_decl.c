@@ -176,7 +176,7 @@ static void pref_resolve(const GTEXT_CSSOM_Decl * decl, const css_core * core, c
     p->custom = true;
     p->name = name;
     p->length = length;
-    p->known = decl && decl->block && decl->block->decoded_names ? length >= 3 && memchr(name, 0, length) == NULL : css_custom_name_ok(name, length);
+    p->known = css_custom_name_ok(name, length);
     return;
   }
   GTEXT_CSS_Property_Id id = gtext_css_registry_find_property(core->registry, name, length);
@@ -620,7 +620,6 @@ GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, cons
   memset(&pro, 0, sizeof pro);
   pro.allocator = &core->alloc;
   block->parse_mode = true;
-  block->decoded_names = true;
   for (size_t i = 0; st == GTEXT_CSS_OK && i < count; i++) {
     GTEXT_CSS_Declaration d = declarations[i];
     if (d.important) {
@@ -628,7 +627,7 @@ GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, cons
     }
     const bool result = d.name.length == 6 && (d.name.data[0] | 32) == 'r' && (d.name.data[1] | 32) == 'e' && (d.name.data[2] | 32) == 's' && (d.name.data[3] | 32) == 'u' &&
         (d.name.data[4] | 32) == 'l' && (d.name.data[5] | 32) == 't';
-    const bool custom = d.name.length >= 3 && d.name.data[0] == '-' && d.name.data[1] == '-' && memchr(d.name.data, 0, d.name.length) == NULL;
+    const bool custom = css_custom_name_ok(d.name.data, d.name.length);
     if (!result && !custom) {
       continue;
     }
