@@ -622,6 +622,11 @@ bool css_match_compound(struct GTEXT_CSS_Selector_Match_Context * ctx, const GTE
   }
   if (featureless) {
     const bool scoped = ctx->scope == element;
+    if (limit == 0) {
+      /* the implied universal selector of a compound that has only a pseudo-element (`::part(a)`, `::before`): "no featureless element is matched by a universal selector" */
+      ctx->featureless_hit = true;
+      return false;
+    }
     for (size_t i = 0; i < limit; i++) {
       if (!host_allows(&cmp->simples[i], scoped)) {
         ctx->featureless_hit = true; // whatever the order of the simple selectors: the compound matches nothing, and the :not() around it says so

@@ -1172,6 +1172,29 @@ TEST(CssSheetShadow, TheHostIsFoundWhereverTheSubjectNamesIt) {
   EXPECT_EQ(win(pg, ix, span, "margin-top"), "7px") << ":host::part(a) in the sheet of the host's own shadow tree";
 }
 
+TEST(CssSheetShadow, ACompoundOfOnlyAPseudoElementIsNotTheFeaturelessHostOfItsOwnTree) {
+  /* css-mixins/functions/function-shadow-container.html #0: `::part(target)` in the sheet of a shadow tree is `*::part(target)`, and the universal selector does not match the host seen from inside its
+     own tree, so it styles no part of that tree (the page's `--expected` is empty in Chromium 156, which passes it); `:host::part(target)` does, and so does `::part()` of a nested host's
+     tree from the sheet of the tree the host is in. The same holds for `::before` alone, which is the pseudo-element of the elements of the tree and not of its host. */
+  Compiled inner("::part(target) { color: red } ::before { content: \"x\"; background-color: blue } :host::part(host-part) { margin-top: 3px } :host::before { margin-left: 4px }");
+  ASSERT_EQ(inner.st, GTEXT_CSS_OK);
+  Page pg;
+  const int h = pg.t.add(0, "x-host");
+  const int sc = pg.t.attach_shadow(h);
+  const int target = pg.t.add_in_shadow(sc, "div");
+  pg.t.e[target].parts.insert({h, "target"});
+  pg.t.e[target].parts.insert({h, "host-part"});
+  pg.open();
+  Index ix;
+  ASSERT_EQ(ix.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1), GTEXT_CSS_OK);
+  ASSERT_EQ(ix.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, ix, target, "color"), "-") << "`::part(target)` of the tree's own sheet matches no part of the tree";
+  EXPECT_EQ(win(pg, ix, target, "margin-top"), "3px") << "`:host::part()` does";
+  EXPECT_EQ(win(pg, ix, h, "background-color", "::before"), "-") << "`::before` alone is not the host's pseudo-element";
+  EXPECT_EQ(win(pg, ix, h, "margin-left", "::before"), "4px") << "`:host::before` is";
+  EXPECT_EQ(win(pg, ix, target, "background-color", "::before"), "blue") << "and it is the pseudo-element of the elements of the tree";
+}
+
 TEST(CssSheetScope, ThePositionsOfNthOfSDependOnTheScopeElement) {
   /* `div:nth-child(1 of :not(:scope))`: the members of `of S` change with the scoping root, and the index changes the root between records and between elements of one context. */
   Compiled c("@scope (div) { div:nth-child(1 of :not(:scope)) { color: red } }");
