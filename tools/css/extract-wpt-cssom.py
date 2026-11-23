@@ -58,7 +58,7 @@ SCRIPT_PAGES = []   # (rel, PageResult)
 
 TOUCH = re.compile(
     r'cssRules|insertRule|deleteRule|cssText|\.style\b|setProperty|getPropertyValue|getPropertyPriority|removeProperty|selectorText|CSSStyleSheet|adoptedStyleSheets|'
-    r'replaceSync|MediaList|matchMedia|getComputedStyle|CSS\.escape|\bsheet\b|styleSheets|CSSRule|CSSStyleDeclaration')
+    r'replaceSync|MediaList|matchMedia|getComputedStyle|test_all_shadows|CSS\.escape|\bsheet\b|styleSheets|CSSRule|CSSStyleDeclaration')
 
 # The reasons a page or a test is not read are codes of a closed set (tools/conformance/REASON_CODES), not sentences: the gate fails on a code outside it. Each code replaced one
 # sentence of the earlier free text, one to one (tools/conformance/css_ledger.py keeps the old sentence of each, and checks the mapping against the committed lists).

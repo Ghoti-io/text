@@ -449,7 +449,6 @@ css/css-animations/animate-with-background-color-oklch-002.html	1	animation-mode
 css/css-animations/animate-with-color-mix-2.html	1	animation-model
 css/css-animations/animate-with-color-mix.html	1	animation-model
 css/css-animations/animate-with-relative-color.html	1	animation-model
-css/css-animations/animation-base-response-003.html	1	unmodeled:dom-iterate-nodelist
 css/css-animations/animation-base-response-004.html	1	animation-model
 css/css-animations/animation-before-initial-box-construction-001.html	3	animation-model
 css/css-animations/animation-delay-008.html	1	reftest
@@ -458,7 +457,7 @@ css/css-animations/animation-delay-010.html	1	reftest
 css/css-animations/animation-important-001.html	9	animation-model
 css/css-animations/animation-important-with-transition.html	5	animation-model
 css/css-animations/animation-in-offscreen-iframe.html	1	animation-model
-css/css-animations/animation-iteration-count-010.html	1	unmodeled:generated-tests
+css/css-animations/animation-iteration-count-010.html	6	unmodeled:dom-element-dataset
 css/css-animations/animation-iteration-event-001.html	1	animation-model
 css/css-animations/animation-iteration-event-002.html	1	animation-model
 css/css-animations/animation-pseudo-dynamic-001.html	1	reftest
@@ -704,7 +703,6 @@ css/css-cascade/parsing/supports-import-parsing.html	24	unmodeled:js-destructure
 css/css-cascade/revert-layer-008.html	1	unmodeled:computed-read
 css/css-cascade/revert-rule-shadow.html	12	unmodeled:computed-read
 css/css-cascade/revert-rule-shadow.html	12	unmodeled:dom-or-layout
-css/css-cascade/revert-val-007.html	1	unmodeled:dom-iterate-nodelist
 css/css-cascade/revert-val-008.html	1	animation-model
 css/css-cascade/revert-val-009.html	1	animation-model
 css/css-cascade/revert-val-010.html	1	animation-model
@@ -1331,7 +1329,6 @@ css/css-fonts/font-shorthand-subproperties-reset.html	1	unmodeled:generated-test
 css/css-fonts/font-shorthand-subproperties-reset.html	13	unmodeled:statement-form
 css/css-fonts/font-size-computed-no-child.html	3	unmodeled:dom-element-contentDocument
 css/css-fonts/font-size-computed.html	2	unmodeled:host-window-innerWidth
-css/css-fonts/font-size-relative-across-calc-ff-bug-001.html	1	unmodeled:dom-iterate-nodelist
 css/css-fonts/font-style-angle.html	1	unmodeled:generated-tests
 css/css-fonts/font-synthesis-08.html	1	reftest
 css/css-fonts/font-variant-caps-invalidation-container-sizing.html	1	reftest
@@ -1851,7 +1848,7 @@ css/css-lists/container-list-items-crash.html	1	no-assertion
 css/css-lists/counter-set-002.html	1	reftest
 css/css-lists/crashtests/list-item-marker-list-style-type-change-crash.html	1	no-assertion
 css/css-lists/inherit-overwrites.html	2	unmodeled:host-to-string
-css/css-lists/li-counter-increment-computed-style.html	1	unmodeled:dom-iterate-nodelist
+css/css-lists/li-counter-increment-computed-style.html	1	unmodeled:dom-element-innerText
 css/css-lists/li-value-counter-reset-002.html	1	reftest
 css/css-lists/li-with-overflow-hidden-change-list-style-position-001.html	1	reftest
 css/css-lists/list-inside-contain.html	1	unmodeled:no-test-call
@@ -1937,8 +1934,7 @@ css/css-masking/parsing/mask-type-computed.html	2	scored-by:css-computed
 css/css-mixins/functions/at-function-cssom.html	1	unmodeled:generated-tests
 css/css-mixins/functions/at-function-cssom.html	19	unmodeled:sheet-script
 css/css-mixins/functions/at-function-cssom.html	18	unmodeled:statement-form
-css/css-mixins/functions/function-attr.html	1	unmodeled:dom-or-layout
-css/css-mixins/functions/function-attr.html	1	unmodeled:generated-tests
+css/css-mixins/functions/function-attr.html	19	unmodeled:dom-element-content
 css/css-mixins/functions/function-in-media.html	1	unmodeled:computed-read
 css/css-mixins/functions/function-invalidation.html	4	unmodeled:computed-value-expression
 css/css-mixins/functions/function-media-dynamic.html	1	unmodeled:computed-read
@@ -3609,7 +3605,6 @@ css/css-transitions/starting-style-cascade.html	6	unmodeled:computed-read
 css/css-transitions/starting-style-name-defining-rules.html	2	unmodeled:computed-read
 css/css-transitions/starting-style-revert-layer-cascade.html	2	unmodeled:computed-read
 css/css-transitions/starting-style-rule-none.html	1	unmodeled:computed-read
-css/css-transitions/transition-base-response-003.html	1	unmodeled:dom-iterate-nodelist
 css/css-transitions/transition-behavior-events.html	1	timing
 css/css-transitions/transition-cancel-elapsed-time-on-removal.html	1	animation-model
 css/css-transitions/transition-duration-shorthand.html	1	unmodeled:computed-read
@@ -5312,7 +5307,6 @@ css/cssom/getComputedStyle-insets-sticky.html	1	unmodeled:computed-read
 css/cssom/getComputedStyle-insets-sticky.html	1	unmodeled:statement-form
 css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	1	unmodeled:computed-value-expression
 css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	1	layout-geometry
-css/cssom/getComputedStyle-line-height.html	1	unmodeled:generated-tests
 css/cssom/getComputedStyle-logical-enumeration.html	1	unmodeled:js-iterate-nonarray
 css/cssom/getComputedStyle-mutations.html	1	unmodeled:dom-document-createAttribute
 css/cssom/getComputedStyle-mutations.html	1	unmodeled:dom-element-assign-href
@@ -5323,8 +5317,7 @@ css/cssom/getComputedStyle-pseudo-with-argument.html	2	unmodeled:generated-tests
 css/cssom/getComputedStyle-pseudo.html	16	unmodeled:computed-read
 css/cssom/getComputedStyle-pseudo.html	1	unmodeled:generated-tests
 css/cssom/getComputedStyle-resolved-colors.html	13	unmodeled:harness-assert_regexp_match
-css/cssom/getComputedStyle-resolved-min-max-clamping.html	1	unmodeled:dom-iterate-nodelist
-css/cssom/getComputedStyle-resolved-min-size-auto.html	1	unmodeled:generated-tests
+css/cssom/getComputedStyle-resolved-min-size-auto.html	16	unmodeled:computed-value-expression
 css/cssom/getComputedStyle-shadow-host.html	1	unmodeled:computed-read
 css/cssom/getComputedStyle-special-chars-crash.html	1	no-assertion
 css/cssom/getComputedStyle-width-scroll.tentative.html	1	unmodeled:computed-value-expression
@@ -5386,7 +5379,6 @@ css/cssom/style-attr-clone.html	1	reftest
 css/cssom/style-attr-update-across-documents.html	1	unmodeled:computed-read
 css/cssom/style-background-shorthand-overwrite.html	2	unmodeled:computed-read
 css/cssom/style-background-shorthand-overwrite.html	1	unmodeled:shared-state
-css/cssom/style-backgroundcolor-table-row.html	1	unmodeled:dom-iterate-nodelist
 css/cssom/style-color-values.html	1	unmodeled:computed-value-expression
 css/cssom/style-cssText-mutations.html	1	timing
 css/cssom/style-cssText-mutations.html	1	unmodeled:generated-tests

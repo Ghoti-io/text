@@ -244,6 +244,10 @@ def translate(op):
             return '%s = %s.%s;' % (E(r), E(a[2]), 'content' if a[3] == 'templateContent' else a[3])
         if how == 'byidin':
             return '%s = %s.getElementById(%s);' % (E(r), E(a[2]), jstr(a[3]))
+        if how == 'ftarget':
+            # css-mixins/resources/utils.js find_target([e]), as the helper writes it (the runner walks the tree itself)
+            return ('%s = (function find_target(elements) { for (let e of (elements ?? [])) { let t = e.id == "target" ? e : null; t ??= find_target(e.children); t ??= find_target(e.shadowRoot?.children); '
+                    'if (t) { return t; } } return null; })([%s]);') % (E(r), E(a[2]))
     if n == 'gcs':
         # with no pseudo-element the call has one argument: both browsers answer a root's rlh differently when an explicit undefined is passed
         return '%s = getComputedStyle(%s%s);' % (S(a[0]), E(a[1]), '' if a[2] == '' else ', ' + jstr(a[2]))

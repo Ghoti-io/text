@@ -1953,6 +1953,39 @@ static GTEXT_Markup_Node * child_at(GTEXT_Markup_Node * parent, int elements_onl
   return found;
 }
 
+/* css-mixins/resources/utils.js find_target([e]), as the helper writes it: an element with id=target in the element itself, else in its children (each by the same rule), else in the children of its open
+   shadow root. The helper recurses on the DOM without a bound; the depth here is bounded by the tree (a cycle is not possible) and by a limit that refuses a tree the helper would also exhaust. */
+static GTEXT_Markup_Node * find_target_in(world * w, GTEXT_Markup_Node * e, int depth) {
+  if (depth > 4096) {
+    return NULL;
+  }
+  const char * v;
+  size_t vl;
+  if (attr_get(e, "id", &v, &vl) && vl == 6 && memcmp(v, "target", 6) == 0) {
+    return e;
+  }
+  for (GTEXT_Markup_Node * c = first_child_of(e); c; c = gtext_markup_node_next_sibling(c)) {
+    if (is_element(c)) {
+      GTEXT_Markup_Node * t = find_target_in(w, c, depth + 1);
+      if (t) {
+        return t;
+      }
+    }
+  }
+  const shadow * sh = shadow_by_host(w, e);
+  if (sh && sh->open) {
+    for (GTEXT_Markup_Node * c = first_child_of(sh->root); c; c = gtext_markup_node_next_sibling(c)) {
+      if (is_element(c)) {
+        GTEXT_Markup_Node * t = find_target_in(w, c, depth + 1);
+        if (t) {
+          return t;
+        }
+      }
+    }
+  }
+  return NULL;
+}
+
 /* The document ops. Returns 1 when the op was one of these (its failure, if any, in *failure). */
 static int dom_op(world * w, const op * o, int * program_error, char ** failure) {
   const char * name = o->f[0];
@@ -7237,6 +7270,18 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         *program_error = 1;
         return fmt("elem nav %s is not known", what);
       }
+    }
+    else if (strcmp(how, "ftarget") == 0) {
+      /* elem R ftarget E: css-mixins/resources/utils.js find_target([E]) */
+      elem * from = find_elem(w, o->f[3]);
+      if (!from) {
+        *program_error = 1;
+        return fmt("the op elem names the element %s, which the program did not make", o->f[3]);
+      }
+      if (!from->node) {
+        return dups("TypeError: the element is null");
+      }
+      found = find_target_in(w, from->node, 0);
     }
     else {
       *program_error = 1;

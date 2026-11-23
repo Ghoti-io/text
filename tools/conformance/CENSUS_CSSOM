@@ -1,10 +1,10 @@
 # tools/css/census-wpt-script-pages.py: the pages of the pinned web-platform-tests css/ that touch the CSSOM IDL (and the pages whose rule vectors the extractor runs), with the
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
-# pages	5692
-# tests	28589
-# calls	15265
-# calls-differ-pages	1206
+# pages	5695
+# tests	28648
+# calls	15268
+# calls-differ-pages	1212
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/adjacent-to-relpos-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html	1	1	layout-geometry,reftest	
@@ -483,7 +483,7 @@ css/css-animations/animation-important-001.html	9	7	animation-model,computed,fun
 css/css-animations/animation-important-with-transition.html	5	5	animation-model,computed,function,timing	
 css/css-animations/animation-in-offscreen-iframe.html	1	1	animation-model,function,timing	/web-animations/testcommon.js
 css/css-animations/animation-iteration-count-009.html	4	4	computed,function,timing	support/testcommon.js
-css/css-animations/animation-iteration-count-010.html	1	1	computed,function,loop	
+css/css-animations/animation-iteration-count-010.html	6	1	computed,function,loop	
 css/css-animations/animation-iteration-count-calc.html	1	1	computed,function	
 css/css-animations/animation-iteration-event-001.html	1	1	animation-model,function,timing	
 css/css-animations/animation-iteration-event-002.html	1	1	animation-model,function,timing	
@@ -2142,11 +2142,12 @@ css/css-masking/parsing/mask-repeat-computed.html	22	22	computed	/css/support/co
 css/css-masking/parsing/mask-shorthand-serialization.html	4	4	function,loop	
 css/css-masking/parsing/mask-size-computed.html	16	16	computed	/css/support/computed-testcommon.js
 css/css-masking/parsing/mask-type-computed.html	2	2	computed	/css/support/computed-testcommon.js
+css/css-mixins/function-definition-scope.html	3	1	function,shadow	resources/utils.js
 css/css-mixins/function-property-context.html	4	1	computed,function,loop	
 css/css-mixins/functions/at-function-cssom.html	38	20	function,sheets	
 css/css-mixins/functions/at-function-parsing.html	93	2	function,sheets	
 css/css-mixins/functions/dashed-function-standard-property.html	4	4	computed,function	
-css/css-mixins/functions/function-attr.html	2	1	computed,function,loop	../resources/utils.js
+css/css-mixins/functions/function-attr.html	19	1	computed,function,loop	../resources/utils.js
 css/css-mixins/functions/function-container-dynamic.html	1	1	computed,function,loop	
 css/css-mixins/functions/function-container-self.html	1	1	computed,function	
 css/css-mixins/functions/function-container-style.html	2	2	computed,function	
@@ -2155,6 +2156,8 @@ css/css-mixins/functions/function-invalidation.html	4	4	computed,function,sheets
 css/css-mixins/functions/function-media-dynamic.html	1	1	computed,frame-or-popup,function,loop,timing	
 css/css-mixins/functions/function-shadow-animations.html	3	3	computed,function,shadow	../resources/utils.js
 css/css-mixins/functions/function-shadow-cache.html	1	1	computed,function,shadow	../resources/utils.js
+css/css-mixins/functions/function-shadow-container.html	3	1	function,shadow	../resources/utils.js
+css/css-mixins/functions/function-shadow.html	13	1	function,shadow	../resources/utils.js
 css/css-mixins/mixins/apply-nested-declarations.html	2	2	computed,function	
 css/css-mixins/mixins/apply-top-level.html	1	1	computed,function	
 css/css-mixins/mixins/apply-within-mixin.html	1	1	computed,function	
@@ -5194,7 +5197,7 @@ css/cssom/getComputedStyle-insets-sticky-container-for-abspos.html	2	1	computed
 css/cssom/getComputedStyle-insets-sticky.html	2	1	computed	
 css/cssom/getComputedStyle-layout-dependent-removed-ib-sibling.html	1	1	computed,function	
 css/cssom/getComputedStyle-layout-dependent-replaced-into-ib-split.html	1	1	computed,function,layout-geometry	
-css/cssom/getComputedStyle-line-height.html	1	1	computed,function,loop	
+css/cssom/getComputedStyle-line-height.html	4	1	computed,function,loop	
 css/cssom/getComputedStyle-live.html	1	1	computed,function	
 css/cssom/getComputedStyle-logical-enumeration.html	1	1	computed,function,loop	
 css/cssom/getComputedStyle-margins-roundtrip.html	4	4	computed,function	
@@ -5212,7 +5215,7 @@ css/cssom/getComputedStyle-pseudo-with-argument.html	2	2	computed,function,loop,
 css/cssom/getComputedStyle-pseudo.html	17	17	computed,function,loop,media,view-transition	
 css/cssom/getComputedStyle-resolved-colors.html	13	1	computed,function,loop	
 css/cssom/getComputedStyle-resolved-min-max-clamping.html	1	1	computed,function,loop	
-css/cssom/getComputedStyle-resolved-min-size-auto.html	1	1	computed,function,loop	
+css/cssom/getComputedStyle-resolved-min-size-auto.html	16	1	computed,function,loop	
 css/cssom/getComputedStyle-root-variables.html	1	1	computed,function	
 css/cssom/getComputedStyle-root.html	1	1	computed,function	
 css/cssom/getComputedStyle-shadow-host.html	1	1	computed,custom-element,function,shadow	

@@ -39,6 +39,21 @@ CASES = os.path.join(HERE, 'eval-corpus', 'cases.txt')
 
 # name, file, text (exactly once), replacement: the planted defects of the evaluator
 PLANTS = [
+    ('offline-list-counts-the-elements-of-a-templates-content', 'cssom_eval.py',
+     "        if not declarative and not self.template_depth:\n",
+     "        if not declarative:\n"),
+    ('offline-list-is-made-after-the-script-changed-the-tree', 'cssom_eval.py',
+     "or interp.mutated or interp.stale:\n        return None",
+     "or False:\n        return None"),
+    ('offline-list-takes-an-element-without-the-attribute', 'cssom_eval.py',
+     "all(n.lower() in attrs for n in names)",
+     "True"),
+    ('offline-attribute-with-no-value-is-not-the-empty-string', 'cssom_eval.py',
+     "                return el.attrs[a[0].lower()] or ''\n",
+     "                return el.attrs[a[0].lower()]\n"),
+    ('offline-list-takes-the-length-of-the-runtime-list', 'cssom_eval.py',
+     "            if lst.known is not None:\n                return float(len(lst.known))\n",
+     "            if False:\n                return float(len(lst.known))\n"),
     ('armed-wait-not-written-where-it-was-called', 'cssom_eval.py',
      "        it.ops.insert(w.op_pos, ('earm', w.watcher.name,",
      "        it.ops.insert(len(it.ops), ('earm', w.watcher.name,"),

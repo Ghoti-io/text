@@ -1731,3 +1731,48 @@ test(() => { document.getAnimations().forEach((a) => { n++; }); }, "a variable o
 test(() => { document.getAnimations().forEach((a) => { o.x = 1; }); }, "a member of another object");
 test(() => { document.getAnimations().forEach((a, i) => { a.pause(); }); }, "an index");
 </script>
+=== a-list-of-the-documents-elements-by-a-simple-selector-is-known-offline
+tests 3
+name 0 first
+name 1 second one
+has qsa|l1|doc|div[data-name]
+has elem|e2|list|l1|0$
+has elem|e4|list|l1|2$
+---
+<!DOCTYPE html><title>t</title><div data-name="first"></div><div data-other="x"></div><template><div data-name="in a template"></div></template>
+<div data-name="second one"><template shadowrootmode=open><div data-name="in a shadow root"></div></template></div><p data-name></p><div data-name></div><script>
+const hosts = document.querySelectorAll("div[data-name]");
+for (const h of hosts) { test(() => { assert_true(h.id === ""); }, h.getAttribute("data-name")); }
+</script>
+=== the-length-of-an-offline-list-and-an-absent-attribute
+tests 2
+name 0 2
+name 1 null
+---
+<!DOCTYPE html><title>t</title><b class=k x=1></b><b x=2></b><script>
+const l = document.querySelectorAll("b[x]");
+test(() => { assert_equals(l.length, 2); }, String(l.length));
+test(() => { assert_equals(l[0].getAttribute("x"), "1"); }, String(l[0].getAttribute("nope")));
+</script>
+=== a-list-made-after-the-script-changed-the-tree-is-not-known-offline
+tests 0
+unread
+---
+<!DOCTYPE html><title>t</title><div data-name="a"></div><script>
+document.body.appendChild(document.createElement("div"));
+for (const h of document.querySelectorAll("div[data-name]")) { test(() => { assert_true(true); }, "x"); }
+</script>
+=== a-selector-the-markup-cannot-answer-is-not-known-offline
+tests 0
+unread
+---
+<!DOCTYPE html><title>t</title><div class=a></div><div class=a></div><script>
+for (const h of document.querySelectorAll("div.a")) { test(() => { assert_true(true); }, "x"); }
+</script>
+=== an-attribute-with-no-value-of-an-offline-element-reads-as-the-empty-string
+tests 1
+---
+<!DOCTYPE html><title>t</title><div data-name></div><script>
+const l = document.querySelectorAll("div[data-name]");
+test(() => { assert_equals(l[0].getAttribute("data-name"), ""); assert_equals(l[0].getAttribute("data-x"), null); }, "bare");
+</script>

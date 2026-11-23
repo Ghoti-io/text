@@ -427,6 +427,7 @@ class HostElem(Host):
         self.root = root   # the node is a shadow root (what attachShadow() and .shadowRoot gave): the members of a DocumentFragment that an element has not
         self.props = {}    # the properties the page gave the object itself (``target.measure = function () {...}``): see EXPANDO
         self.tag = None    # the tag the script made it with, when it made it
+        self.attrs = None  # the attributes the markup gave it (a dict: a name with no value is None), for an element of a list known offline; valid while the program has not changed an attribute
 
 
 class HostCell(Host):
@@ -485,11 +486,12 @@ class HostList(Host):
     """A NodeList or an HTMLCollection, indexed at run time (its length is not known offline): the elements a selector matches (``kind`` 'qsa'), or the children of a node ('elements': `children`,
     'nodes': `childNodes`)."""
 
-    def __init__(self, root, selector, kind='qsa'):
+    def __init__(self, root, selector, kind='qsa', known=None):
         Host.__init__(self, 'list')
         self.root = root
         self.selector = selector
         self.kind = kind
+        self.known = known   # for a static list of the document made while the markup is as the page has it: the attributes (a dict each) of the elements the selector matches, in tree order; the length is then known offline
 
 
 class HostDoc(Host):
@@ -750,6 +752,7 @@ class Interp:
         self.poisoned = False
         self.try_depth = 0
         self.ids = set(ids)
+        self.doc_elements = []     # (tag, attrs) of the elements of the document's tree the script can see, from the markup (a page's lists of elements by selector are known offline while nothing has changed the tree)
         self.template_ids = set()  # the ids, among those, of elements that are templates: `.content` of one is its fragment
         self.empty_ids = set()     # the ids, among those, of elements with nothing in them (no element, no text): taking one out of the tree, or changing it, cannot move a template
         self.template_inner_ids = 0   # elements with an id inside a template (the page's: a clone of a template's content can give the document an element with an id)
@@ -781,12 +784,13 @@ class Interp:
             self.mutated = True
         self.ops.append(tuple(str(f) for f in fields))
 
-    def enter_script(self, end, visible_ids, visible_templates=(), visible_empty=()):
+    def enter_script(self, end, visible_ids, visible_templates=(), visible_empty=(), visible_elements=()):
         """A script is about to run. The document it sees is the markup up to and including its own end tag (the parser has inserted the script element and no more): the runner
         parses that prefix (``doc``), which is possible while the program has not changed the tree, since a parse of a longer prefix would lose the change."""
         self.ids = set(visible_ids)
         self.template_ids = set(visible_templates)
         self.empty_ids = set(visible_empty)
+        self.doc_elements = list(visible_elements)
         self.ops.append(('script', str(end)))
         if self.extent == end:
             self.stale = False
@@ -937,9 +941,20 @@ class Interp:
             scope.vars['query_is_css_parseable'] = Native(self.n_query_is_css_parseable, 'query_is_css_parseable')
         for name, native in (('waitForAnimationFrames', self.n_waitForAnimationFrames), ('waitForNextFrame', self.n_waitForNextFrame), ('assert_end_event_batch_equal', self.n_assert_end_event_batch_equal),
                              ('assert_frames_equal', self.n_assert_frames_equal), ('assert_frame_lists_equal', self.n_assert_frame_lists_equal), ('armTimeoutWhenReady', self.n_armTimeoutWhenReady),
-                             ('assert_own_property', self.n_assert_own_property)):
+                             ('assert_own_property', self.n_assert_own_property), ('find_target', self.n_find_target)):
             if isinstance(scope.vars.get(name), Func):
                 scope.vars[name] = Native(native, name)
+
+    def n_find_target(self, interp, this, a):
+        """css-mixins/resources/utils.js `find_target([element])`: the first element with `id=target` in the element, its light tree and, below each element, its open shadow tree (depth first, the children before the
+        shadow root). A recursion on what the document has (``e.id``, ``e.children``, ``e.shadowRoot``) is what the evaluator does not fold: the runner walks the tree (`elem N ftarget E`), and the replay writes
+        the helper's own function."""
+        self.need_dom()
+        if len(a) != 1 or not isinstance(a[0], JArr) or len(a[0]) != 1 or not isinstance(a[0][0], HostElem) or a[0][0].root:
+            raise Unmodeled('helper-find_target-arguments')
+        n = self.new_node('e')
+        self.emit('elem', n, 'ftarget', a[0][0].name)
+        return HostElem(n, True)
 
     def n_assert_end_event_batch_equal(self, interp, this, a):
         """helper.js `assert_end_event_batch_equal(evts, propertyNames, elapsedTimes, pseudoElement = '')`: the events and the expectations are sorted by property name and compared one by one. The sort of the
@@ -1965,6 +1980,8 @@ class Interp:
                 seq = list(it)
             elif isinstance(it, JObj) and it.get('__entries__') is not None:
                 seq = list(it['__entries__'])
+            elif isinstance(it, HostList) and it.kind == 'static' and it.known is not None:
+                seq = [list_get(self, it, str(i), False) for i in range(len(it.known))]   # the elements the markup has, each one an `elem` of the list at its index
             else:
                 raise Unmodeled('js-iterate-nonarray' if not isinstance(it, HostList) else 'dom-iterate-nodelist')
             for v in seq:
@@ -3293,7 +3310,23 @@ def query_all(interp, root, a):
         raise Unmodeled('host-querySelectorAll-argument')
     n = interp.new_node('l')
     interp.emit('qsa', n, root, a[0])
-    return HostList(n, None, 'static')
+    return HostList(n, None, 'static', offline_matches(interp, root, a[0]))
+
+
+# The selectors whose matches in the page's own markup the evaluator can list: an optional type and attribute-presence tests (`div[data-name]`, `[data-x][data-y]`). The count and the attributes are
+# those of the markup the page was parsed from; they are used while the program has not changed the tree or an attribute (MUTATING_OPS), and a mismatch with the document the runner holds is seen
+# by the page record (the browsers' list of the page's test names) and the replay (the browsers run the same indexes).
+OFFLINE_SELECTOR = re.compile(r'([A-Za-z][A-Za-z0-9]*)?((?:\[[A-Za-z][A-Za-z0-9_-]*\])*)')
+
+
+def offline_matches(interp, root, selector):
+    """The attributes of the elements of the document that ``selector`` matches, in tree order, or None when the evaluator cannot know them (another root or selector, a script that has changed the tree)."""
+    m = OFFLINE_SELECTOR.fullmatch(selector.strip())
+    if root != 'doc' or m is None or not selector.strip() or interp.mutated or interp.stale:
+        return None
+    tag = m.group(1)
+    names = re.findall(r'\[([A-Za-z][A-Za-z0-9_-]*)\]', m.group(2) or '')
+    return [attrs for t, attrs in interp.doc_elements if (tag is None or t == tag.lower()) and all(n.lower() in attrs for n in names)]
 
 
 def list_get(interp, lst, key, for_call):
@@ -3301,6 +3334,10 @@ def list_get(interp, lst, key, for_call):
         n = interp.new_node('e')
         if lst.kind == 'static':
             interp.emit('elem', n, 'list', lst.root, key)
+            if lst.known is not None and int(key) < len(lst.known):
+                el = HostElem(n)
+                el.attrs = lst.known[int(key)]
+                return el
         elif lst.kind == 'qsa':
             interp.emit('elem', n, 'qsa', lst.root, lst.selector, key)
         else:
@@ -3310,6 +3347,8 @@ def list_get(interp, lst, key, for_call):
         r = interp.new_reg()
         if lst.kind == 'static':
             interp.emit('llen', r, lst.root)
+            if lst.known is not None:
+                return float(len(lst.known))
         elif lst.kind == 'qsa':
             interp.emit('qlen', r, lst.root, lst.selector)
         else:
@@ -3638,6 +3677,11 @@ def elem_get(interp, el, key, for_call):
             r = i.new_reg()
             if not a or not isinstance(a[0], str):
                 raise Unmodeled('host-getAttribute-argument')
+            if el.attrs is not None and not i.mutated:
+                # an element of a list made from the markup: its attributes are what the markup says (a name with no value reads as the empty string, an absent one as null)
+                if a[0].lower() not in el.attrs:
+                    return None
+                return el.attrs[a[0].lower()] or ''
             i.emit('getattr', r, el.name, a[0])
             return Rt(r, 'sn')
         return BoundMethod(f)
@@ -5149,6 +5193,7 @@ class PageScan(html.parser.HTMLParser):
         self.title = None        # the data of the first text node of the first <title>, as testharness.js reads it
         self.in_title = False
         self.title_buf = []
+        self.doc_elements = []   # (element ordinal, tag, attrs dict) of the elements of the document's own tree, in tree order: not those of a template's content (a declarative root's included)
 
     def handle_decl(self, decl):
         if decl.lower().startswith('doctype'):
@@ -5169,6 +5214,8 @@ class PageScan(html.parser.HTMLParser):
             self.title_buf = []
         self.elements += 1
         declarative = tag == 'template' and (a.get('shadowrootmode') or '').lower() in ('open', 'closed')
+        if not declarative and not self.template_depth:
+            self.doc_elements.append((self.elements, tag, a))
         if tag == 'template':
             self.template_depth += 1
             if not declarative:
@@ -5320,7 +5367,7 @@ def evaluate_page(rel, text, wpt=None):
                     return unread('helper-edit-stale')   # the pin moved: the edit no longer finds its text
                 source = source.replace(old, new)
             attrs = {}
-        it.enter_script(len(text[:end].encode('utf-8', 'surrogatepass')), [i for i, pos in scan.id_positions if pos <= mark], [i for i, pos in scan.template_ids if pos <= mark], [i for i, pos in scan.empty_id_positions if pos <= mark])
+        it.enter_script(len(text[:end].encode('utf-8', 'surrogatepass')), [i for i, pos in scan.id_positions if pos <= mark], [i for i, pos in scan.template_ids if pos <= mark], [i for i, pos in scan.empty_id_positions if pos <= mark], [(t, a) for o, t, a in scan.doc_elements if o <= mark])
         try:
             prog = J.parse_program(source)
         except Exception:

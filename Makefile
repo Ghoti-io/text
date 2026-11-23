@@ -2712,7 +2712,12 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
 CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=2428 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=8807 CSS_CSSOM_SCRIPT_MIN_PAGES=792 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=840 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+	CSS_CSSOM_SCRIPT_MIN_SCORED=8831 CSS_CSSOM_SCRIPT_MIN_PAGES=800 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=845 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+# What moved with the lists of the page's own elements (`document.querySelectorAll('div[data-name]')` is read from the markup while nothing has changed the tree, so a loop over it makes its tests when the
+# page is read) and the tree-scoped names of the other at-rules: the floors of scored tests and pages go UP, from 8,807 tests of 792 pages to 8,831 of 800 (css-mixins' function-shadow.html, -container.html
+# and function-definition-scope.html are read, and seven pages that loop over a list of elements, such as css-transitions' transition-base-response-003.html); the layout ceiling goes up by five, 840 to
+# 845 (two container-size tests of function-shadow-container.html and the `width` and `min-width` reads of pages that were unread); the defect ceiling stays 0: two library defects the new pages found are fixed
+# (a transition's value at its start time, `*::part()` of the host's own tree), and the exceptions of the old reading are gone (attr-security-transition-interpolated #0 and #2, multiple-scopes #8).
 # What moved with the tree-scoped names (shadow trees: `@function`, `@mixin`, `@keyframes`, `@scope (:host)`, the tree-counting functions): the ceiling of defects goes DOWN from 8 to 0 (scope-shadow #0..#5,
 # keyframes-006 #0 and tree-scoped-sibling-function #0 pass), and the floors go UP from 8,805 tests of 791 pages to 8,807 of 792: css-mixins/functions/function-shadow-animations.html (Chromium passes all three,
 # Firefox has no `@function`) and function-shadow-cache.html are read now that css-mixins' utils.js is a modeled helper; the layout ceiling goes up by their two `width` tests (838 to 840).
