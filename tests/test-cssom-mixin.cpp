@@ -678,6 +678,15 @@ TEST(CssomMixinOom, EveryAllocationOfTheTextAndTheMembersFailsCleanly) {
       else {
         EXPECT_EQ(st, GTEXT_CSS_E_OOM) << n;
       }
+      for (const Rule * r : {&m, &a}) {
+        st = gtext_cssom_rule_get_attribute(r->r, "name", 4, &name, &len, &is_null);
+        if (st == GTEXT_CSS_OK) {
+          EXPECT_EQ(take(doc.core(), name), r == &m ? "--m" : "--m") << n;
+        }
+        else {
+          EXPECT_EQ(st, GTEXT_CSS_E_OOM) << n;
+        }
+      }
       done = !fa.failed;
       fa.disarm();
       if (!done) {
