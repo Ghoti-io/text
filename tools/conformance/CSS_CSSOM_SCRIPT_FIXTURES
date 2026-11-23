@@ -1,4 +1,4 @@
-# tools/conformance/CSS_CSSOM_SCRIPT_FIXTURES: programs written by hand for the runner of the scoring interpreter (tools/conformance/css_cssom_script_suite.c), each with the result its tests have to give (`#expect page index PASS|FAIL`). They are run by the CSSOM gate (every run) and by the planted defects of the runner (tools/css/plant-script.py), which is how a defect in the parts of the runner that no page of the suite is sensitive to (the document a script sees, the carrying of elements and declarations over a new parse) is seen to fail. Not pages of the pin.
+# tools/conformance/CSS_CSSOM_SCRIPT_FIXTURES: programs written by hand for the runner of the scoring interpreter (tools/conformance/css_cssom_script_suite.c), each with the result its tests have to give (`#expect page index PASS|FAIL`). They are run by the CSSOM gate (every run) and by the planted defects of the runner (tools/css/plant-script.py), which is how a defect in the parts of the runner that no page of the suite is sensitive to (the document a script sees, the carrying of elements and declarations over a new parse) is seen to fail. Not pages of the pin. The four `...-is-layout` fixtures read the layout-bound value before the test and derive from it inside the test: a read inside a test marks the test itself, so only a read outside it is seen through the register's own taint (which is what the plants of calc, pfloat, scat and isnan remove).
 P	fixture/prefix-hides-what-follows-the-script	0	2
 H	<!DOCTYPE html><div id=a></div><script></script><div id=b></div><script></script>
 O	script	48
@@ -672,10 +672,10 @@ P	fixture/a-number-parsed-from-a-layout-value-is-layout	0	1
 H	<!DOCTYPE html><div id=a></div><script></script>
 O	script	49
 O	doc	49
-O	test	0	t
 O	elem	e1	byid	a
 O	gcs	s1	e1	
 O	sattr	r1	s1	marginLeft
+O	test	0	t
 O	pfloat	r2	r:r1
 O	assert_equals	r:r2	n:0	
 O	cleanup
@@ -685,10 +685,10 @@ P	fixture/a-calculation-on-a-layout-value-is-layout	0	1
 H	<!DOCTYPE html><div id=a></div><script></script>
 O	script	49
 O	doc	49
-O	test	0	t
 O	elem	e1	byid	a
 O	gcs	s1	e1	
 O	sattr	r1	s1	marginLeft
+O	test	0	t
 O	pfloat	r2	r:r1
 O	calc	r3	+	n:1	r:r2
 O	assert_equals	r:r3	n:1	
@@ -699,10 +699,10 @@ P	fixture/a-string-made-of-a-layout-value-is-layout	0	1
 H	<!DOCTYPE html><div id=a></div><script></script>
 O	script	49
 O	doc	49
-O	test	0	t
 O	elem	e1	byid	a
 O	gcs	s1	e1	
 O	sattr	r1	s1	marginLeft
+O	test	0	t
 O	scat	r2	s:[	r:r1	s:]
 O	assert_equals	r:r2	s:[0px]	
 O	cleanup
@@ -712,10 +712,10 @@ P	fixture/isnan-of-a-layout-value-is-layout	0	1
 H	<!DOCTYPE html><div id=a></div><script></script>
 O	script	49
 O	doc	49
-O	test	0	t
 O	elem	e1	byid	a
 O	gcs	s1	e1	
 O	sattr	r1	s1	marginLeft
+O	test	0	t
 O	pfloat	r2	r:r1
 O	isnan	r3	r:r2
 O	assert_false	r:r3	
@@ -749,3 +749,26 @@ O	cleanup
 O	end
 #expect	fixture/a-foreach-runs-its-body-for-each-animation-of-the-list	0	PASS
 #expect	fixture/a-foreach-runs-its-body-for-each-animation-of-the-list	1	FAIL
+P	fixture/a-frame-runs-the-callbacks-its-listeners-queued	0	1
+H	<!DOCTYPE html><style>@keyframes a { from { width: 1px } to { width: 2px } } #d { animation: a 1s 3 linear }</style><div id=d></div><script></script>
+O	script	149
+O	doc	149
+O	test	0	a frame that is not a wait runs the callbacks its listeners queued
+O	ptest
+O	elem	e1	byid	d
+O	cnew	c1	a	
+O	cnew	c2	a	
+O	hl	h1	e1	animationiteration	r1	r2	r3	r4
+O	hraf
+O	hpush	c1	r:r3
+O	hend
+O	hpush	c2	r:r2
+O	hend
+O	advance	3000
+O	hrm	h1
+O	carr	c1	2	n:1	n:2	the callbacks of the frames before the end ran, each with its event
+O	carr2	c1	c1	
+O	carr	c2	2	s:a	s:a	the body ran at every dispatch
+O	cleanup
+O	end
+#expect	fixture/a-frame-runs-the-callbacks-its-listeners-queued	0	PASS
