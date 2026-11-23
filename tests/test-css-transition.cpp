@@ -187,6 +187,34 @@ TEST(CssTransition, TheCurrentValueIsTheStartValueInTheDelayAndTheInterpolationA
 
 /* "Define the combined duration of the transition as the sum of max(matching transition duration, 0s) and the matching transition delay": a combined duration that is not greater than 0s
    starts nothing, and a negative delay starts a transition that is part way through. */
+TEST(CssTransition, TheTimingFunctionAppliesFromTheFirstInstantOfTheActivePhase) {
+  /* Transitions 2 makes a transition an Animation whose effect has the duration, the start delay and the timing function (and a fill of both): the active phase begins at the start time, with
+     the output of the function for input 0, so `steps(2, start)` has jumped by then (css-transitions/transition-base-response-003.html: 15px at the moment the transition starts, in both
+     browsers). Level 1's "at or before the start time, the start value" is for the delay phase, where the before flag is set and the same function gives 0. */
+  Tx jump;
+  const std::string steps = "transition: opacity 10s steps(2, start); opacity: 1";
+  ASSERT_EQ(jump.event("opacity: 0", steps, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(jump.shown(steps, "opacity", 0), "0.5") << "the jump is applied as the transition starts";
+  EXPECT_EQ(jump.shown(steps, "opacity", 4999), "0.5");
+  EXPECT_EQ(jump.shown(steps, "opacity", 5000), "1") << "the second step";
+  Tx delayed;
+  const std::string later = "transition: opacity 10s steps(2, jump-start) 2s; opacity: 1";
+  ASSERT_EQ(delayed.event("opacity: 0", later, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(delayed.shown(later, "opacity", 1000), "0") << "in the delay phase the before flag is set: the start value";
+  EXPECT_EQ(delayed.shown(later, "opacity", 1999), "0");
+  EXPECT_EQ(delayed.shown(later, "opacity", 2000), "0.5") << "and the jump is there at the start time";
+  Tx end;
+  const std::string endstep = "transition: opacity 10s steps(2, end); opacity: 1";
+  ASSERT_EQ(end.event("opacity: 0", endstep, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(end.shown(endstep, "opacity", 0), "0") << "a function that does not jump at 0 starts at the start value";
+  EXPECT_EQ(end.shown(endstep, "opacity", 5000), "0.5");
+  Tx points;
+  const std::string pts = "transition: opacity 10s linear(0.5, 1) 2s; opacity: 1";
+  ASSERT_EQ(points.event("opacity: 0", pts, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(points.shown(pts, "opacity", 1000), "0.5") << "the effect fills backwards: a first point above 0 applies in the delay phase";
+  EXPECT_EQ(points.shown(pts, "opacity", 2000), "0.5");
+  EXPECT_EQ(points.shown(pts, "opacity", 7000), "0.75");
+}
 TEST(CssTransition, TheCombinedDurationDecidesAndANegativeDelayStartsPartWayThrough) {
   Tx zero;
   ASSERT_EQ(zero.event("opacity: 0", "transition: opacity 0s; opacity: 1", 0), GTEXT_CSS_OK);

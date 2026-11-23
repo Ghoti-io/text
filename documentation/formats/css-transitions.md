@@ -95,13 +95,15 @@ The library has no pending play task, so a transition's first frame sees its rea
 `@starting-style` is the style options' `starting_style` flag, and the tracker uses it: an element that has no before-change style at a style change event (its first, or the first after it was not rendered or left
 the document) is compared with its **starting style** (`gtext_cssom_document_starting_style()`: the after-change style with the rules under `@starting-style` in addition, which "cascade as any other grouped style
 rules without introducing any new ordering", so they do not necessarily win, and which it alone is made with, its ancestors being made without, as "starting style inherits from the parent's after-change style").
-Only a document whose rule index has an `@starting-style` rule (`gtext_css_rule_index_has_starting_style()`) computes the second style. The current value of a transition at its start time is its start value
-(Transitions 1: "at or before the start time"), so a transition from the starting style that has no delay reads the starting value until time passes, as the text says and both browsers do not for a timing function
-that jumps at 0.
+Only a document whose rule index has an `@starting-style` rule (`gtext_css_rule_index_has_starting_style()`) computes the second style. The current value of a transition is the value of the effect of the
+Animation that holds it (Transitions 2: the duration, the start delay and the timing function are the effect's, and the Animation is applied at the Transitions level of the cascade). In the delay phase (before
+the start time) the progress is the timing function's output for input 0 with the before flag set, which is 0 for every function but a few (`linear(0.5, 1)`); the active phase begins at the start time with
+the output for input 0, so a transition that has no delay and a function that jumps at 0 (`steps(2, start)`) has jumped by the time it starts, as both browsers answer; from the end time the end value
+applies. Transitions 1's "at or before the start time, the start value" is the delay phase.
 The specification builds the after-change style from the *before-change* `animation-*` values; this library asks the two styles which properties an animation applies, which agrees for every
 property an animation applies in both and differs when an animation starts or ends in the same event as a change of the property it did not apply before.
 
 A custom property that transitions from or to a value that an `attr()` made keeps the taint of Values 5, "attr() security": the transition remembers, for its start and its end value, whether the style's value was
-tainted (`gtext_css_custom_value_tainted()`), `gtext_css_transition_current_tainted()` says whether the current value at a time is (the start value at or before the start time, the end value from the end time, and
+tainted (`gtext_css_custom_value_tainted()`), `gtext_css_transition_current_tainted()` says whether the current value at a time is (the start value in the delay phase when the function is 0 there, the end value from the end time, and
 a value made of both when either was), and the sampler declares the current value as a tainted declaration, which computes to a tainted custom value. A `url()` made of it (`image-set(var(--s))`) is invalid at
 computed-value time, as it is for the value itself.

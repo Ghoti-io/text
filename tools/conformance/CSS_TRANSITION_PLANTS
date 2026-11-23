@@ -16,7 +16,7 @@ reversal-negative-delay-not-scaled	css_transition.c	const double start_time = ti
 retarget-starts-from-the-before-change-value	css_transition.c	st = make_tr(w, reg, k, cur, cl, at, atl, cur, cl, timing, lt, texact, lte, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);	st = make_tr(w, reg, k, at, atl, at, atl, cur, cl, timing, lt, texact, lte, time_ms, time_ms + delay, time_ms + delay + d0, 1.0, allow_discrete, old_live ? tr_tainted_at(&old, old_time) : old.end_tainted, at_tainted);	transition
 discrete-property-always-transitions	css_transition.c	    if (discrete_type) {\n      *out = allow_discrete;	    if (discrete_type) {\n      *out = true;	transition
 animated-property-starts-a-transition	css_transition.c	const bool animated = animation_applied(after, k) || (before && animation_applied(before, k));	const bool animated = false;	transition
-timing-function-not-applied	css_transition.c	const double p = gtext_css_easing_output(easing, (time_ms - t->start_time) / (t->end_time - t->start_time), false);	const double p = (gtext_css_easing_free(easing), (time_ms - t->start_time) / (t->end_time - t->start_time));	transition
+timing-function-not-applied	css_transition.c	    p = gtext_css_easing_output(easing, (time_ms - t->start_time) / (t->end_time - t->start_time), false);	    p = (time_ms - t->start_time) / (t->end_time - t->start_time);	transition
 version-not-bumped-by-an-update	css_transition.c	set_take(set, w);\n    set->version++;	set_take(set, w);	transition
 transition-sampled-over-an-animation	css_anim_sample.c	    if (animated_here) {\n      continue;	    if (0) {\n      continue;	transition
 transition-sampled-after-its-end	css_anim_sample.c	if (!gtext_css_transition_set_in_effect_at(tr->set, i, tr->time_ms) || (!custom && !animatable(&s, t.property))) {	if ((!custom && !animatable(&s, t.property))) {	transition
@@ -81,3 +81,5 @@ join-cancel-reports-the-last-frame-not-the-cancel	css_transition.c	tr_active_bot
 tracker-step-makes-the-animations-arrays-after-the-transitions-update	cssom_computed.c	  if (st == GTEXT_CSS_OK) {\n    st = gtext_anim_css_set_reserve(e->anims, list);\n  }	  if (st == GTEXT_CSS_OK) {\n    st = GTEXT_CSS_OK;\n  }	animworld
 tracker-unrender-cancels-the-transitions-before-it-has-the-animations-arrays	cssom_computed.c	GTEXT_CSS_Status st = gtext_anim_css_set_reserve(e->anims, NULL);\n    if (st == GTEXT_CSS_OK) {\n      st = gtext_css_transition_set_cancel_all(e->set, t->time_ms);	GTEXT_CSS_Status st = GTEXT_CSS_OK;\n    if (st == GTEXT_CSS_OK) {\n      st = gtext_css_transition_set_cancel_all(e->set, t->time_ms);	animworld
 
+start-instant-has-no-jump	css_transition.c	    p = t->p_start;	    p = t->p_before;	transition
+delay-phase-ignores-the-before-flag	css_transition.c	      t.p_before = gtext_css_easing_output(easing, 0.0, true);	      t.p_before = gtext_css_easing_output(easing, 0.0, false);	transition

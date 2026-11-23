@@ -51,6 +51,8 @@ typedef struct {
   char * timing; size_t lt;   ///< the matching timing function, serialized as CSSOM shows it (at most six decimals of a number)
   char * texact; size_t lte;  ///< the same with every digit of every number, which is what the progress is computed from; NULL when it is the same text (the page gave at most six decimals)
   double start_time, end_time, rsf;
+  double p_before;            ///< the output of the timing function in the delay phase (the effect has a fill of both: progress 0 with the before flag set), which is not 0 for a few functions (`linear(0.5, 1)`)
+  double p_start;             ///< its output at the first instant of the active phase (progress 0 with the flag clear): 0.5 for `steps(2, start)`, the jump that applies as the transition starts
   bool allow_discrete;
   char * pname; size_t lpn;   ///< the expanded transition property name (owned)
   uint64_t id, generation;
@@ -690,14 +692,16 @@ static size_t done_find(const GTEXT_CSS_Transition_Set * s, pkey k) {
 
 /* ---- the current value --------------------------------------------------------------------------------------------------------------------------- */
 
-/// The current value of a transition at a time: "If the current time is at or before the start time of the transition (that is, during the delay phase of the transition), the current
-/// value is a specified style that will compute to the start value of the transition. If the current time is after the start time ... the result of interpolating the property using ...
-/// p: the output of the timing function for input (current time - start time) / (end time - start time)".
+/// The current value of a transition at a time. Transitions 2 defines a transition by the Animation it makes (the effect has the transition's duration, start delay and timing function, and a fill of
+/// both), so the value is the effect's at the time and not Level 1's "at or before the start time, the start value": in the delay phase the progress is the timing function's output with the before
+/// flag set (0 for every function but a few: `linear(0.5, 1)`), at the first instant of the active phase it is the output for input 0 (the jump of `steps(2, start)`, which both browsers apply
+/// as the transition starts: css-transitions/transition-base-response-003.html), after that the output for (current time - start time) / (end time - start time), and from the end time on the
+/// end value. A transition with no duration has the start value until its start time and the end value from it.
 static GTEXT_CSS_Status tr_current(const GTEXT_CSS_Compute_Context * cc, const GTEXT_CSS_Computed_Style * style, const tr_t * t, double time_ms, const GTEXT_Allocator * alloc, char ** text,
     size_t * length) {
   const GTEXT_Allocator * a = alloc ? alloc : &cc->alloc;
-  if (time_ms <= t->start_time || t->end_time <= t->start_time) {
-    if (time_ms < t->end_time || t->end_time > t->start_time) {
+  if (t->end_time <= t->start_time) {
+    if (time_ms < t->end_time) {
       *text = dupn(a, t->start, t->ls);
       *length = t->ls;
     }
@@ -712,13 +716,19 @@ static GTEXT_CSS_Status tr_current(const GTEXT_CSS_Compute_Context * cc, const G
     *length = t->le;
     return *text ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
-  GTEXT_CSS_Easing * easing = NULL;
-  GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(cc), a, tr_timing_text(t), tr_timing_length(t), &easing);
-  if (st != GTEXT_CSS_OK) {
-    return st;
+  double p = t->p_before;
+  if (time_ms >= t->start_time) {
+    p = t->p_start;
   }
-  const double p = gtext_css_easing_output(easing, (time_ms - t->start_time) / (t->end_time - t->start_time), false);
-  gtext_css_easing_free(easing);
+  if (time_ms > t->start_time) {
+    GTEXT_CSS_Easing * easing = NULL;
+    GTEXT_CSS_Status st = css_easing_from_text(gtext_css_compute_context_registry(cc), a, tr_timing_text(t), tr_timing_length(t), &easing);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    p = gtext_css_easing_output(easing, (time_ms - t->start_time) / (t->end_time - t->start_time), false);
+    gtext_css_easing_free(easing);
+  }
   bool discrete = false;
   return css_blend_key_text(cc, style, t->prop, t->cname, t->lcn, t->start, t->ls, t->end, t->le, p, a, text, length, &discrete);
 }
@@ -727,11 +737,17 @@ static GTEXT_CSS_Status tr_current(const GTEXT_CSS_Compute_Context * cc, const G
 /// interpolation, or a discrete flip between them) is tainted when either was: "the substitution value of an arbitrary substitution function is attr()-tainted as a whole if any
 /// attr()-tainted values were involved in creating it" (Values 5, attr() security). The branches are those of tr_current().
 static bool tr_tainted_at(const tr_t * t, double time_ms) {
-  if (time_ms <= t->start_time || t->end_time <= t->start_time) {
-    return (time_ms < t->end_time || t->end_time > t->start_time) ? t->start_tainted : t->end_tainted;
+  if (t->end_time <= t->start_time) {
+    return time_ms < t->end_time ? t->start_tainted : t->end_tainted;
   }
   if (time_ms >= t->end_time) {
     return t->end_tainted;
+  }
+  if (time_ms < t->start_time) {
+    return t->p_before == 0.0 ? t->start_tainted : t->start_tainted || t->end_tainted;
+  }
+  if (time_ms == t->start_time) {
+    return t->p_start == 0.0 ? t->start_tainted : t->start_tainted || t->end_tainted;
   }
   return t->start_tainted || t->end_tainted;
 }
@@ -1162,7 +1178,14 @@ static GTEXT_CSS_Status make_tr(GTEXT_CSS_Transition_Set * w, const GTEXT_CSS_Re
     st = GTEXT_CSS_E_OOM;
   }
   else {
-    st = run_push(w, &t);
+    GTEXT_CSS_Easing * easing = NULL;
+    st = css_easing_from_text(reg, &w->alloc, tr_timing_text(&t), tr_timing_length(&t), &easing);
+    if (st == GTEXT_CSS_OK) {
+      t.p_before = gtext_css_easing_output(easing, 0.0, true);
+      t.p_start = gtext_css_easing_output(easing, 0.0, false);
+      gtext_css_easing_free(easing);
+      st = run_push(w, &t);
+    }
   }
   if (st != GTEXT_CSS_OK) {
     tr_free(&w->alloc, &t);
