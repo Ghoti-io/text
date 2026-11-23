@@ -58,6 +58,7 @@
 
 #include "css_cascade_internal.h"
 #include "css_fndef.h"
+#include "css_readings.h"
 #include "css_style_range.h"
 #include "css_substitute_internal.h"
 
@@ -5704,13 +5705,12 @@ GTEXT_CSS_Status css_st_sibling(css_state * st, bool index, double * out) {
 
 GTEXT_CSS_Status css_st_sibling_in(css_state * st, bool index, uint32_t context, double * out) {
   /* "A tree-counting function is a type of loosely-matched tree-scoped reference, which is resolved as if the element were given an automatic tree-scoped name ... If the reference fails to match
-     (because the element is, for example, in a descendent shadow tree from the stylesheet) ... Note: This restriction is to avoid leaking shadow tree information to outer trees." A declaration of
-     a tree above the element's (a `::part()` rule) cannot see the tree the element is in: the element has no siblings there, and the answer is 1, which is what the pinned page
-     tree-counting/tree-scoped-sibling-function.html and both browsers answer (the draft's example says 0 for a calculation that uses it, and that is not the answer of either). A declaration of a tree below
-     (`:host`, `::slotted()`) or of the element's own counts as usual. Contexts are numbered so that a tree is nested only in one below it: a rule of another tree that reaches the element is above it
-     when its context is the smaller. */
+     (because the element is, for example, in a descendent shadow tree from the stylesheet), the function returns 0. Note: This restriction is to avoid leaking shadow tree information to outer
+     trees." A declaration of a tree above the element's (a `::part()` rule) cannot see the tree the element is in, so the function is the text's 0 (GTEXT_CSS_READING_TREE_COUNT_ACROSS_SHADOW: the
+     pinned page tree-counting/tree-scoped-sibling-function.html and both browsers answer 1). A declaration of a tree below (`:host`, `::slotted()`) or of the element's own counts as usual.
+     Contexts are numbered so that a tree is nested only in one below it: a rule of another tree that reaches the element is above it when its context is the smaller. */
   if (context < css_block_tree_context(st->block)) {
-    *out = 1;
+    *out = GTEXT_CSS_READING_TREE_COUNT_ACROSS_SHADOW;
     return GTEXT_CSS_OK;
   }
   const GTEXT_CSS_Element_Interface * iface = st->iface;

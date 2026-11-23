@@ -399,8 +399,9 @@ TEST(CssomMixinScope, AMixinOfOneNameInTwoTreesIsFoundInTheTreeOfTheApply) {
 /* ---- the tree-counting functions across a shadow boundary -------------------------------------------------------------------------------------------------------- */
 
 // css-values-5: "A tree-counting function is a type of loosely-matched tree-scoped reference ... If the reference fails to match (because the element is, for example, in a descendent shadow tree
-// from the stylesheet) ... Note: This restriction is to avoid leaking shadow tree information to outer trees." The page tree-counting/tree-scoped-sibling-function.html, and both browsers, answer 1
-// for a `::part()` rule of the outer tree, and the element's own numbers for `:host`.
+// from the stylesheet), the function returns 0. Note: This restriction is to avoid leaking shadow tree information to outer trees." and the example "Returns 0px, because referencing a shadow tree" for
+// a `::part()` rule. The page tree-counting/tree-scoped-sibling-function.html, and both browsers (Chromium 156, Firefox 158), answer 1; the pinned text comes first (GTEXT_CSS_READING_TREE_COUNT_ACROSS_SHADOW),
+// and the element's own numbers are what `:host` and the tree's own rules count.
 TEST(CssomSiblingFunctionScope, ARuleOfAnOuterTreeSeesNoSiblingsOfAnElementOfAnInnerOne) {
   Sw w;
   const int host = w.t.add(0, "div", "host");
@@ -413,8 +414,8 @@ TEST(CssomSiblingFunctionScope, ARuleOfAnOuterTreeSeesNoSiblingsOfAnElementOfAnI
   /* the top elements of the shadow tree are siblings of each other: an own-tree rule counts them, and an outer one does not see them */
   w.sheet(0, "#host::part(p) { z-index: sibling-index(); order: sibling-count(); }");
   w.sheet(sr, "#t2 { z-index: sibling-index(); order: sibling-count(); }");
-  EXPECT_EQ(w.get(part, "z-index"), "1");
-  EXPECT_EQ(w.get(part, "order"), "1");
+  EXPECT_EQ(w.get(part, "z-index"), "0") << "the reference fails to match: the function returns 0";
+  EXPECT_EQ(w.get(part, "order"), "0");
   EXPECT_EQ(w.get(plain, "z-index"), "4") << "an own-tree rule counts: the fourth top element of the shadow tree";
   EXPECT_EQ(w.get(plain, "order"), "4") << "of four";
 }
