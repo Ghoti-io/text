@@ -1062,7 +1062,11 @@ static bool valid_root_compute(walk * w, const placed * pl, const sheet_scope * 
   bool started = false;
   const sheet_scope * outer_sc = sc->parent ? sc->parent : (sc != pl->scope0 ? pl->scope0 : NULL); /* the outermost @scope of an imported sheet is inside the import's scope */
   if (!sc->start) {
-    started = pl->implicit_root && r == pl->implicit_root;
+    /* "If no <scope-start> is specified, the scoping root is the parent element of the owner node of the stylesheet ... (If no such element exists and the containing node tree is a shadow tree,
+       then the scoping root is the shadow host.)" (CSS Cascade 6, "Scoping Roots"): a sheet of a shadow tree with no element above its owner (a `<style>` that is a child of the shadow root, a
+       constructed sheet the shadow root adopts) is scoped to the host */
+    started = pl->implicit_root ? r == pl->implicit_root
+                                : pl->g->shadow && CSS_HAVE(ctx, GTEXT_CSS_ELEMENT_CB_SHADOW_SCOPE) && ctx->iface.shadow_scope(ctx->iface.user, r) == pl->g->scope;
   }
   else if (!outer_sc) {
     ctx->scope = w->orig_scope;
@@ -1138,20 +1142,32 @@ static bool record_matches(walk * w, const placed * pl, const sheet_record * r, 
     return false;
   }
   size_t h = 0;
-  for (El root = w->element; root; root = parent_of(ctx, root), h++) {
+  bool crossed = false;
+  El root = w->element;
+  for (; root; h++) {
+    /* the next candidate is the parent in the tree, and, at the top of a shadow tree, the host: "If no such element exists and the containing node tree is a shadow tree, then the scoping root
+       is the shadow host" and `@scope (:host)` is a scope whose root is that element (CSS Cascade 6, "Scoping Roots"), which is one step above the top of the tree the rule's own is in; a
+       selector of a tree matches no element of the one above it, so the climb ends there */
+    El up = crossed ? NULL : parent_of(ctx, root);
+    if (!up && !crossed && CSS_HAVE(ctx, GTEXT_CSS_ELEMENT_CB_CONTAINING_HOST)) {
+      up = ctx->iface.containing_host(ctx->iface.user, root);
+      crossed = up != NULL;
+    }
+    const El candidate = root;
+    root = up;
     if (!css_match_work(ctx)) {
       return false;
     }
-    if (implied && root == w->element) {
+    if (implied && candidate == w->element) {
       continue;
     }
-    if (!valid_root(w, pl, sc, root, w->element)) {
+    if (!valid_root(w, pl, sc, candidate, w->element)) {
       if (ctx->status != GTEXT_CSS_OK) {
         return false;
       }
       continue;
     }
-    ctx->scope = root;
+    ctx->scope = candidate;
     ctx->nest = r->nest;
     ctx->implied_cx = implied ? cx : NULL;
     const bool m = css_match_complex_full(ctx, r->list, cx, w->element, w->request, slot, host);

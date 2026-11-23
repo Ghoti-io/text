@@ -587,8 +587,10 @@ static bool is_featureless_host(struct GTEXT_CSS_Selector_Match_Context * ctx, E
   return ctx->tree_scope && !ctx->host_arg && HAVE(ctx, GTEXT_CSS_ELEMENT_CB_SHADOW_SCOPE) && ctx->iface.shadow_scope(ctx->iface.user, element) == ctx->tree_scope;
 }
 
-static bool host_allows(const GTEXT_CSS_Simple * s) {
-  return s->kind == GTEXT_CSS_SIMPLE_NESTING ||
+/// Whether a simple selector may be on a compound that the featureless host matches: besides the host's own pseudo-classes, `:scope` "can match the featureless shadow host when that host is the
+/// scoping root element" (CSS Cascade 6, the changes of the Level 6 draft that follow), which `scoped` says it is.
+static bool host_allows(const GTEXT_CSS_Simple * s, bool scoped) {
+  return s->kind == GTEXT_CSS_SIMPLE_NESTING || (scoped && s->kind == GTEXT_CSS_SIMPLE_PSEUDO_CLASS && s->pseudo == GTEXT_CSS_SEL_PC_SCOPE) ||
       (s->kind == GTEXT_CSS_SIMPLE_PSEUDO_CLASS && (s->pseudo == GTEXT_CSS_SEL_PC_HOST || s->pseudo == GTEXT_CSS_SEL_PC_HOST_FN || s->pseudo == GTEXT_CSS_SEL_PC_HOST_CONTEXT_FN ||
           s->pseudo == GTEXT_CSS_SEL_PC_IS_FN || s->pseudo == GTEXT_CSS_SEL_PC_WHERE_FN || s->pseudo == GTEXT_CSS_SEL_PC_NOT_FN));
 }
@@ -619,8 +621,9 @@ bool css_match_compound(struct GTEXT_CSS_Selector_Match_Context * ctx, const GTE
     }
   }
   if (featureless) {
+    const bool scoped = ctx->scope == element;
     for (size_t i = 0; i < limit; i++) {
-      if (!host_allows(&cmp->simples[i])) {
+      if (!host_allows(&cmp->simples[i], scoped)) {
         ctx->featureless_hit = true; // whatever the order of the simple selectors: the compound matches nothing, and the :not() around it says so
         return false;
       }
@@ -670,8 +673,8 @@ static bool compound_names_host_depth(const GTEXT_CSS_Compound * cmp, unsigned d
       return true;
     }
     if (s->kind == GTEXT_CSS_SIMPLE_PSEUDO_CLASS) {
-      if (s->pseudo == GTEXT_CSS_SEL_PC_HOST || s->pseudo == GTEXT_CSS_SEL_PC_HOST_FN || s->pseudo == GTEXT_CSS_SEL_PC_HOST_CONTEXT_FN) {
-        return true;
+      if (s->pseudo == GTEXT_CSS_SEL_PC_HOST || s->pseudo == GTEXT_CSS_SEL_PC_HOST_FN || s->pseudo == GTEXT_CSS_SEL_PC_HOST_CONTEXT_FN || s->pseudo == GTEXT_CSS_SEL_PC_SCOPE) {
+        return true;   /* `:scope` may be the host, when the host is the scoping root */
       }
       if ((s->pseudo == GTEXT_CSS_SEL_PC_IS_FN || s->pseudo == GTEXT_CSS_SEL_PC_WHERE_FN || s->pseudo == GTEXT_CSS_SEL_PC_NOT_FN) && list_names_host(s->list, depth + 1)) {
         return true;

@@ -1436,3 +1436,89 @@ TEST(CssSheetMutants, APseudoElementIsAskedForByItsNameAndNoOtherOneAnswers) {
   EXPECT_EQ(win(pg, ix, p, "padding-left"), "3px");
   EXPECT_EQ(win(pg, ix, p, "padding-left", "::before"), "-");
 }
+
+/* ---- `@scope` in a shadow tree --------------------------------------------------------------------------------------------------------------------------------- */
+
+// CSS Cascade 6, "Scoping Roots": "If no such element exists and the containing node tree is a shadow tree, then the scoping root is the shadow host", and `@scope (:host)` is a scope whose root
+// is the host, one step above the top of the shadow tree its rule is in; "The :scope selector can match the featureless shadow host when that host is the scoping root element". The cases are
+// those of the pinned page css/css-cascade/scope-shadow.html.
+TEST(CssSheetShadow, AScopeWhoseRootIsTheHostScopesTheShadowTree) {
+  Compiled inner("@scope (:host) { .a { color: red } } @scope (:host(div)) { .a { background-color: blue } } @scope (:host(span)) { .a { margin-top: 3px } }");
+  ASSERT_EQ(inner.st, GTEXT_CSS_OK);
+  Page pg;
+  const int h = pg.t.add(0, "div", "host");
+  const int sc = pg.t.attach_shadow(h);
+  const int a = pg.t.add_in_shadow(sc, "div", "", {"a"});
+  const int b = pg.t.add(a, "div", "", {"a"});
+  pg.open();
+  Index ix;
+  ASSERT_EQ(ix.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1), GTEXT_CSS_OK);
+  ASSERT_EQ(ix.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, ix, a, "color"), "red") << "the host is the root: one step above the top element";
+  EXPECT_EQ(win(pg, ix, b, "color"), "red") << "and two above the one below";
+  EXPECT_EQ(win(pg, ix, a, "background-color"), "blue") << ":host(div)";
+  EXPECT_EQ(win(pg, ix, a, "margin-top"), "-") << ":host(span) is not the host";
+  EXPECT_EQ(win(pg, ix, h, "color"), "-") << "a class selector is not the host's";
+}
+
+TEST(CssSheetShadow, AScopeOfTheHostIsNotAScopeOfTheTreeAboveIt) {
+  /* a root is the host and no element beyond it: a selector of the shadow tree matches nothing outside */
+  Compiled inner("@scope (div) { .a { color: red } }");
+  ASSERT_EQ(inner.st, GTEXT_CSS_OK);
+  Page pg;
+  const int outer = pg.t.add(0, "div", "outer");
+  const int h = pg.t.add(outer, "x-host", "host");
+  const int sc = pg.t.attach_shadow(h);
+  const int a = pg.t.add_in_shadow(sc, "div", "", {"a"});
+  pg.open();
+  Index ix;
+  ASSERT_EQ(ix.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1), GTEXT_CSS_OK);
+  ASSERT_EQ(ix.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, ix, a, "color"), "-") << "`div` is a type of the shadow tree's own elements: the outer div is not one";
+}
+
+TEST(CssSheetShadow, ScopeMatchesTheFeaturelessHostOnlyWhenItIsTheScopingRoot) {
+  Compiled inner(":is(:scope, .a, .host) { z-index: 2 } @scope (:host) { :is(:scope, .a) { margin-top: 1px } :scope { padding-top: 5px } } :scope { margin-left: 9px }");
+  ASSERT_EQ(inner.st, GTEXT_CSS_OK);
+  Page pg;
+  const int h = pg.t.add(0, "div", "", {"host"});
+  const int sc = pg.t.attach_shadow(h);
+  const int a = pg.t.add_in_shadow(sc, "div", "", {"a"});
+  const int outside = pg.t.add(0, "div", "", {"a"});
+  pg.open();
+  Index ix;
+  ASSERT_EQ(ix.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1), GTEXT_CSS_OK);
+  ASSERT_EQ(ix.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, ix, h, "margin-top"), "1px") << ":scope within :is() is the host through the scoping root";
+  EXPECT_EQ(win(pg, ix, h, "padding-top"), "5px");
+  EXPECT_EQ(win(pg, ix, a, "margin-top"), "1px");
+  EXPECT_EQ(win(pg, ix, h, "z-index"), "-") << "outside an @scope, :scope is not the host";
+  EXPECT_EQ(win(pg, ix, h, "margin-left"), "-");
+  EXPECT_EQ(win(pg, ix, outside, "margin-top"), "-") << "an element of the document is not in the shadow tree's rules";
+}
+
+TEST(CssSheetShadow, AnImplicitScopeOfAShadowTreeWithNoElementAboveItsStyleIsScopedToTheHost) {
+  Compiled inner("@scope { :scope { z-index: 1 } :scope > .a { z-index: 2 } .a { margin-top: 4px } }");
+  ASSERT_EQ(inner.st, GTEXT_CSS_OK);
+  Page pg;
+  const int h = pg.t.add(0, "div", "", {"host"});
+  const int sc = pg.t.attach_shadow(h);
+  const int a = pg.t.add_in_shadow(sc, "div", "", {"a"});
+  const int wrapper = pg.t.add_in_shadow(sc, "section");
+  const int deep = pg.t.add(wrapper, "div", "", {"a"});
+  pg.open();
+  Index ix;
+  ASSERT_EQ(ix.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1), GTEXT_CSS_OK);
+  ASSERT_EQ(ix.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, ix, h, "z-index"), "1");
+  EXPECT_EQ(win(pg, ix, a, "z-index"), "2") << "a child of the host in the flat tree";
+  EXPECT_EQ(win(pg, ix, deep, "z-index"), "-") << "not a child of the host";
+  EXPECT_EQ(win(pg, ix, deep, "margin-top"), "4px");
+  /* a sheet whose style element has an element above it is scoped to that element, as before */
+  Index with;
+  ASSERT_EQ(with.add(inner, GTEXT_CSS_ORIGIN_AUTHOR, sc, 1, synth::Tree::H(wrapper)), GTEXT_CSS_OK);
+  ASSERT_EQ(with.freeze(), GTEXT_CSS_OK);
+  EXPECT_EQ(win(pg, with, wrapper, "z-index"), "1");
+  EXPECT_EQ(win(pg, with, deep, "z-index"), "2");
+  EXPECT_EQ(win(pg, with, h, "z-index"), "-") << "the host is not the root when the style has a parent element";
+}

@@ -496,6 +496,13 @@ static GTEXT_CSS_Status take_out(GTEXT_CSSOM_Markup_Binding * b, mentry * e, GTE
 }
 
 /// Make the element's sheet and list it at `index`. The entry has `text` remembered already.
+/// The parent element of an element that owns a sheet, which is the implicit scoping root of an `@scope` with no prelude: none when the parent is a document or a shadow root's fragment (CSS Cascade 6:
+/// "If no such element exists and the containing node tree is a shadow tree, then the scoping root is the shadow host").
+static const void * implicit_scope_root(const GTEXT_Markup_Node * element) {
+  const GTEXT_Markup_Node * parent = gtext_markup_node_parent(element);
+  return parent && gtext_markup_node_kind(parent) == GTEXT_MARKUP_KIND_ELEMENT ? parent : NULL;
+}
+
 static GTEXT_CSS_Status put_sheet(GTEXT_CSSOM_Markup_Binding * b, mentry * e, const char * text, size_t length, const GTEXT_CSSOM_Link_Text * link, size_t index, GTEXT_CSSOM_Outcome * outcome) {
   GTEXT_CSSOM_Document * doc = document_of(b);
   if (!doc) {
@@ -503,7 +510,7 @@ static GTEXT_CSS_Status put_sheet(GTEXT_CSSOM_Markup_Binding * b, mentry * e, co
   }
   GTEXT_CSSOM_Sheet_Options so = gtext_cssom_sheet_options_default();
   so.owner_node = e->element;
-  so.implicit_root = gtext_markup_node_parent(e->element);
+  so.implicit_root = implicit_scope_root(e->element);
   so.title = e->title;
   so.media = e->media;
   so.base_url = link && link->base_url ? link->base_url : b->base_url;
@@ -695,7 +702,7 @@ static GTEXT_CSS_Status refresh_entry(GTEXT_CSSOM_Markup_Binding * b, mentry * e
   if (e->state == ENTRY_NEEDS) {
     return build_entry(b, e, at, hint, outcome);
   }
-  if (e->sheet && ((const css_sheet *)(const void *)e->sheet)->implicit_root != (const void *)gtext_markup_node_parent(e->element)) {
+  if (e->sheet && ((const css_sheet *)(const void *)e->sheet)->implicit_root != implicit_scope_root(e->element)) {
     /* the element was moved under another parent: the HTML Standard removes the sheet of a removed style element and makes one on insertion, and the implicit scope root
        of an `@scope` with no prelude is the parent the sheet was made under (the Cascade page scope-implicit-sibling-mutations.html moves a style between siblings) */
     GTEXT_CSS_Status moved = take_out(b, e, outcome);
