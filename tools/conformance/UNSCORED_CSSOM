@@ -1931,9 +1931,6 @@ css/css-masking/parsing/mask-repeat-computed.html	22	scored-by:css-computed
 css/css-masking/parsing/mask-shorthand-serialization.html	1	unmodeled:computed-value-expression
 css/css-masking/parsing/mask-size-computed.html	16	scored-by:css-computed
 css/css-masking/parsing/mask-type-computed.html	2	scored-by:css-computed
-css/css-mixins/functions/at-function-cssom.html	1	unmodeled:generated-tests
-css/css-mixins/functions/at-function-cssom.html	19	unmodeled:sheet-script
-css/css-mixins/functions/at-function-cssom.html	18	unmodeled:statement-form
 css/css-mixins/functions/function-attr.html	19	unmodeled:dom-element-content
 css/css-mixins/functions/function-in-media.html	1	unmodeled:computed-read
 css/css-mixins/functions/function-invalidation.html	4	unmodeled:computed-value-expression
@@ -5343,7 +5340,7 @@ css/cssom/insertRule-import-no-sheet-crash.html	1	no-assertion
 css/cssom/insertRule-import-trailing-garbage-crash.html	1	no-assertion
 css/cssom/insertRule-namespace-after-import.html	2	unmodeled:host-member
 css/cssom/insertRule-page-detached-grouping-rule-crash.html	1	no-assertion
-css/cssom/invalid-pseudo-elements.html	1	unmodeled:host-optional-chain
+css/cssom/invalid-pseudo-elements.html	1	unmodeled:host-optional-chain-assert
 css/cssom/link-element-stylesheet-title.html	2	unmodeled:sheet-script
 css/cssom/medialist-dynamic-001.html	1	reftest
 css/cssom/medialist-interfaces-001.html	4	unmodeled:host-node-may-be-null

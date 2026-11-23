@@ -761,9 +761,8 @@ test(() => {
 }, "catch with a statement");
 </script>
 === a-property-of-a-rule-object-that-the-interface-lacks-is-not-modeled
-tests 2
+tests 1
 outcome 0 unmodeled:host-expando-assign
-outcome 1 unmodeled:host-optional-chain
 ---
 <!DOCTYPE html><title>t</title><script>
 test(() => {
@@ -771,10 +770,17 @@ test(() => {
   s.insertRule("a { }");
   s.cssRules[0].randomProperty = 1;
 }, "expando");
+</script>
+=== an-optional-chain-over-a-rule-is-a-read-of-it-and-the-runner-fails-where-the-chain-would-stop
+tests 1
+has rattr|r1|o2|selectorText
+---
+<!DOCTYPE html><title>t</title><script>
 test(() => {
   const s = new CSSStyleSheet();
-  assert_equals(s.cssRules[0]?.selectorText, undefined);
-}, "optional chain over a rule that may not exist");
+  s.replaceSync("a { }");
+  assert_equals(s.cssRules[0]?.selectorText, "a");
+}, "optional chain over a rule");
 </script>
 === a-guard-on-a-runtime-value-that-pushes-to-an-array-of-the-page-leaves-the-page-unread
 unread
@@ -1796,4 +1802,115 @@ has anew|a2|e:e1|{"k": "array", "frames": [{"props": [["opacity", "0"]], "offset
 ---
 <!DOCTYPE html><title>t</title><div id=t></div><script>
 test(() => { t.animate([{opacity: 0, offset: true}, {opacity: 1, offset: 0.5}], 1000); }, "n");
+</script>
+=== string-match-gives-the-match-and-its-groups
+tests 1
+names 0 m
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const m = "@function --ab() {}".match(/@function (--[-\w]+)/);
+  assert_equals(m[0], "@function --ab");
+  assert_equals(m[1], "--ab");
+  assert_equals("x".match(/y/), null);
+  assert_equals("a1b22".match(/\d+/g).length, 2);
+  assert_equals("a".match(/(b)?a/)[1], undefined);
+}, "m");
+</script>
+=== a-test-named-from-a-match-is-generated-once-for-each-call
+tests 2
+names 0 f (--one)
+names 1 f (--two)
+---
+<!DOCTYPE html><title>t</title><script>
+function f(text) {
+  const name = text.match(/@function (--[-\w]+)/)[1];
+  test(() => { assert_true(text.includes(name)); }, `f (${name})`);
+}
+f("@function --one() {}");
+f("@function --two() {}");
+</script>
+=== get-parameters-is-read-at-run-time-and-compared-member-by-member
+tests 1
+has rpcount|r1|o2
+has rparam|r2|o2|0|name
+has rparam|r4|o2|0|defaultValue
+has rparam|r7|o2|1|defaultValue
+has assert_equals|r:r7|u:|
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  s.replaceSync("@function --f(--x <length>: 1px, --y) {}");
+  assert_object_equals(s.cssRules[0].getParameters(), [{name: "--x", type: "<length>", defaultValue: "1px"}, {name: "--y", type: "*"}]);
+  assert_equals(s.cssRules[0].getParameters()[0]?.name, "--x");
+}, "p");
+</script>
+=== an-element-of-get-parameters-read-without-an-optional-chain-is-not-known
+tests 1
+outcome 0 unmodeled:host-getParameters-element
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  s.replaceSync("@function --f(--x) {}");
+  assert_equals(s.cssRules[0].getParameters()[0].name, "--x");
+}, "u");
+</script>
+=== a-style-is-a-function-descriptors-and-the-rule-a-function-rule
+tests 1
+has sinst|r1|s4|CSSFunctionDescriptors
+has rinst|r2|o5|CSSFunctionRule
+has sfarr|s4|2|s:--a|s:result|
+has sattr|r3|s4|result
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  s.replaceSync("@function --f() { --a: 1px; result: 2px }");
+  const d = s.cssRules[0]?.cssRules[0]?.style;
+  assert_true(d instanceof CSSFunctionDescriptors);
+  assert_true(s.cssRules[0] instanceof CSSFunctionRule);
+  assert_array_equals(Array.from(d), ["--a", "result"]);
+  assert_equals(d.result, "2px");
+}, "i");
+</script>
+=== an-optional-chain-on-an-element-is-still-not-known-offline
+tests 1
+outcome 0 unmodeled:host-optional-chain
+---
+<!DOCTYPE html><title>t</title><div id=x></div><script>
+test(() => { assert_equals(document.getElementById("x")?.id, "x"); }, "e");
+</script>
+=== an-optional-chain-compared-with-undefined-is-not-known
+tests 1
+outcome 0 unmodeled:host-optional-chain-assert
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  assert_equals(s.cssRules[0]?.selectorText, undefined);
+}, "u");
+</script>
+=== an-optional-chain-that-no-assertion-consumes-is-not-known
+tests 1
+outcome 0 unmodeled:host-optional-chain-unchecked
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  s.cssRules[0]?.selectorText;
+}, "n");
+</script>
+=== an-optional-chain-then-assert-false-is-not-known
+tests 1
+outcome 0 unmodeled:host-optional-chain-assert
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const s = new CSSStyleSheet();
+  s.replaceSync("a { }");
+  assert_equals(s.cssRules[0]?.selectorText, "a");
+  assert_false(s.cssRules[0]?.cssText === "x");
+}, "f");
 </script>

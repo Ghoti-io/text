@@ -461,6 +461,22 @@ class HostObj(Host):
         self.nullable = nullable
 
 
+class HostParams(Host):
+    """`getParameters()` of a CSSFunctionRule: the list of `FunctionParameter` dictionaries, read at run time (``rpcount``, ``rparam``). ``name`` is the rule's."""
+
+
+class HostParam(Host):
+    """One element of the list: ``name`` is the rule's, ``index`` the element's."""
+
+    def __init__(self, name, index):
+        Host.__init__(self, name)
+        self.index = index
+
+
+class HostStyleItems(Host):
+    """`Array.from(style)`: the array the iteration of a block makes, read at run time (``sflen``, ``sfitem``: the replay in a browser calls Array.from, the runner reads the block's length and items)."""
+
+
 class HostRuleList(Host):
     """`cssRules` of a sheet or of a grouping rule: indexed at run time."""
 
@@ -567,7 +583,7 @@ class HostCSS(Host):
 
 # the ops that change the tree, an attribute, a style attribute or a rule: after one the runner's document is no longer a parse of a prefix of the markup
 SHEET_OPS = {'sheetof', 'nsheets', 'sheetat', 'newsheet', 'replacesync', 'rlen', 'ruleat', 'rparent', 'rsheet', 'rstyle', 'omedia', 'kfind', 'ownernode', 'ownerrule', 'rattr', 'rtype',
-             'shattr', 'insertrule', 'deleterule', 'addrule', 'removerule', 'appendrule', 'rset', 'sdisabled', 'mtext', 'mlen', 'mitem', 'mset', 'mappend', 'mdelete', 'rinst', 'klen', 'kat', 'adoptset',
+             'shattr', 'insertrule', 'deleterule', 'addrule', 'removerule', 'appendrule', 'rset', 'sdisabled', 'mtext', 'mlen', 'mitem', 'mset', 'mappend', 'mdelete', 'rinst', 'rpcount', 'rparam', 'sinst', 'sfarr', 'klen', 'kat', 'adoptset',
              'adoptpush', 'adoptn', 'adoptat', 'rnsheets', 'rsheetat', 'radoptset', 'radoptpush', 'radoptn', 'radoptat', 'try', 'endtry'}
 MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'ssetv', 'sattrset', 'scsstext', 'sremove',
                 'create', 'ctext', 'ccomment', 'cfrag', 'attach', 'clone', 'append', 'prepend', 'replacechildren', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'before', 'after',
@@ -692,6 +708,8 @@ class TestState:
         self.name = name
         self.cleanups = []
         self.failed = False
+        self.opt_used = False      # an optional chain over a lookup that may have found nothing was evaluated: the page goes on with undefined where the runner fails the test
+        self.opt_pending = False   # ... and no assertion that undefined cannot pass has consumed it yet
 
 
 class TestRecord:
@@ -903,8 +921,18 @@ class Interp:
         for name in ('test', 'promise_test', 'setup', 'assert_equals', 'assert_not_equals', 'assert_true', 'assert_false', 'assert_array_equals', 'assert_approx_equals', 'assert_greater_than',
                      'assert_less_than', 'assert_greater_than_equal', 'assert_less_than_equal', 'assert_in_array', 'assert_unreached', 'assert_regexp_match', 'assert_class_string',
                      'add_completion_callback', 'done', 'getComputedStyle', 'parseInt', 'parseFloat', 'isNaN', 'String', 'Number', 'Boolean', 'Array', 'Object', 'JSON', 'isFinite',
-                     'assert_throws_dom', 'assert_throws_js', 'assert_throws_exactly', 'assert_implements', 'assert_implements_optional', 'promise_rejects_dom', 'assert_own_property'):
-            g[name] = Native(getattr(self, 'n_' + name, None) or self.n_unsupported(name), name)
+                     'assert_object_equals', 'assert_throws_dom', 'assert_throws_js', 'assert_throws_exactly', 'assert_implements', 'assert_implements_optional', 'promise_rejects_dom', 'assert_own_property'):
+            fn = getattr(self, 'n_' + name, None) or self.n_unsupported(name)
+            if name.startswith('assert_') or name.startswith('promise_rejects'):
+                g[name] = Native(self.opt_checked(name, fn), name)
+            else:
+                g[name] = Native(fn, name)
+
+    def opt_checked(self, name, fn):
+        def checked(interp, this, a):
+            self.opt_check(name, a)
+            return fn(interp, this, a)
+        return checked
 
     def n_matchMedia(self, interp, this, args):
         """`window.matchMedia(text)`: a MediaQueryList of the runner's document (its `media` and `matches` are reads of the library, `mql` and `mqread`)."""
@@ -1074,6 +1102,8 @@ class Interp:
                     self.call(fn, HostTest('t'), [])
                 except AssertFail:
                     pass
+            if self.cur.opt_pending:
+                raise Unmodeled('host-optional-chain-unchecked')   # nothing after the chain fails on undefined: the page would pass where the runner fails
             self.emit('end')
             if was_poisoned:
                 # an earlier test the evaluator could not read may have changed the document: this one is read to name its own reason if it has one, and is not scored
@@ -1474,6 +1504,30 @@ class Interp:
         s = scope.lookup(name)
         return s.vars[name] if s is not None else None
 
+    def note_optional_chain(self):
+        """`x?.y` over a rule, a sheet or a media list that the lookup may not have found: the runner models it as `x.y`, so where the page's chain would stop (undefined) the runner fails the test with
+        the TypeError of a read of null. That agrees with the page only where the page's assertion fails on undefined too, so the test is read only if every assertion after the chain is one that
+        undefined cannot pass (``opt_check``), and the chain is consumed by one."""
+        self.need_test()
+        self.cur.opt_used = True
+        self.cur.opt_pending = True
+
+    def opt_check(self, name, a):
+        """The assertions a test may make after an optional chain: `assert_equals` against a string, a number or a boolean, and `assert_true` of a register (`x instanceof C`, a comparison):
+        undefined passes neither. Any other (a comparison with undefined or with a value the runner knows, `assert_false`, `assert_not_equals`, an array) could pass on undefined."""
+        if self.cur is None or not self.cur.opt_used:
+            return
+        if name == 'assert_equals' and len(a) >= 2 and isinstance(a[1], (str, float, bool)):
+            self.cur.opt_pending = False
+            return
+        if name == 'assert_true' and a and isinstance(a[0], Rt):
+            self.cur.opt_pending = False
+            return
+        if name == 'assert_array_equals' and a and isinstance(a[0], HostStyleItems):
+            self.cur.opt_pending = False   # Array.from(undefined) is a TypeError of the page, and the runner's read of a block that is not there fails the test as one
+            return
+        raise Unmodeled('host-optional-chain-assert')
+
     def need_test(self):
         if self.cur is None:
             raise Unmodeled('harness-assert-outside-test')
@@ -1588,6 +1642,12 @@ class Interp:
             interp.emit('alen', r, a[0].name)
             self.runtime_assert('assert_equals', [Rt(r, 'n'), 0.0], msg)   # an array of no animations has the length 0
             return UNDEF
+        if isinstance(a[0], HostStyleItems) and isinstance(a[1], JArr) and all(isinstance(x, str) for x in a[1]):
+            # the array the iteration of the block makes against the names the page expects: the runner compares the block's items, the replay asks the browser's iteration (``sfarr``)
+            if self.try_depth:
+                raise Unmodeled('harness-assert-in-try')
+            self.emit('sfarr', a[0].name, len(a[1]), *([operand(x) for x in a[1]] + [msg]))
+            return UNDEF
         if isinstance(a[0], HostCell) and a[0].kind == 'a' and isinstance(a[1], HostCell) and a[1].kind == 'a':
             # two lists that handlers collected: the runner compares them (``carr2``)
             if self.try_depth:
@@ -1611,6 +1671,26 @@ class Interp:
             return UNDEF
         if len(a[0]) != len(a[1]) or not all(same_value(x, y) for x, y in zip(a[0], a[1])):
             raise AssertFail('assert_array_equals: %sexpected array %s got %s' % (msg + ' ' if msg else '', fmt_value(a[1]), fmt_value(a[0])))
+        return UNDEF
+
+    def n_assert_object_equals(self, interp, this, a):
+        """`assert_object_equals(getParameters(), [{name, type, defaultValue}...])`: the list of the dictionaries compared member by member (its length, then each member the page lists; the member
+        it does not list, `defaultValue`, is undefined). Any other pair is not modeled."""
+        self.need_test()
+        msg = self.desc(a, 2)
+        if len(a) < 2 or not isinstance(a[0], HostParams) or not isinstance(a[1], JArr):
+            raise Unmodeled('harness-assert-object-argument')
+        for e in a[1]:
+            if not isinstance(e, JObj) or any(k not in ('name', 'type', 'defaultValue') or not isinstance(v, str) for k, v in e.items()):
+                raise Unmodeled('harness-assert-object-argument')
+        r = interp.new_reg()
+        interp.emit('rpcount', r, a[0].name)
+        self.runtime_assert('assert_equals', [Rt(r, 'n'), float(len(a[1]))], msg)
+        for k, e in enumerate(a[1]):
+            for field in ('name', 'type', 'defaultValue'):
+                rr = interp.new_reg()
+                interp.emit('rparam', rr, a[0].name, str(k), field)
+                self.runtime_assert('assert_equals', [Rt(rr, 'any'), e[field] if field in e else UNDEF], msg)
         return UNDEF
 
     def numeric_assert(self, name, a, test, nargs):
@@ -2403,6 +2483,10 @@ class Interp:
                 r = self.new_reg()
                 self.emit('rinst', r, a.name, b.name)
                 return Rt(r, 'b')
+            if isinstance(a, HostStyle) and not a.computed and isinstance(b, HostCtor) and b.name == 'CSSFunctionDescriptors':
+                r = self.new_reg()
+                self.emit('sinst', r, a.name, b.name)
+                return Rt(r, 'b')
             raise Unmodeled('js-instanceof')
         if op in ('===', '!==', '==', '!=') and (isinstance(a, (HostElem, HostObj)) or isinstance(b, (HostElem, HostObj))) and not isinstance(a, Rt) and not isinstance(b, Rt) and a is not b:
             # whether two lookups found the same element is a fact of the document, not of the page: the runner compares the nodes
@@ -2572,7 +2656,11 @@ class Interp:
 
     def e_mem(self, e, scope):
         obj = self.eval(e[1], scope)
-        if e[3] and isinstance(obj, (HostElem, HostObj)) and obj.nullable:
+        if isinstance(obj, HostParam) and not e[3]:
+            raise Unmodeled('host-getParameters-element')   # the list may be shorter: the page's TypeError is the library's to say, and it does not model it
+        if e[3] and isinstance(obj, HostObj) and obj.nullable:
+            self.note_optional_chain()
+        if e[3] and isinstance(obj, HostElem) and obj.nullable:
             raise Unmodeled('host-optional-chain')   # whether the chain stops is a fact of the document
         if e[3] and (obj is None or obj is UNDEF):
             return UNDEF
@@ -2580,8 +2668,10 @@ class Interp:
 
     def e_idx(self, e, scope):
         obj = self.eval(e[1], scope)
-        if e[3] and isinstance(obj, (HostElem, HostObj)) and obj.nullable:
+        if e[3] and isinstance(obj, HostElem) and obj.nullable:
             raise Unmodeled('host-optional-chain')
+        if e[3] and isinstance(obj, HostObj) and obj.nullable:
+            self.note_optional_chain()
         if e[3] and (obj is None or obj is UNDEF):
             return UNDEF
         key = self.eval(e[2], scope)
@@ -2677,8 +2767,10 @@ class Interp:
         callee_node = e[1]
         if callee_node[0] in ('mem', 'idx'):
             obj = self.eval(callee_node[1], scope)
-            if callee_node[3] and isinstance(obj, (HostElem, HostObj)) and obj.nullable:
+            if callee_node[3] and isinstance(obj, HostElem) and obj.nullable:
                 raise Unmodeled('host-optional-chain')
+            if callee_node[3] and isinstance(obj, HostObj) and obj.nullable:
+                self.note_optional_chain()
             if callee_node[3] and (obj is None or obj is UNDEF):
                 return UNDEF
             key = callee_node[2] if callee_node[0] == 'mem' else to_str(self.eval(callee_node[2], scope))
@@ -2893,7 +2985,7 @@ def get_string_member(interp, s, key, for_call):
         'replace': lambda a: replace_string(interp, s, a, False),
         'replaceAll': lambda a: replace_string(interp, s, a, True),
         'localeCompare': lambda a: float((s > to_str(a[0])) - (s < to_str(a[0]))),
-        'match': lambda a: raise_(Unmodeled('js-regexp')),
+        'match': lambda a: match_string(s, a),
         'normalize': lambda a: raise_(Unmodeled('js-normalize')),
         'at': lambda a: s[int(to_num(a[0]))] if a and -len(s) <= to_num(a[0]) < len(s) else UNDEF,
     }
@@ -2942,6 +3034,21 @@ def pad(s, a, start):
     need = n - len(s)
     p = (fill * (need // len(fill) + 1))[:need]
     return p + s if start else s + p
+
+
+def match_string(s, a):
+    """`String.prototype.match`: a regular expression (a string is read as one), the array of the match and its groups (an unmatched group is undefined) or, for a global expression, of every match;
+    null for none. The `index`, `input` and `groups` members of the array are not modeled."""
+    if not a or isinstance(a[0], (Rt, Host, Func, JObj, JArr)):
+        raise Unmodeled('js-regexp')
+    rx = a[0] if isinstance(a[0], Regex) else Regex('/' + (to_str(a[0]) if a[0] is not UNDEF else '(?:)') + '/')
+    if rx.glob:
+        found = [m.group(0) for m in rx.re.finditer(s)]
+        return JArr(found) if found else None
+    m = rx.re.search(s)
+    if not m:
+        return None
+    return JArr([m.group(0)] + [UNDEF if g is None else g for g in m.groups()])
 
 
 def split_string(s, a):
@@ -3144,6 +3251,8 @@ def array_static(interp, key):
                 items = list(src)
             elif isinstance(src, JObj) and isinstance(src.get('length'), float):
                 items = [src.get(str(k), UNDEF) for k in range(int(src['length']))]
+            elif isinstance(src, HostStyle) and not src.computed and len(a) == 1:
+                return HostStyleItems(src.name)
             else:
                 raise Unmodeled('js-array-from')
             if len(a) > 1:
@@ -3897,7 +4006,7 @@ LEGACY_DOM_ERRORS = {
 JS_ERRORS = ('TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError')
 CTOR_NAMES = {'KeyframeEffect', 'Animation', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'CSSRule', 'CSSStyleRule', 'CSSMediaRule', 'CSSImportRule', 'CSSNamespaceRule', 'CSSFontFaceRule', 'CSSPageRule', 'CSSKeyframesRule', 'CSSKeyframeRule', 'CSSSupportsRule',
               'CSSLayerBlockRule', 'CSSLayerStatementRule', 'CSSContainerRule', 'CSSScopeRule', 'CSSPropertyRule', 'CSSCounterStyleRule', 'CSSFontFeatureValuesRule', 'CSSStartingStyleRule',
-              'CSSPositionTryRule', 'CSSNestedDeclarations', 'CSSStyleSheet', 'StyleSheet', 'MediaList'}
+              'CSSPositionTryRule', 'CSSNestedDeclarations', 'CSSFunctionRule', 'CSSFunctionDeclarations', 'CSSFunctionDescriptors', 'CSSStyleSheet', 'StyleSheet', 'MediaList'}
 
 
 def index_field(v, what, runtime=False):
@@ -4087,6 +4196,8 @@ def obj_get(interp, ob, key, for_call):
             def fnd(i, a):
                 return lookup_obj(i, 'kfind', None, 'rule', ob.name, text_arg(a, 0, 'findRule'))
             return BoundMethod(fnd)
+        if key == 'getParameters':
+            return BoundMethod(lambda i, a: HostParams(ob.name))
         if for_call:
             raise Unmodeled('dom-rule-method-' + key)
         if key == 'length' or re.fullmatch(r'\d+', key):
@@ -4137,7 +4248,29 @@ def doc_set(interp, d, key, value):
     raise Unmodeled('host-document-assign-' + key)
 
 
-HOST_GET = {HostObj: obj_get, HostRuleList: rulelist_get, HostSheetList: sheetlist_get, HostDoc: doc_get, HostWindow: window_get, HostElem: elem_get, HostStyle: style_get, HostClassList: classlist_get, HostList: list_get, HostTest: test_get, HostMath: math_get, HostCSS: css_get}
+def styleitems_get(interp, it, key, for_call):
+    raise Unmodeled('host-style-items-' + key)
+
+
+def params_get(interp, ps, key, for_call):
+    if key == 'length' and not for_call:
+        r = interp.new_reg()
+        interp.emit('rpcount', r, ps.name)
+        return Rt(r, 'n')
+    if re.fullmatch(r'\d+', key) and not for_call:
+        return HostParam(ps.name, int(key))
+    raise Unmodeled('dom-FunctionParameters-' + key)
+
+
+def param_get(interp, p, key, for_call):
+    if key in ('name', 'type', 'defaultValue') and not for_call:
+        r = interp.new_reg()
+        interp.emit('rparam', r, p.name, str(p.index), key)
+        return Rt(r, 'any')
+    raise Unmodeled('dom-FunctionParameter-' + key)
+
+
+HOST_GET = {HostStyleItems: styleitems_get, HostParams: params_get, HostParam: param_get, HostObj: obj_get, HostRuleList: rulelist_get, HostSheetList: sheetlist_get, HostDoc: doc_get, HostWindow: window_get, HostElem: elem_get, HostStyle: style_get, HostClassList: classlist_get, HostList: list_get, HostTest: test_get, HostMath: math_get, HostCSS: css_get}
 def m_get_animations(root):
     """`Element.getAnimations(options)` and `Document.getAnimations()`: the animations (a static array) after a style update of the document; ``{subtree: true}`` includes the descendants."""
     def f(interp, a):

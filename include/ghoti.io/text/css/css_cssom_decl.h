@@ -126,6 +126,9 @@ GTEXT_API void gtext_cssom_decl_release(GTEXT_CSSOM_Decl * decl);
 /** @brief Whose declarations these are. */
 GTEXT_API GTEXT_CSSOM_Decl_Owner gtext_cssom_decl_owner(const GTEXT_CSSOM_Decl * decl);
 
+/** @brief Whether the block is the `style` of a CSSFunctionDeclarations rule, a `CSSFunctionDescriptors` (CSS Functions and Mixins 1): `result` and the local variables. False for NULL and for every other block. */
+GTEXT_API bool gtext_cssom_decl_is_function_descriptors(const GTEXT_CSSOM_Decl * decl);
+
 /** @brief Whether every mutator is GTEXT_CSS_E_NO_MODIFICATION. */
 GTEXT_API bool gtext_cssom_decl_readonly(const GTEXT_CSSOM_Decl * decl);
 

@@ -185,12 +185,68 @@ TEST(CssomFunctionRule, TheReturnTypeIsASyntaxString) {
   }
 }
 
+TEST(CssomFunctionRule, TheNameOfAParameterIsAsItIs) {
+  Doc doc;
+  Sheet s(doc, "@function --f(--param-\\9 -tab <length>: 1px, --b) {}");
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  GTEXT_CSSOM_Function_Parameters ps;
+  ASSERT_EQ(gtext_cssom_function_get_parameters(path(s, {0}).r, &ps), GTEXT_CSS_OK);
+  ASSERT_EQ(ps.count, 2u);
+  EXPECT_EQ(std::string(ps.items[0].name, ps.items[0].name_length), "--param-\t-tab");
+  EXPECT_EQ(std::string(ps.items[0].type, ps.items[0].type_length), "<length>");
+  EXPECT_TRUE(ps.items[0].has_default);
+  EXPECT_EQ(std::string(ps.items[1].type, ps.items[1].type_length), "*");
+  EXPECT_FALSE(ps.items[1].has_default);
+  gtext_cssom_buffer_free(&reinterpret_cast<css_obj *>(path(s, {0}).r)->core->alloc, static_cast<char *>(ps.block));
+}
+
 TEST(CssomFunctionRule, TheEscapesOfANameAreRead) {
   Doc doc;
   Sheet s(doc, "@function --escaped-\\9 -tab(--param-\\9 -tab) { --local-\\9 -tab: 1px; }");
   ASSERT_EQ(s.status, GTEXT_CSS_OK);
   EXPECT_EQ(attribute(path(s, {0}), "name"), "--escaped-\t-tab");
   EXPECT_EQ(get(style_of(path(s, {0, 0}).r).d, "--local-\t-tab"), "1px");
+}
+
+// The page's "Unknown descriptors (mutation)": the cssText setter of the descriptors keeps `result` and the local variables and drops the rest, as the parse of the rule's body does.
+TEST(CssomFunctionRule, TheTextSetterOfTheDescriptorsKeepsOnlyWhatIsADescriptor) {
+  Doc doc;
+  Sheet s(doc, "@function --foo() { --x: 1px; }");
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  Decl d = style_of(path(s, {0, 0}).r);
+  ASSERT_TRUE(d.d);
+  EXPECT_TRUE(gtext_cssom_decl_is_function_descriptors(d.d));
+  size_t n = 0;
+  ASSERT_EQ(gtext_cssom_decl_length(d.d, &n), GTEXT_CSS_OK);
+  EXPECT_EQ(n, 1u);
+  const std::string text = "--x: 1px; color: red; result: 3px; --y: 2px;";
+  ASSERT_EQ(gtext_cssom_decl_set_css_text(d.d, text.data(), text.size(), nullptr), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_cssom_decl_length(d.d, &n), GTEXT_CSS_OK);
+  EXPECT_EQ(n, 3u);
+  EXPECT_EQ(text_of(d.d), "--x: 1px; result: 3px; --y: 2px;");
+  EXPECT_EQ(item(d.d, 0), "--x");
+  EXPECT_EQ(item(d.d, 1), "result");
+  Decl plain(doc);
+  EXPECT_FALSE(gtext_cssom_decl_is_function_descriptors(plain.d));
+}
+
+// `CSSFunctionDescriptors.result`: the attribute reads and writes the descriptor of that name; a block that is not one has no such attribute.
+TEST(CssomFunctionRule, TheResultAttributeIsTheResultDescriptor) {
+  Doc doc;
+  Sheet s(doc, "@function --f() { --x: 1px; result: 2px }");
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  Decl d = style_of(path(s, {0, 0}).r);
+  ASSERT_TRUE(d.d);
+  EXPECT_TRUE(gtext_cssom_decl_has_attribute(d.d, "result", 6));
+  char * out = nullptr;
+  size_t n = 0;
+  ASSERT_EQ(gtext_cssom_decl_idl_get(d.d, "result", 6, &out, &n), GTEXT_CSS_OK);
+  EXPECT_EQ(std::string(out, n), "2px");
+  gtext_cssom_buffer_free(&reinterpret_cast<css_obj *>(d.d)->core->alloc, out);
+  ASSERT_EQ(gtext_cssom_decl_idl_set(d.d, "result", 6, "5px", 3, nullptr), GTEXT_CSS_OK);
+  EXPECT_EQ(text_of(d.d), "--x: 1px; result: 5px;");
+  Decl plain(doc);
+  EXPECT_FALSE(gtext_cssom_decl_has_attribute(plain.d, "result", 6));
 }
 
 TEST(CssomFunctionRule, InsertRuleIntoABody) {

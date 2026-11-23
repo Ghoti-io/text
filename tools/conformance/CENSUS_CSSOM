@@ -2,7 +2,7 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	5695
-# tests	28648
+# tests	28647
 # calls	15268
 # calls-differ-pages	1212
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
@@ -2144,7 +2144,7 @@ css/css-masking/parsing/mask-size-computed.html	16	16	computed	/css/support/comp
 css/css-masking/parsing/mask-type-computed.html	2	2	computed	/css/support/computed-testcommon.js
 css/css-mixins/function-definition-scope.html	3	1	function,shadow	resources/utils.js
 css/css-mixins/function-property-context.html	4	1	computed,function,loop	
-css/css-mixins/functions/at-function-cssom.html	38	20	function,sheets	
+css/css-mixins/functions/at-function-cssom.html	37	20	function,sheets	
 css/css-mixins/functions/at-function-parsing.html	93	2	function,sheets	
 css/css-mixins/functions/dashed-function-standard-property.html	4	4	computed,function	
 css/css-mixins/functions/function-attr.html	19	1	computed,function,loop	../resources/utils.js

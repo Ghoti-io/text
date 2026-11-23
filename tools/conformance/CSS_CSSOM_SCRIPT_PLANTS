@@ -92,3 +92,6 @@ host-only-compound-has-the-implied-universal	css_selector_parse.c	    if (!only_
 aeach-runs-the-body-for-one-animation	runner:	          for (size_t k = 0; k < count && !msg; k++) {	          for (size_t k = 0; k < (count ? 1 : 0) && !msg; k++) {	fail
 aeach-skips-the-body	runner:	              msg = run_lines(&p.w, idx, 0, p.w.blocks[idx].n, &none);	              msg = NULL;	fail
 aeach-runs-the-body-for-the-first-animation-each-time	runner:	            char * sel = fmt("aat\t%s\t%s\t%zu", p.each_node, p.each_list, k);	            char * sel = fmt("aat\t%s\t%s\t%zu", p.each_node, p.each_list, (size_t)0 * k);	fail
+get-parameters-default-read-as-empty-when-not-written	runner:	      else if (ps.items[index].has_default) {\n        put_reg(w, o->f[1], val('s', ps.items[index].default_value, ps.items[index].default_length));\n      }	      else if (1) {\n        put_reg(w, o->f[1], val('s', ps.items[index].default_value, ps.items[index].default_length));\n      }	fail
+get-parameters-count-is-one-too-many	runner:	      put_num(w, o->f[1], ps.count);	      put_num(w, o->f[1], ps.count + 1);	fail
+style-is-never-function-descriptors	runner:	strcmp(o->f[3], "CSSFunctionDescriptors") == 0 && !s->computed && gtext_cssom_decl_is_function_descriptors(s->decl)	strcmp(o->f[3], "CSSFunctionDescriptors") == 0 && !s->computed && 0	fail

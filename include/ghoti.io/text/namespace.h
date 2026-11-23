@@ -1972,6 +1972,7 @@
 #define gtext_cssom_decl_new GHOTIIO_TEXT(gtext_cssom_decl_new)
 #define gtext_cssom_decl_owner GHOTIIO_TEXT(gtext_cssom_decl_owner)
 #define gtext_cssom_decl_readonly GHOTIIO_TEXT(gtext_cssom_decl_readonly)
+#define gtext_cssom_decl_is_function_descriptors GHOTIIO_TEXT(gtext_cssom_decl_is_function_descriptors)
 #define gtext_cssom_decl_release GHOTIIO_TEXT(gtext_cssom_decl_release)
 #define gtext_cssom_decl_remove_property GHOTIIO_TEXT(gtext_cssom_decl_remove_property)
 #define gtext_cssom_decl_retain GHOTIIO_TEXT(gtext_cssom_decl_retain)

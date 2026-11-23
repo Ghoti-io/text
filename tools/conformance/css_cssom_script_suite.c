@@ -3083,6 +3083,41 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
     put_bool(w, o->f[1], yes);
     return 1;
   }
+  if (strcmp(name, "rpcount") == 0 || strcmp(name, "rparam") == 0) {
+    /* rpcount R RULE: rule.getParameters().length; rparam R RULE INDEX name|type|defaultValue: a member of an element of it (undefined past the end, and for a default that was not written) */
+    const int counting = strcmp(name, "rpcount") == 0;
+    NEEDS(counting ? 3 : 5);
+    OBJ(ru, 2, OBJ_RULE);
+    GTEXT_CSSOM_Function_Parameters ps;
+    st = gtext_cssom_function_get_parameters(ru->ptr, &ps);
+    if (st != GTEXT_CSS_OK) {
+      *failure = fmt("TypeError: this rule has no getParameters (%s)", gtext_css_status_string(st));
+      return 1;
+    }
+    if (counting) {
+      put_num(w, o->f[1], ps.count);
+    }
+    else {
+      const size_t index = (size_t)strtoull(o->f[3], NULL, 10);
+      if (index >= ps.count) {
+        put_reg(w, o->f[1], val('u', "", 0));
+      }
+      else if (strcmp(o->f[4], "name") == 0) {
+        put_reg(w, o->f[1], val('s', ps.items[index].name, ps.items[index].name_length));
+      }
+      else if (strcmp(o->f[4], "type") == 0) {
+        put_reg(w, o->f[1], val('s', ps.items[index].type, ps.items[index].type_length));
+      }
+      else if (ps.items[index].has_default) {
+        put_reg(w, o->f[1], val('s', ps.items[index].default_value, ps.items[index].default_length));
+      }
+      else {
+        put_reg(w, o->f[1], val('u', "", 0));
+      }
+    }
+    gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), ps.block);
+    return 1;
+  }
   if (strcmp(name, "mql") == 0) {
     NEEDS(3);   /* mql O TEXT: window.matchMedia(text) */
     GTEXT_CSSOM_Media_Query_List * list = NULL;
@@ -7325,6 +7360,52 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       return status_failure("element.style", st);
     }
     put_style(w, o->f[1], d, 0, e->node, o->f[2], "");
+    return NULL;
+  }
+  if (strcmp(name, "sinst") == 0) {
+    if (o->n != 4) {
+      *program_error = 1;
+      return fmt("the op sinst has %zu fields, not 4", o->n);
+    }
+    /* sinst R S CLASS: style instanceof CLASS, for CSSFunctionDescriptors (the only interface of a block the page names that the library tells apart) */
+    STYLE(s, 2);
+    put_bool(w, o->f[1], strcmp(o->f[3], "CSSFunctionDescriptors") == 0 && !s->computed && gtext_cssom_decl_is_function_descriptors(s->decl));
+    return NULL;
+  }
+  if (strcmp(name, "sfarr") == 0) {
+    /* sfarr S N ITEM... MSG: assert_array_equals(Array.from(style), [items], MSG): the iteration of a block gives its items in order, so the runner compares them with the expected names (the replay in a
+       browser asks the browser's own iteration, and a browser that has none shows it there) */
+    const size_t n = o->n >= 4 ? (size_t)strtoull(o->f[2], NULL, 10) : 0;
+    if (o->n < 4 || o->n != 4 + n) {
+      *program_error = 1;
+      return fmt("the op sfarr has %zu fields, not %zu", o->n, 4 + n);
+    }
+    STYLE(s, 1);
+    size_t have = 0;
+    GTEXT_CSS_Status st = gtext_cssom_decl_length(s->decl, &have);
+    if (st != GTEXT_CSS_OK) {
+      return status_failure("length", st);
+    }
+    const char * msg = o->f[3 + n];
+    if (have != n) {
+      return fmt("assert_array_equals: %slengths differ, expected array length %zu, got length %zu", msg, n, have);
+    }
+    for (size_t i = 0; i < n; i++) {
+      char * out = NULL;
+      size_t len = 0;
+      st = gtext_cssom_decl_item(s->decl, i, &out, &len);
+      if (st != GTEXT_CSS_OK) {
+        return status_failure("item", st);
+      }
+      int okay = 0;
+      value want = operand(w, o->f[3 + i], o->l[3 + i], &okay);
+      const int equal = want.kind == 's' && strlen(want.s) == len && memcmp(want.s, out, len) == 0;
+      value_free(&want);
+      gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), out);
+      if (!equal) {
+        return fmt("assert_array_equals: %sexpected the item %zu to be another name", msg, i);
+      }
+    }
     return NULL;
   }
   if (strcmp(name, "sget") == 0 || strcmp(name, "sprio") == 0 || strcmp(name, "sattr") == 0 || strcmp(name, "sremove") == 0) {

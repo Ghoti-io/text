@@ -318,7 +318,7 @@ GTEXT_API GTEXT_CSS_Status gtext_cssom_rule_set_attribute(GTEXT_CSSOM_Rule * rul
 
 /** @brief One parameter of a `@mixin` (the dictionary `FunctionParameter` of the IDL). The strings are in the block of the list they are in, NUL-terminated and not shared. */
 typedef struct {
-  const char * name;            ///< `--name`, serialized as an identifier.
+  const char * name;            ///< `--name`, as it is (the decoded name: `--a\9 b` is `--a<tab>b`).
   size_t name_length;
   const char * type;            ///< The syntax string of the type (`<length>+`, `<length> | <color>`), `*` when there is none.
   size_t type_length;

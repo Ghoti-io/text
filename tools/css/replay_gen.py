@@ -519,6 +519,15 @@ def translate(op):
         return '%s.%s(%s);' % (O(a[0]), 'appendMedium' if n == 'mappend' else 'deleteMedium', jstr(a[1]))
     if n == 'rinst':
         return '%s = (%s instanceof %s);' % (Rg(a[0]), O(a[1]), a[2])
+    if n == 'sfarr':   # assert_array_equals(Array.from(style), [items], MSG): the iteration of the block in the browser, not its `length` and `item()`
+        count = int(a[1])
+        return 'assert_array_equals(Array.from(%s), [%s], %s);' % (S(a[0]), ', '.join(lit(x) for x in a[2:2 + count]), jstr(a[2 + count]))
+    if n == 'sinst':
+        return '%s = (%s instanceof %s);' % (Rg(a[0]), S(a[1]), a[2])
+    if n == 'rpcount':
+        return '%s = %s.getParameters().length;' % (Rg(a[0]), O(a[1]))
+    if n == 'rparam':   # a member of an element of getParameters(): undefined past the end, as the runner reads it
+        return '%s = (function (p) { return p === undefined ? undefined : p[%s]; })(%s.getParameters()[%s]);' % (Rg(a[0]), jstr(a[3]), O(a[1]), a[2])
     if n == 'adoptset':
         return 'document.adoptedStyleSheets = [%s];' % ', '.join(O(x) for x in a)
     if n == 'adoptpush':

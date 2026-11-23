@@ -118,6 +118,10 @@ GTEXT_CSSOM_Decl_Owner gtext_cssom_decl_owner(const GTEXT_CSSOM_Decl * decl) {
   return decl ? decl->owner_kind : GTEXT_CSSOM_DECL_FREE;
 }
 
+bool gtext_cssom_decl_is_function_descriptors(const GTEXT_CSSOM_Decl * decl) {
+  return decl && decl->owner && decl->owner_kind == GTEXT_CSSOM_DECL_RULE && ((const css_rule *)(const void *)decl->owner)->kind == GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS;
+}
+
 bool gtext_cssom_decl_readonly(const GTEXT_CSSOM_Decl * decl) {
   return decl ? decl->readonly : true;
 }
@@ -656,7 +660,8 @@ GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, cons
   return GTEXT_CSS_OK;
 }
 
-GTEXT_CSS_Status css_decl_parse_block(css_core * core, const char * text, size_t length, bool quirks, GTEXT_CSS_Declaration_Block ** out) {
+/// The block a text makes: the declarations of a style block, or with `function` those of a CSSFunctionDescriptors block (`result` and the local variables).
+static GTEXT_CSS_Status parse_block(css_core * core, const char * text, size_t length, bool quirks, bool function, GTEXT_CSS_Declaration_Block ** out) {
   if (length > core->config.max_input_bytes) {
     return GTEXT_CSS_E_LIMIT_INPUT;
   }
@@ -669,9 +674,13 @@ GTEXT_CSS_Status css_decl_parse_block(css_core * core, const char * text, size_t
   if (st != GTEXT_CSS_OK) {
     return st;
   }
-  st = css_decl_block_from_declarations(core, tree->declarations, tree->declaration_count, quirks, out);
+  st = function ? css_decl_block_from_function_declarations(core, tree->declarations, tree->declaration_count, out) : css_decl_block_from_declarations(core, tree->declarations, tree->declaration_count, quirks, out);
   gtext_css_tree_free(tree);
   return st;
+}
+
+GTEXT_CSS_Status css_decl_parse_block(css_core * core, const char * text, size_t length, bool quirks, GTEXT_CSS_Declaration_Block ** out) {
+  return parse_block(core, text, length, quirks, false, out);
 }
 
 /* ---- mutating --------------------------------------------------------------------------------------------------------------------------------------- */
@@ -1003,7 +1012,9 @@ GTEXT_CSS_Status gtext_cssom_decl_set_property(GTEXT_CSSOM_Decl * decl, const ch
   po.allocator = &core->alloc;
   po.quirks = decl->owner_kind == GTEXT_CSSOM_DECL_ELEMENT && core->config.quirks;
   GTEXT_CSS_Property_Value pv;
-  st = gtext_css_parse_property_text(core->registry, p.custom ? p.name : name, p.custom ? p.length : name_length, value, value_length, &po, &pv);
+  /* the `result` descriptor of a CSSFunctionDescriptors is parsed as the custom property it is kept as */
+  const bool as_result = p.custom && p.length == 6 && memcmp(p.name, "result", 6) == 0;
+  st = gtext_css_parse_property_text(core->registry, as_result ? "--result" : p.custom ? p.name : name, as_result ? 8 : p.custom ? p.length : name_length, value, value_length, &po, &pv);
   if (st == GTEXT_CSS_E_UNSUPPORTED) {
     out->property = p.id;
     out->detail = "the value of this property cannot be judged";
@@ -1075,7 +1086,7 @@ GTEXT_CSS_Status gtext_cssom_decl_set_css_text(GTEXT_CSSOM_Decl * decl, const ch
   }
   /* "2. Empty the declarations. 3. Parse the given value and, if the return value is not the empty list, insert the items in the list into the declarations, in specified order." */
   GTEXT_CSS_Declaration_Block * neu = NULL;
-  st = css_decl_parse_block(core, text, length, decl->owner_kind == GTEXT_CSSOM_DECL_ELEMENT && core->config.quirks, &neu);
+  st = parse_block(core, text, length, decl->owner_kind == GTEXT_CSSOM_DECL_ELEMENT && core->config.quirks, gtext_cssom_decl_is_function_descriptors(decl), &neu);
   if (st != GTEXT_CSS_OK) {
     return st;
   }

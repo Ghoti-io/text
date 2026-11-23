@@ -84,9 +84,17 @@ static bool descriptor_attribute(const GTEXT_CSSOM_Decl * decl, const char * att
   return true;
 }
 
+/// `result` of a CSSFunctionDescriptors: the descriptor of that name ("The CSSFunctionDescriptors ... `result`").
+static bool is_result_attribute(const GTEXT_CSSOM_Decl * decl, const char * attribute, size_t length) {
+  return length == 6 && memcmp(attribute, "result", 6) == 0 && gtext_cssom_decl_is_function_descriptors(decl);
+}
+
 bool gtext_cssom_decl_has_attribute(const GTEXT_CSSOM_Decl * decl, const char * attribute, size_t length) {
   if (!decl || !attribute) {
     return false;
+  }
+  if (is_result_attribute(decl, attribute, length)) {
+    return true;
   }
   if (decl->typed) {
     return css_typed_has_attribute(decl, attribute, length);
@@ -98,6 +106,9 @@ GTEXT_CSS_Status gtext_cssom_decl_idl_get(GTEXT_CSSOM_Decl * decl, const char * 
   const char * property = NULL;
   size_t n = 0;
   char dashed[64];
+  if (decl && attribute && is_result_attribute(decl, attribute, length)) {
+    return gtext_cssom_decl_get_property_value(decl, "result", 6, out, out_length);
+  }
   if (!decl || (!css_idl_lookup(attribute, length, &property, &n) && !descriptor_attribute(decl, attribute, length, dashed, sizeof dashed, &property, &n))) {
     return GTEXT_CSS_E_INVALID;
   }
@@ -114,6 +125,9 @@ GTEXT_CSS_Status gtext_cssom_decl_idl_set(GTEXT_CSSOM_Decl * decl, const char * 
   const char * property = NULL;
   size_t n = 0;
   char dashed[64];
+  if (decl && attribute && is_result_attribute(decl, attribute, length)) {
+    return gtext_cssom_decl_set_property(decl, "result", 6, value, value_length, "", 0, outcome);
+  }
   if (!decl || (!css_idl_lookup(attribute, length, &property, &n) && !descriptor_attribute(decl, attribute, length, dashed, sizeof dashed, &property, &n))) {
     return GTEXT_CSS_E_INVALID;
   }

@@ -156,7 +156,7 @@ GTEXT_CSS_Status gtext_cssom_mixin_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT
   if (!valid || !def) {
     return GTEXT_CSS_E_INTERNAL;
   }
-  /* each parameter's three strings are written one after the other into the text that follows the array of parameters: the name as an identifier is the name as written, the type is the syntax string
+  /* each parameter's three strings are written one after the other into the text that follows the array of parameters: the name is the name as it is, the type is the syntax string
      or `*` for none ("or "*" if the parameter has no type"), the default is the text it was written as, trimmed ("serialize a CSS value") */
   tbuf text;
   tb_init(&text, &core->alloc);
@@ -169,7 +169,8 @@ GTEXT_CSS_Status gtext_cssom_mixin_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT
     const css_fn_param * p = &def->params[i];
     size_t * e = &at[i * 6];
     e[0] = text.len;
-    st = put_ident(&text, p->name, p->name_len);
+    /* FunctionParameter.name: "The name of the function parameter", as it is (the pinned page reads `--param-\9 -tab` as `--param-<tab>-tab`) */
+    st = tb_put(&text, p->name, p->name_len) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
     e[1] = text.len - e[0];
     e[2] = text.len;
     const char * type = NULL;
