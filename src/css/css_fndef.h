@@ -109,6 +109,9 @@ void css_fn_def_free(css_fn_def * def);
 /// "must start with two dashes", the identifier form "is equivalent to a function token followed by an empty parameter list", "If the mixin parameters contain the same
 /// <custom-property-name> more than once, then the @mixin rule is invalid", and "If a mixin parameter has both a default value and a parameter type then the default value must parse
 /// successfully according to that parameter type's syntax. Otherwise, the @mixin rule is invalid." There is no `returns`, and a rule with no block is not a rule. `*valid` says whether the
+/// Read the prelude of an `@function` rule: as css_function_prelude_valid(), and when it is one `*def` is its definition (free it with css_fn_def_free()); its `rule` is the one given.
+GTEXT_CSS_Status css_function_prelude_read(const GTEXT_CSS_Registry * registry, const GTEXT_Allocator * alloc, const GTEXT_CSS_Rule * rule, css_fn_def ** def, bool * valid);
+
 /// prelude is one; when it is and `def` is not NULL, `*def` is the definition (its `rule` is the node given; free it with css_fn_def_free()). GTEXT_CSS_OK, or GTEXT_CSS_E_OOM.
 GTEXT_CSS_Status css_mixin_prelude_read(const GTEXT_CSS_Registry * registry, const GTEXT_Allocator * alloc, const GTEXT_CSS_Rule * rule, css_fn_def ** def, bool * valid);
 

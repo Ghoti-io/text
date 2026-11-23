@@ -354,6 +354,7 @@ GTEXT_CSS_Status css_decl_create(css_core * core, GTEXT_CSSOM_Decl_Owner owner_k
 /// Build a block from declarations the parser made (a rule's, a nested-declarations run), as a declaration list is read: an invalid declaration is dropped, one the library cannot
 /// judge is kept as written, the later of two of a property replaces the earlier. `count` is checked against the document's `max_work`.
 GTEXT_CSS_Status css_decl_block_from_declarations(css_core * core, const GTEXT_CSS_Declaration * declarations, size_t count, bool quirks, GTEXT_CSS_Declaration_Block ** out);
+GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, const GTEXT_CSS_Declaration * declarations, size_t count, GTEXT_CSS_Declaration_Block ** out);
 
 /// Validate an element-owned declaration against its attribute (the start of every call that reads or edits it); a no-op for the others.
 GTEXT_CSS_Status css_decl_validate(GTEXT_CSSOM_Decl * decl);

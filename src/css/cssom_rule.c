@@ -183,6 +183,7 @@ bool css_rule_declarations(const css_rule * rule, const GTEXT_CSS_Declaration **
     *count = rule->node->declaration_count;
     return true;
   case GTEXT_CSSOM_RULE_NESTED_DECLARATIONS:
+  case GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS:
     if (rule->node) {
       *declarations = rule->node->declarations;
       *count = rule->node->declaration_count;
@@ -392,7 +393,7 @@ GTEXT_CSS_Status css_rule_build_style(css_rule * r) {
     if (!css_rule_declarations(r, &decls, &n)) {
       return GTEXT_CSS_E_UNSUPPORTED;
     }
-    st = css_decl_block_from_declarations(core, decls, n, false, &block);
+    st = r->kind == GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS ? css_decl_block_from_function_declarations(core, decls, n, &block) : css_decl_block_from_declarations(core, decls, n, false, &block);
   }
   if (st != GTEXT_CSS_OK) {
     return st;

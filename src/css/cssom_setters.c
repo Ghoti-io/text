@@ -461,7 +461,8 @@ typedef enum {
   SRC_CONTAINER_QUERY,
   SRC_MARGIN_NAME,
   SRC_MIXIN_NAME,    ///< CSS Functions and Mixins 1: the name of a mixin or of an `@apply`, serialized as an identifier.
-  SRC_MIXIN_CONTENTS ///< `CSSMixinRule.contents`: whether the mixin accepts a contents block.
+  SRC_MIXIN_CONTENTS, ///< `CSSMixinRule.contents`: whether the mixin accepts a contents block.
+  SRC_FUNCTION_RETURN ///< `CSSFunctionRule.returnType`: the syntax string of the return type, `*` for none.
 } attr_src;
 
 typedef struct {
@@ -521,6 +522,8 @@ static const attr_row attr_rows[] = {
   A(PAGE_MARGIN, "name", SRC_MARGIN_NAME, NULL, false),
   A(MIXIN, "name", SRC_MIXIN_NAME, NULL, false),
   A(MIXIN, "contents", SRC_MIXIN_CONTENTS, NULL, false),
+  A(FUNCTION, "name", SRC_MIXIN_NAME, NULL, false),
+  A(FUNCTION, "returnType", SRC_FUNCTION_RETURN, NULL, false),
   A(APPLY, "name", SRC_MIXIN_NAME, NULL, false),
 };
 #undef A
@@ -633,8 +636,8 @@ static GTEXT_CSS_Status attr_value(css_rule * rule, const attr_row * row, tbuf *
   if (row->src == SRC_MARGIN_NAME) {
     return tb_put(out, rule->node->name.data, rule->node->name.length) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
-  if (row->src == SRC_MIXIN_NAME || row->src == SRC_MIXIN_CONTENTS) {
-    return css_mixin_attribute(rule, row->src == SRC_MIXIN_NAME ? CSS_MIXIN_ATTR_NAME : CSS_MIXIN_ATTR_CONTENTS, out);
+  if (row->src == SRC_MIXIN_NAME || row->src == SRC_MIXIN_CONTENTS || row->src == SRC_FUNCTION_RETURN) {
+    return css_mixin_attribute(rule, row->src == SRC_MIXIN_NAME ? CSS_MIXIN_ATTR_NAME : row->src == SRC_FUNCTION_RETURN ? CSS_MIXIN_ATTR_RETURN_TYPE : CSS_MIXIN_ATTR_CONTENTS, out);
   }
   GTEXT_CSS_Atrule * a = NULL;
   GTEXT_CSS_Status st = css_rule_typed(core, rule, row->src != SRC_DESC, &a);

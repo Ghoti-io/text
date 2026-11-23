@@ -375,6 +375,7 @@ static GTEXT_CSS_Status push_frame(builder * b, css_rule * r, size_t depth) {
   f->rule = r;
   f->depth = depth;
   css_child_walk_init(&f->walk, (GTEXT_CSSOM_Rule_Kind)r->kind, r->node, r->nested || r->kind == GTEXT_CSSOM_RULE_STYLE);
+  f->walk.in_function = f->walk.in_function || r->in_function;
   return GTEXT_CSS_OK;
 }
 
@@ -417,6 +418,7 @@ static GTEXT_CSS_Status build_below(builder * b, css_rule * top) {
       break;
     }
     r->source_kind = b->source_kind;
+    r->in_function = f->walk.in_function;
     css_rule_list_insert(&f->rule->rules, f->rule->rules.count, r);
     f->rule->descendants++;
     if (css_kind(c.kind)->flags & CSS_KIND_LIST_ANY) {
@@ -428,7 +430,7 @@ static GTEXT_CSS_Status build_below(builder * b, css_rule * top) {
 }
 
 GTEXT_CSS_Status css_build_inserted(css_core * core, css_source * source, GTEXT_CSSOM_Rule_Kind kind, const GTEXT_CSS_Rule * node, const GTEXT_CSS_Declaration * run, size_t run_count,
-    bool nested, size_t parent_depth, size_t sheet_total, css_rule ** out, size_t * made) {
+    bool nested, bool in_function, size_t parent_depth, size_t sheet_total, css_rule ** out, size_t * made) {
   size_t total = 0;
   builder b;
   memset(&b, 0, sizeof b);
@@ -444,6 +446,7 @@ GTEXT_CSS_Status css_build_inserted(css_core * core, css_source * source, GTEXT_
     st = css_rule_create(core, kind, source, node, run, run_count, nested, &top);
   }
   if (top) {
+    top->in_function = in_function;
     top->source_kind = GTEXT_CSSOM_SOURCE_INSERTED;
   }
   if (st == GTEXT_CSS_OK && (css_kind(kind)->flags & CSS_KIND_LIST_ANY)) {

@@ -118,6 +118,7 @@ struct GTEXT_CSS_Declaration_Block {
   uint32_t * covered;          ///< NULL, or one count per property id: the live opaque shorthands whose longhands include it (built by the first opaque shorthand).
   size_t opaque_shorthands;    ///< Live opaque items whose property is a shorthand.
   uint64_t probes;             ///< Entries looked at by the index since the block was made (the counter the cost tests assert).
+  bool decoded_names;          ///< The names of the custom properties are the decoded ones (the identifier tokens of a parser, `--a\9 b` is `--a<tab>b`): any code point but U+0000 is valid in one, and css_block_text writes them escaped. Set for the descriptors of a CSSFunctionDeclarations rule.
   bool parse_mode;             ///< The block is being built from a parsed list of declarations (css_decl_block_from_declarations): a later declaration of a property **removes** the earlier one and is appended
                                ///< (both browsers write `color:red;margin:1px;color:blue` as `margin: 1px; color: blue;`), where setProperty() replaces in place. An important one is still kept.
 };

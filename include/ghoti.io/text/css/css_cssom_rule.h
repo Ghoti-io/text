@@ -83,12 +83,13 @@ typedef struct GTEXT_CSSOM_Rule_List GTEXT_CSSOM_Rule_List;
 typedef struct GTEXT_CSSOM_Sheet GTEXT_CSSOM_Sheet;
 
 /**
- * @brief What a rule is. The first values are the at-rule kinds of css_atrule.h (equal to them), then the two that are not at-rules.
+ * @brief What a rule is. The first values are the at-rule kinds of css_atrule.h (equal to them), then the four that are not at-rules (the style rule, the nested-declarations rule and the two of `@function`: its at-rule kind is PRESERVED).
  *
  * | kind | CSSOM interface |
  * |---|---|
  * | STYLE | `CSSStyleRule` |
  * | NESTED_DECLARATIONS | `CSSNestedDeclarations` |
+ * | FUNCTION, FUNCTION_DECLARATIONS | `CSSFunctionRule`, `CSSFunctionDeclarations` |
  * | IMPORT, NAMESPACE, MEDIA, SUPPORTS, CONTAINER, STARTING_STYLE, SCOPE | `CSSImportRule` ... `CSSScopeRule` |
  * | LAYER | `CSSLayerBlockRule` (with a block) or `CSSLayerStatementRule` |
  * | PROPERTY, FONT_FACE, FONT_FEATURE_VALUES, FONT_PALETTE_VALUES, COLOR_PROFILE, COUNTER_STYLE, VIEW_TRANSITION, POSITION_TRY | the interface of the same name |
@@ -130,6 +131,8 @@ typedef enum {
   GTEXT_CSSOM_RULE_PRESERVED = GTEXT_CSS_ATRULE_PRESERVED,
   GTEXT_CSSOM_RULE_STYLE = GTEXT_CSS_ATRULE_KIND_COUNT,   ///< A style rule: a selector list, declarations, and rules nested in it.
   GTEXT_CSSOM_RULE_NESTED_DECLARATIONS,                   ///< The declarations that follow a nested rule (CSS Nesting).
+  GTEXT_CSSOM_RULE_FUNCTION,                              ///< `@function` (`CSSFunctionRule`: name, getParameters(), returnType and the rules inside it). The at-rule kind of css_atrule.h is PRESERVED.
+  GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS,                 ///< A run of declarations in an `@function` (`CSSFunctionDeclarations`: `style`, a CSSFunctionDescriptors with `result` and the local variables).
   GTEXT_CSSOM_RULE_KIND_COUNT                             ///< The number of kinds; not a kind.
 } GTEXT_CSSOM_Rule_Kind;
 
@@ -294,6 +297,7 @@ GTEXT_API GTEXT_CSS_Status gtext_cssom_rule_condition_text(GTEXT_CSSOM_Rule * ru
  * | margin rules | `name` (`top-left`) |
  * | `@mixin` | `name` (serialized as an identifier), `contents` (`true` or `false`: whether a `@contents` is inside); `getParameters()` is gtext_cssom_mixin_get_parameters() |
  * | `@apply` | `name`; `getArguments()` is gtext_cssom_apply_get_arguments() |
+ * | `@function` | `name`, `returnType` (the syntax string, `*` for none); `getParameters()` is gtext_cssom_function_get_parameters() |
  *
  * An attribute that a rule does not have holds the empty string, or null (`*is_null`) where the IDL says nullable. @return GTEXT_CSS_E_UNSUPPORTED for a name the kind does not have.
  */
@@ -351,6 +355,15 @@ typedef struct {
  * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID; GTEXT_CSS_E_UNSUPPORTED (a rule that is not a `@mixin`); GTEXT_CSS_E_OOM.
  */
 GTEXT_API GTEXT_CSS_Status gtext_cssom_mixin_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT_CSSOM_Function_Parameters * out);
+
+/**
+ * @brief `CSSFunctionRule.getParameters()`: the `FunctionParameter` of each parameter of the function (the name as an identifier, the type as a syntax string or `*`, the default or none).
+ *
+ * @param rule An `@function` rule. Not NULL.
+ * @param out Receives the parameters; written only on success. Release `out->block` with gtext_cssom_buffer_free(). Not NULL.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID; GTEXT_CSS_E_UNSUPPORTED (a rule that is not an `@function`); GTEXT_CSS_E_OOM.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_cssom_function_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT_CSSOM_Function_Parameters * out);
 
 /**
  * @brief `CSSApplyBlockRule.getArguments()` and `CSSApplyStatementRule.getArguments()`: "Returns a sequence of arguments as strings, each item serialized as if it had been the specified value

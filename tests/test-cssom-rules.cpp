@@ -41,10 +41,10 @@ namespace {
 
 /* ---- the kinds ---------------------------------------------------------------------------------------------------------------------------------- */
 
-// The kinds table has a row for each of the 30 kinds of the at-rule enumeration (css_atrule.h) and for the style rule and the nested-declarations rule, in the order of the enumeration, and a
+// The kinds table has a row for each of the 30 kinds of the at-rule enumeration (css_atrule.h) and for the style rule and the nested-declarations rule and the two of `@function`, in the order of the enumeration, and a
 // kind has the name of its at-rule kind.
-TEST(CssomRuleKinds, TheTableHasThirtyTwoRowsInTheOrderOfTheEnumeration) {
-  ASSERT_EQ(static_cast<int>(GTEXT_CSSOM_RULE_KIND_COUNT), 32);
+TEST(CssomRuleKinds, TheTableHasThirtyFourRowsInTheOrderOfTheEnumeration) {
+  ASSERT_EQ(static_cast<int>(GTEXT_CSSOM_RULE_KIND_COUNT), 34);
   for (int k = 0; k < GTEXT_CSS_ATRULE_KIND_COUNT; k++) {
     EXPECT_STREQ(gtext_cssom_rule_kind_name(static_cast<GTEXT_CSSOM_Rule_Kind>(k)), gtext_css_atrule_kind_name(static_cast<GTEXT_CSS_Atrule_Kind>(k))) << k;
   }
@@ -165,15 +165,16 @@ TEST(CssomRuleParse, ALayerBlockHasRulesAndALayerStatementHasNone) {
   EXPECT_EQ(gtext_cssom_rule_css_rules(a.r), nullptr);
 }
 
-// The rules no browser exposes are rules of the list, generically: `@when`, `@else`, `@custom-media` and the preserved ones.
+// The rules no browser exposes are rules of the list, generically: `@when`, `@else` and `@custom-media`. `@function` is a CSSFunctionRule.
 TEST(CssomRuleParse, TheKindsNoBrowserExposesAreGenericRules) {
   Doc doc;
   Sheet s(doc, "@custom-media --narrow (max-width: 30em); @function --f(){} @when media(width>1px){a{}} @else{b{}}");
   ASSERT_EQ(s.status, GTEXT_CSS_OK);
-  EXPECT_EQ(shape(s), "custom-media,preserved,when[style],else[style]");
+  EXPECT_EQ(shape(s), "custom-media,function,when[style],else[style]");
   Rule r = at(s.rules(), 0);
   EXPECT_STREQ(gtext_cssom_rule_interface_name(r.r), "CSSRule");
   EXPECT_EQ(gtext_cssom_rule_type(r.r), 0u);
+  EXPECT_STREQ(gtext_cssom_rule_interface_name(at(s.rules(), 1).r), "CSSFunctionRule");
 }
 
 // Functions and Mixins 1, @function: the rule is kept as written, but one whose prelude is not a function token of two dashes with parameters `--name [type] [: default]` and an optional
@@ -191,7 +192,7 @@ TEST(CssomRuleParse, AFunctionRuleWhosePreludeIsNotOneIsNotARule) {
       "@function --g(--x <length>: red) {}\n"   // a default that is not a length
       "@function --h(--x)\n");
   ASSERT_EQ(s.status, GTEXT_CSS_OK);
-  EXPECT_EQ(shape(s), "preserved,preserved,preserved");
+  EXPECT_EQ(shape(s), "function,function,function");
 }
 
 // What is not a rule: `@charset`, an unknown at-rule, a rule invalid where it is, and everything inside a dropped rule. Each is a diagnostic with a kind and a span.

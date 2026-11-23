@@ -148,7 +148,7 @@ def derive(props):
 
 # ---- the kinds of rule ------------------------------------------------------------------------------------------------------------------------
 
-EXTRA_KINDS = ["style", "nested-declarations"]
+EXTRA_KINDS = ["style", "nested-declarations", "function", "function-declarations"]
 NOT_IN_LEDGER = {"unknown", "keyframe", "feature-block"}   # kinds of the enumeration that are no row of the ledger of at-rules: the parse makes them
 LIST_DOMAIN = ("none", "rules", "keyframes", "margins")
 STYLE_DOMAIN = ("none", "properties", "descriptors")
@@ -191,6 +191,8 @@ def derive_kinds(supplement_text, ledger_text, header_text):
             else:
                 mask |= PARENT_BITS[part]
         parents[kind] = parents.get(kind, 0) | mask
+    # `@function` is a PRESERVED at-rule of the typed layer and has the kind of its own here: it may be where `@keyframes` may be (the ledger row `function`)
+    parents["function"] = PARENT_BITS["top"] | PARENT_BITS["group"]
     rows = {}
     for r in read_tsv(supplement_text):
         if len(r) != 8:

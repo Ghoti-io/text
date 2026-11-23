@@ -88,7 +88,7 @@ static GTEXT_CSS_Status holds_contents(css_core * core, css_rule * mixin, bool *
 
 GTEXT_CSS_Status css_mixin_attribute(css_rule * rule, css_mixin_attr which, tbuf * out) {
   css_core * core = rule->obj.core;
-  if (which == CSS_MIXIN_ATTR_CONTENTS) {
+  if (which == CSS_MIXIN_ATTR_CONTENTS && rule->kind != GTEXT_CSSOM_RULE_FUNCTION) {
     bool found = false;
     const GTEXT_CSS_Status st = holds_contents(core, rule, &found);
     if (st != GTEXT_CSS_OK) {
@@ -96,17 +96,29 @@ GTEXT_CSS_Status css_mixin_attribute(css_rule * rule, css_mixin_attr which, tbuf
     }
     return (found ? tb_puts(out, "true") : tb_puts(out, "false")) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
-  if (rule->kind == GTEXT_CSSOM_RULE_MIXIN) {
+  if (rule->kind == GTEXT_CSSOM_RULE_MIXIN || rule->kind == GTEXT_CSSOM_RULE_FUNCTION) {
     css_fn_def * def = NULL;
     bool valid = false;
-    GTEXT_CSS_Status st = css_mixin_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid);
+    GTEXT_CSS_Status st = rule->kind == GTEXT_CSSOM_RULE_FUNCTION ? css_function_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid)
+                                                                   : css_mixin_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
     if (!valid || !def) {
       return GTEXT_CSS_E_INTERNAL;
     }
-    st = put_ident(out, def->name, def->name_len);
+    if (which == CSS_MIXIN_ATTR_RETURN_TYPE) {
+      /* `returnType`: "the return type of the custom function, represented as a syntax string ... `*` if the custom function has no return type" */
+      const bool typed = def->returns && !def->returns->syntax->universal;
+      st = tb_put(out, typed ? def->returns->text : "*", typed ? def->returns->len : 1) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+    }
+    else if (rule->kind == GTEXT_CSSOM_RULE_FUNCTION) {
+      /* `name`: "The name of the custom function", as it is (the pinned page reads `--escaped-\9 -tab` as `--escaped-<tab>-tab`) */
+      st = tb_put(out, def->name, def->name_len) ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+    }
+    else {
+      st = put_ident(out, def->name, def->name_len);
+    }
     css_fn_def_free(def);
     return st;
   }
@@ -130,13 +142,14 @@ GTEXT_CSS_Status gtext_cssom_mixin_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT
   if (!rule || !out) {
     return GTEXT_CSS_E_INVALID;
   }
-  if (rule->kind != GTEXT_CSSOM_RULE_MIXIN) {
+  if (rule->kind != GTEXT_CSSOM_RULE_MIXIN && rule->kind != GTEXT_CSSOM_RULE_FUNCTION) {
     return GTEXT_CSS_E_UNSUPPORTED;
   }
   css_core * core = rule->obj.core;
   css_fn_def * def = NULL;
   bool valid = false;
-  GTEXT_CSS_Status st = css_mixin_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid);
+  GTEXT_CSS_Status st = rule->kind == GTEXT_CSSOM_RULE_FUNCTION ? css_function_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid)
+                                                                 : css_mixin_prelude_read(core->registry, &core->alloc, rule->node, &def, &valid);
   if (st != GTEXT_CSS_OK) {
     return st;
   }
@@ -292,4 +305,11 @@ GTEXT_CSS_Status gtext_cssom_apply_get_arguments(GTEXT_CSSOM_Rule * rule, GTEXT_
   gtext_allocator_free(&core->alloc, at);
   css_apply_prelude_free(&core->alloc, &ap);
   return st;
+}
+
+GTEXT_CSS_Status gtext_cssom_function_get_parameters(GTEXT_CSSOM_Rule * rule, GTEXT_CSSOM_Function_Parameters * out) {
+  if (!rule || !out) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  return rule->kind == GTEXT_CSSOM_RULE_FUNCTION ? gtext_cssom_mixin_get_parameters(rule, out) : GTEXT_CSS_E_UNSUPPORTED;
 }

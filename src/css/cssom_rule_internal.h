@@ -176,6 +176,7 @@ struct GTEXT_CSSOM_Rule {
   uint8_t source_kind;             ///< GTEXT_CSSOM_Source_Kind.
   bool has_block;                  ///< `@layer`, `@apply` and `@contents` (css_kind_has_forms()): the rule has a block.
   bool nested;                     ///< The nested flag: the rule is inside a style rule, at any depth.
+  bool in_function;                ///< The rule is inside the body of an `@function` (at any depth): a run of declarations in it is a CSSFunctionDeclarations rule.
   uint64_t version;
   /* the treap node: the rule is in the list `list` */
   css_rule * left, * right, * up;
@@ -253,6 +254,7 @@ typedef struct {
   const GTEXT_CSS_Rule * node;
   GTEXT_CSSOM_Rule_Kind parent_kind;
   bool nested;
+  bool in_function;                ///< The parent is an `@function` or inside one.
   size_t index;
 } css_child_walk;
 
@@ -312,6 +314,7 @@ typedef struct {
   const GTEXT_CSS_Rule * parent_node;    ///< The syntax node of the rule whose list it is (its name and prelude), or NULL for a sheet and for a style rule without one.
   bool relative;                         ///< Some enclosing rule, at any depth, is a style rule or an `@scope` (the place's own rule included).
   bool in_scope;                         ///< The nearest of those is an `@scope`.
+  bool in_function;                      ///< Some enclosing rule is an `@function`: a run of declarations is a CSSFunctionDeclarations rule.
   bool in_style;                         ///< Some enclosing rule is a style rule (the nested flag) or a `@mixin`, whose body is read as one.
   bool in_mixin;                         ///< Some enclosing rule is a `@mixin` (the place's own rule included).
   bool at_in_place;                      ///< An at-rule of the text is read in the place, not as a rule of a style sheet (the margin rules of an `@page`).
@@ -326,7 +329,7 @@ GTEXT_CSS_Status css_parse_inserted_declarations(css_core * core, const char * t
 /// The rule objects of an inserted rule and of everything inside it, unlinked: `parent_depth` is the depth of the list's owner (0 for a sheet), `sheet_total` the rules the sheet holds. `*made`
 /// receives the number of rules made, the top one included. On failure nothing is left.
 GTEXT_CSS_Status css_build_inserted(css_core * core, css_source * source, GTEXT_CSSOM_Rule_Kind kind, const GTEXT_CSS_Rule * node, const GTEXT_CSS_Declaration * run, size_t run_count,
-    bool nested, size_t parent_depth, size_t sheet_total, css_rule ** out, size_t * made);
+    bool nested, bool in_function, size_t parent_depth, size_t sheet_total, css_rule ** out, size_t * made);
 
 /// Parse a sheet's text into rule objects (cssom_parse.c).
 GTEXT_CSS_Status css_sheet_parse_into(css_core * core, css_sheet * sheet, char * text, size_t length);

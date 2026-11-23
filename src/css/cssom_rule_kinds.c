@@ -60,7 +60,12 @@ GTEXT_CSSOM_Rule_Kind css_kind_of_node(const GTEXT_CSS_Rule * node, GTEXT_CSSOM_
   }
   const void * row = css_atrule_row_find(node->name.data, node->name.length);
   if (row) {
-    return (GTEXT_CSSOM_Rule_Kind)css_atrule_row_kind(row);
+    const GTEXT_CSSOM_Rule_Kind kind = (GTEXT_CSSOM_Rule_Kind)css_atrule_row_kind(row);
+    /* `@function` is a preserved at-rule of the typed layer, and CSSFunctionRule of the CSSOM */
+    if (kind == GTEXT_CSSOM_RULE_PRESERVED && node->name.length == 8 && memcmp(node->name.data, "function", 8) == 0) {
+      return GTEXT_CSSOM_RULE_FUNCTION;
+    }
+    return kind;
   }
   return !top && parent_kind == GTEXT_CSSOM_RULE_FONT_FEATURE_VALUES ? GTEXT_CSSOM_RULE_FEATURE_BLOCK : GTEXT_CSSOM_RULE_UNKNOWN;
 }
@@ -71,6 +76,7 @@ void css_child_walk_init(css_child_walk * walk, GTEXT_CSSOM_Rule_Kind parent_kin
   /* the body of a mixin, the contents block an `@apply` passes and the fallback block of an `@contents` are each "treated as a nested declarations rule" (CSS Functions and Mixins 1), so
      the declarations in them are CSSNestedDeclarations rules and the rules in them are read as nested ones */
   walk->nested = nested || parent_kind == GTEXT_CSSOM_RULE_MIXIN || parent_kind == GTEXT_CSSOM_RULE_APPLY || parent_kind == GTEXT_CSSOM_RULE_CONTENTS;
+  walk->in_function = parent_kind == GTEXT_CSSOM_RULE_FUNCTION;
   walk->index = 0;
 }
 
@@ -122,6 +128,13 @@ bool css_child_walk_next(css_child_walk * walk, css_child * out) {
     }
     /* a run of declarations: in a grouping rule inside a style rule it is a nested-declarations rule (CSS Nesting), and directly in an `@scope` it is one too (CSS Cascade 6: they are the
        scope root's declarations); anywhere else it is no rule */
+    if (walk->in_function && item->declaration_count > 0) {
+      /* CSS Functions and Mixins 1: "consecutive segments of declarations appear as if wrapped in CSSFunctionDeclarations rules" */
+      out->kind = GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS;
+      out->run = item->declarations;
+      out->run_count = item->declaration_count;
+      return true;
+    }
     if ((walk->nested || walk->parent_kind == GTEXT_CSSOM_RULE_SCOPE) && (css_kind(walk->parent_kind)->flags & CSS_KIND_LIST_RULES) && item->declaration_count > 0) {
       out->kind = GTEXT_CSSOM_RULE_NESTED_DECLARATIONS;
       out->run = item->declarations;

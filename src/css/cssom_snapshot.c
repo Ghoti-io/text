@@ -502,7 +502,7 @@ GTEXT_CSS_Status css_sheet_collect_properties(css_core * core, css_sheet * sheet
 
 /// Whether a rule of the sheet matters to the reader of `@function` rules (css_custom_function.h): the rule itself (a preserved at-rule), and what matters to `@property`.
 static bool can_hold_function(const css_rule * r) {
-  return r->kind == GTEXT_CSSOM_RULE_PRESERVED || can_hold_property(r);
+  return r->kind == GTEXT_CSSOM_RULE_PRESERVED || r->kind == GTEXT_CSSOM_RULE_FUNCTION || can_hold_property(r);
 }
 
 GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet, uint32_t context, GTEXT_CSS_Function_Set ** set) {

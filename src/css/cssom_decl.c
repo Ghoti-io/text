@@ -39,6 +39,7 @@
 #include "css_shorthand_internal.h"
 #include "cssom_computed_internal.h"
 #include "cssom_internal.h"
+#include "cssom_rule_internal.h"
 #include "cssom_typed.h"
 
 #define SIZEOF_DECL sizeof(GTEXT_CSSOM_Decl)
@@ -140,16 +141,42 @@ typedef struct {
   size_t length;
 } pref;
 
-static void pref_resolve(const css_core * core, const char * name, size_t length, pref * p) {
+/// Whether the declaration is the `style` of a CSSFunctionDeclarations rule and the name is `result`: the descriptor of an `@function` body, which is kept in the block as a custom entry of that name
+/// ("The {{CSSFunctionDescriptors}} ... `result`").
+static bool is_function_result(const GTEXT_CSSOM_Decl * decl, const char * name, size_t length) {
+  if (!decl || !decl->owner || length != 6 || decl->owner_kind != GTEXT_CSSOM_DECL_RULE) {
+    return false;
+  }
+  if (((const css_rule *)(const void *)decl->owner)->kind != GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS) {
+    return false;
+  }
+  static const char r[] = "result";
+  for (size_t i = 0; i < 6; i++) {
+    const char c = name[i] >= 'A' && name[i] <= 'Z' ? (char)(name[i] + 32) : name[i];
+    if (c != r[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+static void pref_resolve(const GTEXT_CSSOM_Decl * decl, const css_core * core, const char * name, size_t length, pref * p) {
   memset(p, 0, sizeof *p);
   if (!name) {
+    return;
+  }
+  if (is_function_result(decl, name, length)) {
+    p->custom = true;
+    p->name = "result";
+    p->length = 6;
+    p->known = true;
     return;
   }
   if (length >= 2 && name[0] == '-' && name[1] == '-') {
     p->custom = true;
     p->name = name;
     p->length = length;
-    p->known = css_custom_name_ok(name, length);
+    p->known = decl && decl->block && decl->block->decoded_names ? length >= 3 && memchr(name, 0, length) == NULL : css_custom_name_ok(name, length);
     return;
   }
   GTEXT_CSS_Property_Id id = gtext_css_registry_find_property(core->registry, name, length);
@@ -338,7 +365,7 @@ GTEXT_CSS_Status gtext_cssom_decl_get_property_value(GTEXT_CSSOM_Decl * decl, co
     return *out ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
   }
   pref p;
-  pref_resolve(decl->obj.core, name, name_length, &p);
+  pref_resolve(decl, decl->obj.core, name, name_length, &p);
   return value_of(decl, &p, out, out_length);
 }
 
@@ -364,7 +391,7 @@ GTEXT_CSS_Status gtext_cssom_decl_get_property_priority(GTEXT_CSSOM_Decl * decl,
     return GTEXT_CSS_OK;
   }
   pref p;
-  pref_resolve(core, name, name_length, &p);
+  pref_resolve(decl, core, name, name_length, &p);
   if (!p.known) {
     return GTEXT_CSS_OK;
   }
@@ -406,7 +433,7 @@ GTEXT_CSS_Status gtext_cssom_decl_value_set(GTEXT_CSSOM_Decl * decl, const char 
     return st;
   }
   pref p;
-  pref_resolve(decl->obj.core, name, name_length, &p);
+  pref_resolve(decl, decl->obj.core, name, name_length, &p);
   *found = false;
   if (css_typed_is_descriptor(decl, name, name_length)) {
     return GTEXT_CSS_OK;   /* a descriptor is not a property: it has no typed value here */
@@ -562,6 +589,62 @@ GTEXT_CSS_Status css_decl_block_from_declarations(css_core * core, const GTEXT_C
           st = keep_opaque(core, block, d);   /* a shorthand the library cannot split: kept as one declaration */
         }
       }
+    }
+    gtext_css_property_value_free(&pv);
+  }
+  block->parse_mode = false;
+  if (st != GTEXT_CSS_OK) {
+    gtext_css_block_free(block);
+    return st;
+  }
+  *out = block;
+  return GTEXT_CSS_OK;
+}
+
+/// The block of a CSSFunctionDeclarations rule: "the declared declarations in the rule, in specified order", which are the custom properties (the local variables) and the `result` descriptor; "!important
+/// invalidates declarations in function bodies" (CSS Functions and Mixins 1), and every other declaration is not a descriptor of the rule. `result` is kept as a custom entry of that name.
+GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, const GTEXT_CSS_Declaration * declarations, size_t count, GTEXT_CSS_Declaration_Block ** out) {
+  if (count > core->config.max_work) {
+    return GTEXT_CSS_E_LIMIT_WORK;
+  }
+  GTEXT_CSS_Declaration_Options o = gtext_css_declaration_options_default();
+  o.allocator = &core->alloc;
+  o.max_declarations = core->config.max_declarations;
+  o.max_output_bytes = core->config.max_output_bytes;
+  GTEXT_CSS_Declaration_Block * block = NULL;
+  GTEXT_CSS_Status st = gtext_css_block_new(core->registry, &o, &block);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  GTEXT_CSS_Property_Options pro;
+  memset(&pro, 0, sizeof pro);
+  pro.allocator = &core->alloc;
+  block->parse_mode = true;
+  block->decoded_names = true;
+  for (size_t i = 0; st == GTEXT_CSS_OK && i < count; i++) {
+    GTEXT_CSS_Declaration d = declarations[i];
+    if (d.important) {
+      continue;
+    }
+    const bool result = d.name.length == 6 && (d.name.data[0] | 32) == 'r' && (d.name.data[1] | 32) == 'e' && (d.name.data[2] | 32) == 's' && (d.name.data[3] | 32) == 'u' &&
+        (d.name.data[4] | 32) == 'l' && (d.name.data[5] | 32) == 't';
+    const bool custom = d.name.length >= 3 && d.name.data[0] == '-' && d.name.data[1] == '-' && memchr(d.name.data, 0, d.name.length) == NULL;
+    if (!result && !custom) {
+      continue;
+    }
+    const char * keep_name = d.name.data;
+    size_t keep_length = d.name.length;
+    if (result) {
+      d.name.data = "--result";   /* parsed as the custom property it is stored as */
+      d.name.length = 8;
+      keep_name = "result";
+      keep_length = 6;
+    }
+    GTEXT_CSS_Property_Value pv;
+    memset(&pv, 0, sizeof pv);
+    st = gtext_css_parse_property_declaration(core->registry, &d, &pro, &pv);
+    if (st == GTEXT_CSS_OK && pv.outcome != GTEXT_CSS_PROP_RESULT_UNKNOWN && pv.outcome != GTEXT_CSS_PROP_RESULT_INVALID) {
+      st = css_block_set_custom_ex(block, keep_name, keep_length, &pv, false, true, NULL);
     }
     gtext_css_property_value_free(&pv);
   }
@@ -864,7 +947,7 @@ GTEXT_CSS_Status gtext_cssom_decl_remove_property(GTEXT_CSSOM_Decl * decl, const
     return GTEXT_CSS_OK;
   }
   pref p;
-  pref_resolve(decl->obj.core, name, name_length, &p);
+  pref_resolve(decl, decl->obj.core, name, name_length, &p);
   return remove_after_begin(decl, &p, old_value, old_length, out);
 }
 
@@ -897,7 +980,7 @@ GTEXT_CSS_Status gtext_cssom_decl_set_property(GTEXT_CSSOM_Decl * decl, const ch
     return css_typed_set_descriptor(decl, name, name_length, value, value_length, priority_length != 0, out);
   }
   pref p;
-  pref_resolve(core, name, name_length, &p);
+  pref_resolve(decl, core, name, name_length, &p);
   if (!p.known) {
     ignore(out, GTEXT_CSSOM_IGNORED_UNKNOWN_PROPERTY, 0, "not a supported property");
     return GTEXT_CSS_OK;

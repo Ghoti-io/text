@@ -81,6 +81,9 @@ static void place_for_rule(css_rule * target, place * pl) {
   for (css_rule * x = target; x; x = owner_rule(x)) {
     pl->depth++;
     top = x;
+    if (x->kind == GTEXT_CSSOM_RULE_FUNCTION) {
+      pl->ctx.in_function = true;
+    }
     if (x->kind == GTEXT_CSSOM_RULE_MIXIN) {
       pl->ctx.in_mixin = true;
     }
@@ -357,7 +360,7 @@ static GTEXT_CSS_Status insert_text(place * pl, const char * text, size_t length
       return GTEXT_CSS_OK;
     }
     if (syntax) {
-      if (!pl->ctx.in_style && !(pl->target && pl->target->kind == GTEXT_CSSOM_RULE_SCOPE)) {
+      if (!pl->ctx.in_style && !pl->ctx.in_function && !(pl->target && pl->target->kind == GTEXT_CSSOM_RULE_SCOPE)) {
         st = GTEXT_CSS_E_SYNTAX;   /* a declaration block is a rule only in a style rule's nesting: "nested declarations rule" */
         goto fail;
       }
@@ -370,7 +373,7 @@ static GTEXT_CSS_Status insert_text(place * pl, const char * text, size_t length
         goto fail;
       }
       declarations_rule = true;
-      kind = GTEXT_CSSOM_RULE_NESTED_DECLARATIONS;
+      kind = pl->ctx.in_function ? GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS : GTEXT_CSSOM_RULE_NESTED_DECLARATIONS;
       run = tree->declarations;
       run_count = tree->declaration_count;
     }
@@ -395,6 +398,11 @@ static GTEXT_CSS_Status insert_text(place * pl, const char * text, size_t length
   /* an `@layer` statement is not a rule of a style rule's block at all (the browsers drop it there when they read a sheet, and refuse it as a SyntaxError here) */
   if (!keyframe && !declarations_rule && kind == GTEXT_CSSOM_RULE_LAYER && !node->has_block && pl->place == CSSOM_PARENT_STYLE) {
     st = GTEXT_CSS_E_SYNTAX;
+    goto fail;
+  }
+  /* an `@function` body holds declarations and conditional group rules only (CSS Functions and Mixins 1) */
+  if (pl->ctx.in_function && !declarations_rule && kind != GTEXT_CSSOM_RULE_MEDIA && kind != GTEXT_CSSOM_RULE_SUPPORTS && kind != GTEXT_CSSOM_RULE_CONTAINER) {
+    st = GTEXT_CSS_E_HIERARCHY;
     goto fail;
   }
   /* the constraints of the place: a rule that CSS does not allow here (an `@import` in a grouping rule, an `@font-face` in a style rule) */
@@ -433,7 +441,7 @@ static GTEXT_CSS_Status insert_text(place * pl, const char * text, size_t length
     goto fail;
   }
   css_source_set_ns(source, (css_ns_env *)(uintptr_t)pl->ctx.ns);
-  st = css_build_inserted(core, source, kind, node, run, run_count, pl->ctx.in_style, pl->depth, pl->sheet_total, &rule, &made);
+  st = css_build_inserted(core, source, kind, node, run, run_count, pl->ctx.in_style, pl->ctx.in_function, pl->depth, pl->sheet_total, &rule, &made);
   if (st != GTEXT_CSS_OK) {
     goto fail;
   }
@@ -666,6 +674,7 @@ static bool is_grouping(const css_rule * rule) {
   case GTEXT_CSSOM_RULE_CONTENTS:
     return rule->has_block;
   case GTEXT_CSSOM_RULE_MIXIN:
+  case GTEXT_CSSOM_RULE_FUNCTION:
     return true;
   default:
     return false;

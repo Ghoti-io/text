@@ -42,3 +42,5 @@ contents	CSSContentsBlockRule,CSSContentsStatementRule	0	rules	none	yes	no	one k
 preserved	-	0	none	none	yes	yes	recognized and inactive (@function, @mixin ...), exposed generically
 style	CSSStyleRule	1	rules	properties	yes	yes	selectorText, style, and the rules nested in it
 nested-declarations	CSSNestedDeclarations	0	none	properties	yes	yes	the declarations that follow a nested rule; insertRule of a declaration block into a style rule makes one
+function	CSSFunctionRule	0	rules	none	yes	yes	name, getParameters() and returnType; the body is a function-declarations rule's: the declarations are CSSFunctionDeclarations rules, and the rules are the conditional group rules of a function body
+function-declarations	CSSFunctionDeclarations	0	none	properties	yes	no	a run of declarations in an @function; style is a CSSFunctionDescriptors (result and the local variables); a member of the cssRules of an @function only

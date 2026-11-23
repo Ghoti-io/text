@@ -1219,6 +1219,33 @@ GTEXT_CSS_Status css_function_prelude_valid(const GTEXT_CSS_Registry * registry,
   return st;
 }
 
+GTEXT_CSS_Status css_function_prelude_read(const GTEXT_CSS_Registry * registry, const GTEXT_Allocator * alloc, const GTEXT_CSS_Rule * rule, css_fn_def ** def, bool * valid) {
+  *valid = false;
+  *def = NULL;
+  if (!rule || !rule->has_block) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSS_Function_Options opt = gtext_css_function_options_default();
+  opt.allocator = alloc;
+  GTEXT_CSS_Function_Set * s = NULL;
+  GTEXT_CSS_Status st = gtext_css_function_set_new(registry, &opt, &s);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  css_fn_def * d = NULL;
+  pre_verdict verdict = PRE_BAD_PRELUDE;
+  st = read_prelude(s, rule, &d, &verdict);
+  *valid = st == GTEXT_CSS_OK && d && verdict == PRE_OK;
+  if (*valid) {
+    *def = d;
+  }
+  else {
+    css_fn_def_free(d);
+  }
+  gtext_css_function_set_free(s);
+  return st;
+}
+
 bool css_fn_param_css_type(const css_fn_param * p, const char ** text, size_t * length, bool * wrapped, bool * universal) {
   if (!p->type) {
     return false;

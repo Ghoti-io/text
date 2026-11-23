@@ -56,7 +56,7 @@ typedef struct {
   unsigned parents;
 } cssom_kind_row;
 
-#define CSSOM_KIND_ROW_COUNT 32
+#define CSSOM_KIND_ROW_COUNT 34
 static const cssom_kind_row cssom_kind_rows[CSSOM_KIND_ROW_COUNT] = {
   {"unknown", "", 0, 0u, 0u},
   {"charset", "", 0, 0u, 1u},
@@ -90,6 +90,8 @@ static const cssom_kind_row cssom_kind_rows[CSSOM_KIND_ROW_COUNT] = {
   {"preserved", "", 0, 65u, 7u},
   {"style", "CSSStyleRule", 1, 83u, 0u},
   {"nested-declarations", "CSSNestedDeclarations", 0, 81u, 0u},
+  {"function", "CSSFunctionRule", 0, 67u, 3u},
+  {"function-declarations", "CSSFunctionDeclarations", 0, 17u, 0u},
 };
 
 #endif // GHOTI_IO_GTEXT_SRC_CSS_CSSOM_KIND_TABLES_H

@@ -321,7 +321,7 @@ static GTEXT_CSS_Status declarations_text(css_rule * rule, tbuf * out) {
     return GTEXT_CSS_OK;
   }
   GTEXT_CSS_Declaration_Block * block = NULL;
-  GTEXT_CSS_Status st = css_decl_block_from_declarations(core, decls, n, false, &block);
+  GTEXT_CSS_Status st = rule->kind == GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS ? css_decl_block_from_function_declarations(core, decls, n, &block) : css_decl_block_from_declarations(core, decls, n, false, &block);
   if (st != GTEXT_CSS_OK) {
     return st;
   }
@@ -373,7 +373,7 @@ static GTEXT_CSS_Status typed_rule(css_core * core, const css_rule * rule, bool 
 
 /// Whether a rule inside another is written as nothing: a nested-declarations rule with no declaration in it. Both browsers write no line for it ("filtering out empty strings").
 static bool writes_nothing(css_rule * rule) {
-  if (rule->kind != GTEXT_CSSOM_RULE_NESTED_DECLARATIONS) {
+  if (rule->kind != GTEXT_CSSOM_RULE_NESTED_DECLARATIONS && rule->kind != GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS) {
     return false;
   }
   if (rule->style) {
@@ -483,6 +483,43 @@ static GTEXT_CSS_Status write_mixin_header(sw * w, css_rule * rule) {
       st = write_parameter(w, &def->params[i]);
     }
     emitz(w, ")");
+  }
+  css_fn_def_free(def);
+  return st != GTEXT_CSS_OK ? st : w->st;
+}
+
+/// `@function --name(<parameters>) returns <type>`: "serialize a CSSFunctionRule" up to its brace. The parentheses are always written ("a function token followed by the parameters, then a RIGHT
+/// PARENTHESIS"), the return type when there is one that is not the universal syntax.
+static GTEXT_CSS_Status write_function_header(sw * w, css_rule * rule) {
+  css_fn_def * def = NULL;
+  bool valid = false;
+  GTEXT_CSS_Status st = css_function_prelude_read(w->core->registry, &w->core->alloc, rule->node, &def, &valid);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (!valid || !def) {
+    return GTEXT_CSS_E_INTERNAL;   /* a rule is a function only when its prelude is one */
+  }
+  emitz(w, "@function ");
+  st = write_identifier(w, def->name, def->name_len);
+  emitz(w, "(");
+  for (size_t i = 0; i < def->nparams && st == GTEXT_CSS_OK; i++) {
+    if (i) {
+      emitz(w, ", ");
+    }
+    st = write_parameter(w, &def->params[i]);
+  }
+  emitz(w, ")");
+  if (st == GTEXT_CSS_OK && def->returns && !def->returns->syntax->universal) {
+    emitz(w, " returns ");
+    const bool wrapped = def->returns->syntax->ncomps != 1;
+    if (wrapped) {
+      emitz(w, "type(");
+    }
+    emit(w, def->returns->text, def->returns->len);
+    if (wrapped) {
+      emitz(w, ")");
+    }
   }
   css_fn_def_free(def);
   return st != GTEXT_CSS_OK ? st : w->st;
@@ -689,7 +726,8 @@ static GTEXT_CSS_Status open_rule(sw * w, css_rule * rule, form * out) {
     tb_free(&d);
     return st != GTEXT_CSS_OK ? st : w->st;
   }
-  case GTEXT_CSSOM_RULE_NESTED_DECLARATIONS: {
+  case GTEXT_CSSOM_RULE_NESTED_DECLARATIONS:
+  case GTEXT_CSSOM_RULE_FUNCTION_DECLARATIONS: {
     tbuf d;
     tb_init(&d, &core->alloc);
     st = declarations_text(rule, &d);
@@ -718,6 +756,19 @@ static GTEXT_CSS_Status open_rule(sw * w, css_rule * rule, form * out) {
     }
     else {
       emitz(w, "\n}");
+    }
+    return w->st;
+  case GTEXT_CSSOM_RULE_FUNCTION:
+    st = write_function_header(w, rule);
+    if (st != GTEXT_CSS_OK) {
+      return st;
+    }
+    emitz(w, " {");
+    if (has_children(rule)) {
+      *out = FORM_KIDS_INLINE;
+    }
+    else {
+      emitz(w, " }");   /* "{ }": the pinned page's `@function --empty() { }` */
     }
     return w->st;
   case GTEXT_CSSOM_RULE_MIXIN:
