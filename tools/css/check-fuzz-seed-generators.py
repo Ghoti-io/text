@@ -57,6 +57,7 @@ GENERATORS = [(n, c, "css/make-fuzz-%s-seeds.py" % n, []) for n, c in [
     ("custom", "css-custom"),
     ("condition", "css-condition"),
     ("transition", "css-transition"),
+    ("scope", "cssom-scope"),
     ("atrule", "css-atrule"),
     ("selector", "css-selector"),
     ("sheet", "css-sheet"),
