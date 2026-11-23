@@ -5664,8 +5664,22 @@ static int composite_enum(const char * s, int allow_auto, GTEXT_Anim_Keyframe_Co
   return 1;
 }
 
-static GTEXT_Anim_Offset jv_offset(const jv * v) {
+/* The offset of a keyframe as the evaluator wrote it: a number, null, or an object `{"s": text}` for a DOMString (Web Animations 2: "a DOMString is parsed into a TimelineRangeOffset according to the
+   syntax of <keyframe-selector>"; "If the DOMString fails to parse as a valid <keyframe-selector>, then the keyframe is invalid, and will throw a TypeError when processed (same as if the double
+   value was outside the [0,1] range)": the offset is then NaN, which the library's processing refuses as a number out of range does). */
+static GTEXT_Anim_Offset jv_offset(world * w, const jv * v) {
   GTEXT_Anim_Offset o = {0};
+  if (v->kind == 'o') {
+    const jv * s = jv_get((jv *)v, "s");
+    if (s && s->kind == 's') {
+      const GTEXT_Anim_Status st = gtext_anim_offset_parse(w->anim, s->s, s->slen, &o);
+      if (st != GTEXT_ANIM_OK) {
+        memset(&o, 0, sizeof o);
+        o.value = NAN;
+      }
+      return o;
+    }
+  }
   o.is_null = v->kind != 'n';
   o.value = v->kind == 'n' ? v->num : 0;
   return o;
@@ -5673,7 +5687,7 @@ static GTEXT_Anim_Offset jv_offset(const jv * v) {
 
 /* "Process a keyframes argument" is the library's; this is the reading of what the evaluator wrote into the structs it takes. An enumeration that is not one of its values is a TypeError of the conversion of
  * the IDL, before the library is called. NULL, or the failure. */
-static char * kf_build(jv * v, kfstore * k) {
+static char * kf_build(world * w, jv * v, kfstore * k) {
   memset(k, 0, sizeof *k);
   jv * kind = jv_get(v, "k");
   if (!kind || kind->kind != 's') {
@@ -5703,7 +5717,7 @@ static char * kf_build(jv * v, kfstore * k) {
       out->offset.is_null = true;
       jv * off = jv_get(f, "offset");
       if (off) {
-        out->offset = jv_offset(off);
+        out->offset = jv_offset(w, off);
       }
       jv * ease = jv_get(f, "easing");
       if (ease) {
@@ -5739,7 +5753,7 @@ static char * kf_build(jv * v, kfstore * k) {
   k->arg.kind = GTEXT_ANIM_KEYFRAMES_INDEXED;
   k->offsets = calloc(offs->n ? offs->n : 1, sizeof *k->offsets);
   for (size_t i = 0; i < offs->n; i++) {
-    k->offsets[i] = jv_offset(&offs->items[i]);
+    k->offsets[i] = jv_offset(w, &offs->items[i]);
   }
   k->easings = calloc(eas->n ? eas->n : 1, sizeof *k->easings);
   for (size_t i = 0; i < eas->n; i++) {
@@ -6094,7 +6108,7 @@ static char * script_op(world * w, const op * o, int * program_error) {
     }
     kfstore ks;
     GTEXT_Anim_Effect_Options opt;
-    failure = kf_build(&kjson, &ks);
+    failure = kf_build(w, &kjson, &ks);
     if (!failure) {
       failure = options_build(&ojson, &opt);
       if (failure) {
@@ -6501,7 +6515,7 @@ static char * script_op(world * w, const op * o, int * program_error) {
       return dups("the keyframes of the op are not JSON");
     }
     kfstore ks;
-    char * failure = kf_build(&kjson, &ks);
+    char * failure = kf_build(w, &kjson, &ks);
     if (failure) {
       jv_free(&kjson);
       return failure;

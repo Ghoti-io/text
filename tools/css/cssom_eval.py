@@ -4398,6 +4398,20 @@ def js_nullable_double(v):
     return to_num(v)
 
 
+def js_offset(v):
+    """The `offset` of a keyframe: Web Animations 2 replaces the `double?` of the `*Keyframe` dictionaries by `(CSSNumberish? or TimelineRangeOffset or DOMString)`, and the conversion of the IDL
+    union takes a number as the number, null and undefined as null and every other primitive (a string, a boolean) as a `DOMString`, which the library reads as a `<keyframe-selector>`
+    (`{"s": "50%"}`: the runner calls gtext_anim_offset_parse(), and a string that is not one makes the keyframe invalid, a TypeError when it is processed). An object (a
+    `TimelineRangeOffset`, a `CSSNumericValue`) is not modeled."""
+    if v is None or v is UNDEF:
+        return None
+    if isinstance(v, (Rt, Host, Func, JObj, JArr)):
+        raise Unmodeled('animate-argument-dynamic')
+    if isinstance(v, float):
+        return v
+    return {'s': to_str(v)}
+
+
 def js_double(v):
     if isinstance(v, (Rt, Host, Func, JObj, JArr)):
         raise Unmodeled('animate-argument-dynamic')
@@ -4413,7 +4427,7 @@ def kf_frame(v):
     out = {'props': []}
     for k, x in v.items():
         if k == 'offset':
-            out['offset'] = js_nullable_double(x)
+            out['offset'] = js_offset(x)
         elif k == 'easing':
             if x is not UNDEF:
                 out['easing'] = js_dom_string(x)
@@ -4437,7 +4451,7 @@ def kf_json(v):
         out = {'k': 'indexed', 'offset': [], 'easing': [], 'composite': [], 'props': []}
         for k, x in v.items():
             if k == 'offset':
-                out['offset'] = [js_nullable_double(y) for y in x] if isinstance(x, JArr) else ([] if x is UNDEF else [js_nullable_double(x)])
+                out['offset'] = [js_offset(y) for y in x] if isinstance(x, JArr) else ([] if x is UNDEF else [js_offset(x)])
             elif k == 'easing':
                 out['easing'] = [js_dom_string(y) for y in x] if isinstance(x, JArr) else ([] if x is UNDEF else [js_dom_string(x)])
             elif k == 'composite':

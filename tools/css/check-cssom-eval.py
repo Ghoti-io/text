@@ -39,6 +39,12 @@ CASES = os.path.join(HERE, 'eval-corpus', 'cases.txt')
 
 # name, file, text (exactly once), replacement: the planted defects of the evaluator
 PLANTS = [
+    ('keyframe-string-offset-read-as-a-number', 'cssom_eval.py',
+     "    return {'s': to_str(v)}\n",
+     "    return to_num(v)\n"),
+    ('keyframe-string-offset-of-another-primitive-not-a-string', 'cssom_eval.py',
+     "    if isinstance(v, float):\n        return v\n    return {'s': to_str(v)}",
+     "    if isinstance(v, (float, bool)):\n        return float(v)\n    return {'s': to_str(v)}"),
     ('offline-list-counts-the-elements-of-a-templates-content', 'cssom_eval.py',
      "        if not declarative and not self.template_depth:\n",
      "        if not declarative:\n"),
@@ -238,7 +244,7 @@ PLANTS = [
      "                if any(n not in declared for n in pattern_names(t)):\n                    return False",
      "                pass"),
     ('node-list-is-not-a-snapshot', 'cssom_eval.py',
-     "    n = interp.new_node('l')\n    interp.emit('qsa', n, root, a[0])\n    return HostList(n, None, 'static')",
+     "    n = interp.new_node('l')\n    interp.emit('qsa', n, root, a[0])\n    return HostList(n, None, 'static', offline_matches(interp, root, a[0]))",
      "    return HostList(root, a[0])"),
     ('rule-list-item-read-as-an-index', 'cssom_eval.py',
      "                return at(i, int(a[0]), 'null')\n            return BoundMethod(item)\n        return at(interp, int(key), 'undefined')\n    raise Unmodeled('dom-cssRules-' + key)",

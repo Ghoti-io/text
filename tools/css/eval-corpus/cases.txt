@@ -1776,3 +1776,24 @@ tests 1
 const l = document.querySelectorAll("div[data-name]");
 test(() => { assert_equals(l[0].getAttribute("data-name"), ""); assert_equals(l[0].getAttribute("data-x"), null); }, "bare");
 </script>
+=== the-offset-of-a-keyframe-is-a-dom-string-when-the-page-gives-a-string
+tests 1
+has anew|a2|e:e1|{"k": "array", "frames": [{"props": [["opacity", "0"]], "offset": {"s": "0%"}}, {"props": [["opacity", "1"]], "offset": {"s": "cover 50%"}}, {"props": [["opacity", "1"]], "offset": null}, {"props": [["opacity", "1"]], "offset": 1.0}]}|{"timing": {"duration": 3000.0}}$
+---
+<!DOCTYPE html><title>t</title><div id=t></div><script>
+test(() => { t.animate([{opacity: 0, offset: "0%"}, {opacity: 1, offset: "cover 50%"}, {opacity: 1, offset: null}, {opacity: 1, offset: 1}], 3000); }, "n");
+</script>
+=== a-string-offset-in-the-property-indexed-form-is-a-dom-string-too
+tests 1
+has anew|a2|e:e1|{"k": "indexed", "offset": [{"s": "from"}, {"s": "100%"}], "easing": [], "composite": [], "props": [["opacity", ["0", "1"]]]}|{"timing": {"duration": 1000.0}}$
+---
+<!DOCTYPE html><title>t</title><div id=t></div><script>
+test(() => { t.animate({opacity: [0, 1], offset: ["from", "100%"]}, 1000); }, "n");
+</script>
+=== a-boolean-offset-is-the-string-true-and-a-number-is-a-number
+tests 1
+has anew|a2|e:e1|{"k": "array", "frames": [{"props": [["opacity", "0"]], "offset": {"s": "true"}}, {"props": [["opacity", "1"]], "offset": 0.5}]}|{"timing": {"duration": 1000.0}}$
+---
+<!DOCTYPE html><title>t</title><div id=t></div><script>
+test(() => { t.animate([{opacity: 0, offset: true}, {opacity: 1, offset: 0.5}], 1000); }, "n");
+</script>

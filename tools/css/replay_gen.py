@@ -143,6 +143,8 @@ def js_value(v):
         return js_num(v)
     if isinstance(v, list):
         return '[' + ', '.join(js_value(x) for x in v) + ']'
+    if isinstance(v, dict) and set(v) == {'s'}:
+        return jstr(v['s'])   # the offset of a keyframe the page gave as a string (a DOMString of the IDL union)
     raise ValueError('value %r' % (v,))
 
 
