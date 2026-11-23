@@ -138,8 +138,29 @@ GTEXT_API const GTEXT_CSS_Color_Profile * gtext_css_atrule_set_color_profile(con
 /** @brief The `@counter-style` of this name (the last in the highest layer wins), its `extends` and `fallback` chains resolved. NULL: none. */
 GTEXT_API const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length);
 
-/** @brief The `@keyframes` of this name (the last in the highest layer wins). NULL: none. */
+/**
+ * @brief Say that the tree scope of this set is nested in the tree scope of `parent`: its root is a shadow root whose host is in `parent`'s tree.
+ *
+ * "If a tree-scoped name is global (such as @font-face names), then when a tree-scoped reference is dereferenced to find it, first search only the tree-scoped names associated with the same
+ * root as the tree-scoped reference. If no relevant tree-scoped name is found, and the root is a shadow root, then repeat this search in the root's host's node tree (recursively)" (CSS Shadow
+ * Module 1, "Tree-Scoped Names and References"). The functions that look a name up for a tree scope that is nested (so far gtext_css_atrule_set_keyframes()) look in this set and then in
+ * the parent's, and the parent's own parent. The parent is borrowed: it must outlive the set, and must not be changed. A set has one parent; no parent (the default) is the end of the search.
+ *
+ * @param set The set. Not NULL.
+ * @param parent The set of the tree scope above, or NULL. It must not be `set` or have `set` among its own ancestors.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a NULL set, or a parent that would make a cycle).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_css_atrule_set_set_parent(GTEXT_CSS_Atrule_Set * set, const GTEXT_CSS_Atrule_Set * parent);
+
+/** @brief The context the set was made for (GTEXT_CSS_Atrule_Set_Options::context); 0 for NULL. */
+GTEXT_API uint32_t gtext_css_atrule_set_context(const GTEXT_CSS_Atrule_Set * set);
+
+/** @brief The `@keyframes` of this name (the last in the highest layer wins) that a reference from this set's tree scope finds: the set's own, else the parent's (gtext_css_atrule_set_set_parent()), else
+ *   the parent's parent's. NULL: none. */
 GTEXT_API const GTEXT_CSS_Keyframes * gtext_css_atrule_set_keyframes(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length);
+
+/** @brief As gtext_css_atrule_set_keyframes(), and `*context` (if not NULL) is the context of the set the rules were found in: the tree scope that declared them, whose names the declarations in them refer to. */
+GTEXT_API const GTEXT_CSS_Keyframes * gtext_css_atrule_set_keyframes_in(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length, uint32_t * context);
 
 /** @brief The applicable `@view-transition` (the last in cascade order). NULL: none. */
 GTEXT_API const GTEXT_CSS_Atrule * gtext_css_atrule_set_view_transition(const GTEXT_CSS_Atrule_Set * set);

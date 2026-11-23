@@ -1942,8 +1942,6 @@ css/css-mixins/functions/function-attr.html	1	unmodeled:generated-tests
 css/css-mixins/functions/function-in-media.html	1	unmodeled:computed-read
 css/css-mixins/functions/function-invalidation.html	4	unmodeled:computed-value-expression
 css/css-mixins/functions/function-media-dynamic.html	1	unmodeled:computed-read
-css/css-mixins/functions/function-shadow-animations.html	3	unmodeled:computed-read
-css/css-mixins/functions/function-shadow-cache.html	1	unmodeled:computed-read
 css/css-mixins/mixins/mixin-cssom.tentative.html	3	unmodeled:shared-state
 css/css-mixins/mixins/mixin-cssom.tentative.html	1	unmodeled:sheet-script
 css/css-mixins/mixins/mixin-media-query-invalidation-2.html	1	unmodeled:computed-read

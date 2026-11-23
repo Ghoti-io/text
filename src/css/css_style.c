@@ -26,6 +26,7 @@
  */
 
 #include "css_anim_internal.h"
+#include "css_cascade_internal.h"
 #include "css_compute_internal.h"
 
 #include <ghoti.io/text/css/css_presentation.h>
@@ -132,6 +133,8 @@ static GTEXT_CSS_Status add_diag(build * b, GTEXT_CSS_Style_Diagnostic_Kind kind
 }
 
 /** Add the declarations of a list (a `style` attribute, the body of a rule). */
+static uint32_t element_tree_context(const GTEXT_CSS_Style_Options * options, const GTEXT_CSS_Element_Interface * iface, GTEXT_CSS_Element_Handle element);
+
 static GTEXT_CSS_Status add_list(build * b, const GTEXT_CSS_Cascade_Entry * base, const char * text, size_t length, size_t base_offset,
     GTEXT_CSS_Style_Source source, size_t entry) {
   GTEXT_CSS_Parse_Options po = b->options->parse;
@@ -536,6 +539,7 @@ static GTEXT_CSS_Status fill_candidates(build * b, GTEXT_CSS_Element_Handle elem
       memset(&keys, 0, sizeof keys);
       keys.origin = GTEXT_CSS_ORIGIN_AUTHOR;
       keys.element_attached = true;
+      keys.names_context = element_tree_context(options, iface, element);
       st = add_list(b, &keys, value.data, value.length, options->style_attribute_offset, GTEXT_CSS_STYLE_SOURCE_STYLE_ATTRIBUTE, 0);
     }
   }
@@ -546,6 +550,23 @@ static GTEXT_CSS_Status fill_candidates(build * b, GTEXT_CSS_Element_Handle elem
     st = add_list(b, &keys, entries[i].text.data ? entries[i].text.data : "", entries[i].text.length, entries[i].base_offset, GTEXT_CSS_STYLE_SOURCE_ENTRY, i);
   }
   return st;
+}
+
+/// The context of the tree scope `element` is in, for the names its `style` attribute refers to ("the root of the element hosting the stylesheet that the property or descriptor is
+/// declared in": the attribute's stylesheet is the element's own tree's): the document's (0) when the element is in no shadow tree, the style rules are not given, or the index does not
+/// know the tree.
+static uint32_t element_tree_context(const GTEXT_CSS_Style_Options * options, const GTEXT_CSS_Element_Interface * iface, GTEXT_CSS_Element_Handle element) {
+  if (options->tree_context) {
+    return options->tree_context;
+  }
+  uint32_t context = 0;
+  GTEXT_CSS_Element_Handle host = NULL;
+  const void * scope = NULL;
+  if (options->rules && iface && gtext_css_element_get_containing_host(iface, element, &host, NULL) == GTEXT_CSS_OK && host &&
+      gtext_css_element_get_tree_scope(iface, element, &scope, NULL) == GTEXT_CSS_OK && scope) {
+    gtext_css_rule_index_tree_context(options->rules, scope, &context);
+  }
+  return context;
 }
 
 /// `revert` in a keyframe (css_anim_internal.h, css_anim_rollback): the cascade of the same element again, with `name: revert` declared in the animation origin on top of everything, which the
@@ -614,6 +635,9 @@ static GTEXT_CSS_Status style_roll_back(void * user, const char * name, size_t n
   }
   if (st == GTEXT_CSS_OK) {
     st = gtext_css_cascaded_to_block(cascaded, NULL, out);
+    if (st == GTEXT_CSS_OK) {
+      css_block_set_tree_context(*out, element_tree_context(r->options, r->iface, r->element));
+    }
   }
   gtext_css_cascaded_free(cascaded);
   gtext_css_tree_free(tree);
@@ -750,6 +774,9 @@ static GTEXT_CSS_Status style_compute_pass(const GTEXT_CSS_Compute_Context * con
     st = gtext_css_cascaded_to_block(cascaded, NULL, &block);
     if (st != GTEXT_CSS_OK) {
       fail(&b, st, NULL, 0, "the winners could not be made a block");
+    }
+    else {
+      css_block_set_tree_context(block, element_tree_context(options, iface, element));
     }
   }
   css_anim_untimed untimed, applied_by_animation;

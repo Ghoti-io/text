@@ -306,20 +306,31 @@ static GTEXT_CSS_Status build_properties(css_core * core, GTEXT_CSS_At_Property_
 /* ---- the functions of the @function rules ----------------------------------------------------------------------------------------------------------- */
 
 static GTEXT_CSS_Status collect_functions_live_fn(css_core * core, void * user, css_sheet * sheet, const css_scope * scope, const void * implicit_root) {
-  (void)scope;
   (void)implicit_root;
   bool yes = false;
   const GTEXT_CSS_Status st = takes_part(core, sheet, &yes);
   if (st != GTEXT_CSS_OK || !yes) {
     return st;
   }
-  return css_sheet_collect_functions(core, sheet, (GTEXT_CSS_Function_Set **)user);
+  return css_sheet_collect_functions(core, sheet, scope->context, (GTEXT_CSS_Function_Set **)user);
 }
 
-/// The functions the `@function` rules of the sheets that take part define, in cascade order ("rules defined later win within the same layer"). NULL when no sheet defines one.
+/// The context of the tree scope that holds the host of a shadow tree: the nearest one that is below it, else the document's.
+static uint32_t scope_parent_context(const css_scope * scope) {
+  return scope->parent && scope->parent->context < scope->context ? scope->parent->context : 0;
+}
+
+/// The functions the `@function` rules of the sheets that take part define, in cascade order ("rules defined later win within the same layer"), each under the names of its tree scope, and
+/// which tree scope is nested in which (what a call finds: gtext_css_function_set_link()). NULL when no sheet defines one.
 static GTEXT_CSS_Status build_functions(css_core * core, GTEXT_CSS_Function_Set ** out) {
   GTEXT_CSS_Function_Set * set = NULL;
-  const GTEXT_CSS_Status st = walk_live(core, collect_functions_live_fn, &set);
+  GTEXT_CSS_Status st = walk_live(core, collect_functions_live_fn, &set);
+  for (size_t i = 0; st == GTEXT_CSS_OK && set && i < core->nscopes; i++) {
+    const css_scope * scope = core->scopes[i];
+    if (scope->context != 0) {
+      st = gtext_css_function_set_link(set, scope->context, scope_parent_context(scope));
+    }
+  }
   if (st != GTEXT_CSS_OK) {
     gtext_css_function_set_free(set);
     return st;
@@ -338,12 +349,22 @@ typedef struct {
 static GTEXT_CSS_Status collect_mixins_live_fn(css_core * core, void * user, css_sheet * sheet, const css_scope * scope, const void * implicit_root) {
   (void)implicit_root;
   mixin_walk * w = user;
-  if (scope != w->scope) {
-    return GTEXT_CSS_OK;   /* "The name of a @mixin rule is a tree-scoped name": the sheets of another tree scope are not this one's */
+  /* "The name of a @mixin rule is a tree-scoped name": the sheets of the tree scope the @apply is in, and of the ones it is nested in ("repeat this search in the root's host's node tree
+     (recursively)"); the sheets of another tree scope are not this one's */
+  bool visible = scope == w->scope || (scope->is_document && !w->scope->is_document);   /* the document holds the host at the top of every chain: a scope's parent is NULL when it is the document */
+  for (const css_scope * up = w->scope; !visible && up && up->parent; up = up->parent) {
+    visible = up->parent == scope;
+  }
+  if (!visible) {
+    return GTEXT_CSS_OK;
   }
   bool yes = false;
-  const GTEXT_CSS_Status st = takes_part(core, sheet, &yes);
+  GTEXT_CSS_Status st = takes_part(core, sheet, &yes);
   if (st != GTEXT_CSS_OK || !yes) {
+    return st;
+  }
+  st = css_mixin_scan_enter(w->scan, scope->context, scope_parent_context(scope), scope == w->scope);
+  if (st != GTEXT_CSS_OK) {
     return st;
   }
   return css_mixin_scan_sheet(w->scan, sheet);
@@ -404,33 +425,167 @@ void css_index_dependency(css_core * core, uint64_t out[4]) {
 
 /* ---- the @keyframes rules ------------------------------------------------------------------------------------------------------------------------- */
 
+/// The `@keyframes` of the tree scopes while they are collected: a set for each scope whose sheets were read.
+typedef struct {
+  uint32_t context;
+  GTEXT_CSS_Atrule_Set * set;
+} kf_slot;
+
+typedef struct {
+  kf_slot * v;
+  size_t n, cap;
+} kf_collect;
+
 static GTEXT_CSS_Status keyframes_live_fn(css_core * core, void * user, css_sheet * sheet, const css_scope * scope, const void * implicit_root) {
   (void)implicit_root;
-  if (scope->context != 0) {
-    return GTEXT_CSS_OK;   /* the names of a shadow tree are that tree's: the document's elements are styled by the document's */
-  }
+  kf_collect * c = user;
   bool yes = false;
-  const GTEXT_CSS_Status st = takes_part(core, sheet, &yes);
+  GTEXT_CSS_Status st = takes_part(core, sheet, &yes);
   if (st != GTEXT_CSS_OK || !yes) {
     return st;
   }
-  return css_sheet_collect_keyframes(core, sheet, (GTEXT_CSS_Atrule_Set **)user);
+  /* "The name of @keyframes is a tree-scoped name": the rules of a tree scope are its own, in a set of their own, and a layer of the one is not the other's */
+  kf_slot * slot = NULL;
+  for (size_t i = 0; i < c->n; i++) {
+    if (c->v[i].context == scope->context) {
+      slot = &c->v[i];
+    }
+  }
+  if (!slot) {
+    if (c->n == c->cap) {
+      const size_t cap = c->cap ? c->cap * 2 : 4;
+      kf_slot * grown = gtext_allocator_realloc(&core->alloc, c->v, cap * sizeof *grown);
+      if (!grown) {
+        return GTEXT_CSS_E_OOM;
+      }
+      c->v = grown;
+      c->cap = cap;
+    }
+    slot = &c->v[c->n++];
+    slot->context = scope->context;
+    slot->set = NULL;
+  }
+  return css_sheet_collect_keyframes(core, sheet, scope->context, &slot->set);
 }
 
-/// The `@keyframes` rules of the sheets that take part, in cascade order ("If multiple @keyframes rules are defined with the same name, the last one in the highest layer wins"), frozen.
-/// NULL when no sheet has one.
-static GTEXT_CSS_Status build_keyframes(css_core * core, GTEXT_CSS_Atrule_Set ** out) {
-  GTEXT_CSS_Atrule_Set * set = NULL;
-  GTEXT_CSS_Status st = walk_live(core, keyframes_live_fn, &set);
-  if (st == GTEXT_CSS_OK && set) {
-    st = gtext_css_atrule_set_freeze(set);
+/// The `@keyframes` rules of the sheets that take part, in cascade order ("If multiple @keyframes rules are defined with the same name, the last one in the highest layer wins"), a frozen set for the
+/// tree scope of each, linked to the set of the nearest tree scope above it that has one ("then repeat this search in the root's host's node tree (recursively)"). `*doc` is the document's
+/// (NULL when none of its sheets has one) and `*scopes`, `*nscopes` the others.
+static GTEXT_CSS_Status build_keyframes(css_core * core, GTEXT_CSS_Atrule_Set ** doc, GTEXT_CSS_Atrule_Set *** scopes, size_t * nscopes) {
+  kf_collect c = {NULL, 0, 0};
+  GTEXT_CSS_Status st = walk_live(core, keyframes_live_fn, &c);
+  for (size_t i = 0; st == GTEXT_CSS_OK && i < c.n; i++) {
+    if (c.v[i].set) {
+      st = gtext_css_atrule_set_freeze(c.v[i].set);
+    }
+  }
+  /* a tree scope's parent set: the nearest enclosing tree scope that has one */
+  for (size_t i = 0; st == GTEXT_CSS_OK && i < c.n; i++) {
+    if (!c.v[i].set || c.v[i].context == 0) {
+      continue;
+    }
+    uint32_t up = c.v[i].context;
+    for (size_t guard = 0; up != 0 && guard < core->nscopes + 1; guard++) {
+      uint32_t next = 0;
+      for (size_t k = 0; k < core->nscopes; k++) {
+        if (core->scopes[k]->context == up) {
+          next = scope_parent_context(core->scopes[k]);
+          break;
+        }
+      }
+      up = next;
+      const kf_slot * found = NULL;
+      for (size_t k = 0; k < c.n; k++) {
+        if (c.v[k].set && c.v[k].context == up) {
+          found = &c.v[k];
+        }
+      }
+      if (found) {
+        st = gtext_css_atrule_set_set_parent(c.v[i].set, found->set);
+        break;
+      }
+    }
+  }
+  GTEXT_CSS_Atrule_Set ** others = NULL;
+  size_t nothers = 0;
+  if (st == GTEXT_CSS_OK) {
+    for (size_t i = 0; i < c.n; i++) {
+      nothers += c.v[i].set && c.v[i].context != 0;
+    }
+    if (nothers) {
+      others = gtext_allocator_malloc(&core->alloc, nothers * sizeof *others);
+      if (!others) {
+        st = GTEXT_CSS_E_OOM;
+      }
+    }
   }
   if (st != GTEXT_CSS_OK) {
-    gtext_css_atrule_set_free(set);
+    for (size_t i = 0; i < c.n; i++) {
+      gtext_css_atrule_set_free(c.v[i].set);
+    }
+    gtext_allocator_free(&core->alloc, c.v);
+    gtext_allocator_free(&core->alloc, others);
     return st;
   }
-  *out = set;
+  *doc = NULL;
+  size_t k = 0;
+  for (size_t i = 0; i < c.n; i++) {
+    if (!c.v[i].set) {
+      continue;
+    }
+    if (c.v[i].context == 0) {
+      *doc = c.v[i].set;
+    }
+    else {
+      others[k++] = c.v[i].set;
+    }
+  }
+  gtext_allocator_free(&core->alloc, c.v);
+  *scopes = others;
+  *nscopes = nothers;
   return GTEXT_CSS_OK;
+}
+
+void css_core_keyframes_free(css_core * core) {
+  for (size_t i = 0; i < core->nkf_scopes; i++) {
+    gtext_css_atrule_set_free(core->kf_scopes[i]);
+  }
+  gtext_allocator_free(&core->alloc, core->kf_scopes);
+  core->kf_scopes = NULL;
+  core->nkf_scopes = 0;
+  gtext_css_atrule_set_free(core->keyframes);
+  core->keyframes = NULL;
+}
+
+bool css_core_has_keyframes(const css_core * core) {
+  return core->keyframes || core->nkf_scopes;
+}
+
+const GTEXT_CSS_Atrule_Set * css_core_keyframes_any(const css_core * core) {
+  return core->keyframes ? core->keyframes : core->nkf_scopes ? core->kf_scopes[0] : NULL;
+}
+
+const GTEXT_CSS_Atrule_Set * css_core_keyframes_for(const css_core * core, uint32_t context) {
+  /* the set of the tree scope, else of the nearest one above it that has one (a set is linked to the one above it; this finds where the search starts) */
+  for (size_t guard = 0; guard <= core->nscopes + 1; guard++) {
+    if (context == 0) {
+      return core->keyframes;
+    }
+    for (size_t i = 0; i < core->nkf_scopes; i++) {
+      if (gtext_css_atrule_set_context(core->kf_scopes[i]) == context) {
+        return core->kf_scopes[i];
+      }
+    }
+    uint32_t next = 0;
+    for (size_t k = 0; k < core->nscopes; k++) {
+      if (core->scopes[k]->context == context) {
+        next = scope_parent_context(core->scopes[k]);
+        break;
+      }
+    }
+    context = next;
+  }
+  return core->keyframes;
 }
 
 static bool same_text(const char * a, size_t an, const char * b, size_t bn) {
@@ -505,8 +660,9 @@ static GTEXT_CSS_Status current(css_core * core, const GTEXT_CSS_Rule_Index ** o
     return st;
   }
   /* ... and so are the `@keyframes` rules, which the style of an element samples its animations from */
-  GTEXT_CSS_Atrule_Set * frames = NULL;
-  st = build_keyframes(core, &frames);
+  GTEXT_CSS_Atrule_Set * frames = NULL, ** frame_scopes = NULL;
+  size_t nframe_scopes = 0;
+  st = build_keyframes(core, &frames, &frame_scopes, &nframe_scopes);
   if (st != GTEXT_CSS_OK) {
     gtext_css_at_property_set_free(props);
     gtext_css_function_set_free(fns);
@@ -527,8 +683,10 @@ static GTEXT_CSS_Status current(css_core * core, const GTEXT_CSS_Rule_Index ** o
   if (!same_props || !same_fns) {
     css_computed_properties_changed(core, props, fns);   /* a set that is the document's own already stays, and is not freed with the old ones */
   }
-  gtext_css_atrule_set_free(core->keyframes);
+  css_core_keyframes_free(core);
   core->keyframes = frames;
+  core->kf_scopes = frame_scopes;
+  core->nkf_scopes = nframe_scopes;
   GTEXT_CSS_Rule_Index * old = core->index;
   core->index = fresh;
   core->index_valid = true;

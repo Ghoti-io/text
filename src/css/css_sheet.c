@@ -1245,7 +1245,7 @@ static GTEXT_CSS_Status apply_rule(build * b, const GTEXT_CSS_Rule * rule, const
     css_apply_prelude_free(&s->alloc, &ap);
     return st;
   }
-  const css_fn_def * def = css_mixin_set_find(set, ap.name.data, ap.name.length, NULL);
+  const css_fn_def * def = css_mixin_set_find(set, ap.name.data, ap.name.length, css_function_set_home(set), NULL);
   /* "If no such mixin exists, the @apply does nothing", and "if more arguments are passed than the length of the mixin's argument list, the @apply application does nothing" */
   bool does = def != NULL && ap.nargs <= def->nparams;
   for (const mixin_inst * i = cur->inst; does && i; i = i->outer) {

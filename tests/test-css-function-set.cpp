@@ -386,3 +386,205 @@ TEST(CssFunctionSet, EveryAllocationFailureOfAnOwningSetIsAllOrNothing) {
   }
   EXPECT_GT(failed, 10u);
 }
+
+/* ---- tree-scoped names ---------------------------------------------------------------------------------------------------------------------------------- */
+
+namespace {
+
+/// A set of the rules of some tree scopes: each sheet is `{context, text}`, given in the order listed; `links` are `{context, parent}`.
+struct Scoped {
+  reg::Owned registry;
+  std::vector<GTEXT_CSS_Tree *> trees;
+  GTEXT_CSS_Function_Set * set = nullptr;
+  GTEXT_CSS_Status status = GTEXT_CSS_OK;
+
+  Scoped(const std::vector<std::pair<uint32_t, std::string>> & sheets, const std::vector<std::pair<uint32_t, uint32_t>> & links = {}, const GTEXT_Allocator * alloc = nullptr) {
+    reg::Builder b;
+    EXPECT_EQ(b.freeze(registry), GTEXT_CSS_OK);
+    GTEXT_CSS_Function_Options o = gtext_css_function_options_default();
+    o.allocator = alloc;
+    o.own_rules = true;
+    o.mixins = true;
+    o.active = Defs::always;
+    status = gtext_css_function_set_new(registry.r, &o, &set);
+    for (const auto & sheet : sheets) {
+      if (status != GTEXT_CSS_OK) {
+        break;
+      }
+      status = gtext_css_function_set_context(set, sheet.first);
+      GTEXT_CSS_Tree * tree = nullptr;
+      if (status == GTEXT_CSS_OK) {
+        status = gtext_css_parse_stylesheet(sheet.second.data(), sheet.second.size(), nullptr, &tree, nullptr);
+      }
+      if (status != GTEXT_CSS_OK) {
+        break;
+      }
+      trees.push_back(tree);
+      status = gtext_css_function_collect(set, tree, nullptr);
+    }
+    for (const auto & link : links) {
+      if (status == GTEXT_CSS_OK) {
+        status = gtext_css_function_set_link(set, link.first, link.second);
+      }
+    }
+  }
+  Scoped(const Scoped &) = delete;
+  Scoped & operator=(const Scoped &) = delete;
+  ~Scoped() {
+    gtext_css_function_set_free(set);
+    for (GTEXT_CSS_Tree * t : trees) {
+      gtext_css_tree_free(t);
+    }
+  }
+  /// The text of the first `result` of the function a call in the tree scope finds under a name, or "-" when there is none.
+  std::string result_in(const std::string & name, uint32_t context) const {
+    GTEXT_CSS_Function_Info info;
+    if (!gtext_css_function_find_in(set, name.data(), name.size(), context, &info)) {
+      return "-";
+    }
+    for (size_t i = 0; i < info.rule->content_count; i++) {
+      if (info.rule->contents[i].kind != GTEXT_CSS_ITEM_DECLARATIONS) {
+        continue;
+      }
+      for (size_t k = 0; k < info.rule->contents[i].declaration_count; k++) {
+        const GTEXT_CSS_Declaration & d = info.rule->contents[i].declarations[k];
+        if (std::string(d.name.data, d.name.length) == "result") {
+          std::string text;
+          for (size_t v = 0; v < d.value_count; v++) {
+            text.append(d.value[v].value.data, d.value[v].value.length);
+          }
+          return text;
+        }
+      }
+    }
+    return "?";
+  }
+};
+
+}  // namespace
+
+// "The name of a @function rule is a tree-scoped name": one function of a name for each tree scope, and the last rule of a tree scope decides among that tree scope's own.
+TEST(CssFunctionSetScoped, OneFunctionOfAName) {
+  Scoped s({{0, "@function --a() { result: doc1 } @function --a() { result: doc2 }"}, {1, "@function --a() { result: one }"}, {2, "@function --a() { result: two1 } @function --a() { result: two2 }"}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_function_count(s.set), 3u) << "a function for each tree scope";
+  EXPECT_EQ(s.result_in("--a", 0), "doc2");
+  EXPECT_EQ(s.result_in("--a", 1), "one");
+  EXPECT_EQ(s.result_in("--a", 2), "two2");
+  GTEXT_CSS_Function_Info info;
+  ASSERT_TRUE(gtext_css_function_find(s.set, "--a", 3, &info)) << "find() is the document's";
+  EXPECT_EQ(info.context, 0u);
+  size_t seen = 0;
+  for (size_t i = 0; gtext_css_function_at(s.set, i, &info); i++) {
+    EXPECT_EQ(info.context, seen++) << "in the order of the names, and of the tree scopes within a name";
+  }
+  EXPECT_EQ(seen, 3u);
+  EXPECT_EQ(gtext_css_function_diagnostic_total(s.set), 2u) << "the two a tree scope's own later rule replaced; one of another tree scope is not a loser";
+}
+
+// "first search only the tree-scoped names associated with the same root ... then repeat this search in the root's host's node tree (recursively)".
+TEST(CssFunctionSetScoped, ASearchGoesToTheTreeOfTheHostAndNoFurtherThanTheDocument) {
+  Scoped s({{0, "@function --d() { result: doc } @function --x() { result: doc-x }"}, {1, "@function --o() { result: outer } @function --x() { result: outer-x }"}, {2, "@function --i() { result: inner }"}, {3, "@function --s() { result: sibling }"}},
+      {{1, 0}, {2, 1}, {3, 0}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  EXPECT_EQ(s.result_in("--i", 2), "inner");
+  EXPECT_EQ(s.result_in("--o", 2), "outer") << "the tree of its host";
+  EXPECT_EQ(s.result_in("--d", 2), "doc") << "and the tree of that one's host";
+  EXPECT_EQ(s.result_in("--x", 2), "outer-x") << "the nearest tree that has the name";
+  EXPECT_EQ(s.result_in("--x", 3), "doc-x") << "the sibling's host is in the document";
+  EXPECT_EQ(s.result_in("--i", 1), "-") << "not downwards";
+  EXPECT_EQ(s.result_in("--i", 0), "-");
+  EXPECT_EQ(s.result_in("--s", 2), "-") << "not sideways";
+  EXPECT_EQ(s.result_in("--o", 3), "-");
+  EXPECT_EQ(s.result_in("--nothing", 2), "-");
+  EXPECT_EQ(s.result_in("--d", 9), "doc") << "a tree scope nobody described is nested in the document";
+  EXPECT_EQ(s.result_in("--o", 9), "-");
+}
+
+// "Cascade layers are scoped to their origin and context": a layer is the tree scope's, so the same names in another order, or the same id, do not compare across tree scopes.
+TEST(CssFunctionSetScoped, LayersAreCompared)  {
+  Scoped s({{0, "@layer a, b; @layer b { @function --f() { result: doc-b } } @layer a { @function --f() { result: doc-a } }"},
+            {1, "@layer b, a; @layer b { @function --f() { result: sh-b } } @layer a { @function --f() { result: sh-a } }"},
+            {2, "@function --f() { result: unlayered } @layer z { @function --f() { result: layered-after } }"}},
+      {{1, 0}, {2, 0}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  EXPECT_EQ(s.result_in("--f", 0), "doc-b") << "b is above a in the document";
+  EXPECT_EQ(s.result_in("--f", 1), "sh-a") << "a is above b in the shadow tree";
+  EXPECT_EQ(s.result_in("--f", 2), "unlayered") << "a layered rule never wins over an unlayered one of its own tree";
+}
+
+// The link of a tree scope: below the tree scope, one parent, not the document.
+TEST(CssFunctionSetScoped, ALinkIsToATreeScopeBelowAndOnlyOnce) {
+  Scoped s({{0, "@function --a() { result: one }"}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 0, 0), GTEXT_CSS_E_INVALID) << "the document has no host";
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 3, 3), GTEXT_CSS_E_INVALID) << "a tree scope is not nested in itself";
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 3, 4), GTEXT_CSS_E_INVALID) << "nor in one that comes after it (which is what ends a search)";
+  EXPECT_EQ(gtext_css_function_set_link(nullptr, 3, 1), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 3, 1), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 3, 1), GTEXT_CSS_OK) << "the same again";
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 3, 2), GTEXT_CSS_E_INVALID) << "a tree scope has one parent";
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 2, 1), GTEXT_CSS_OK) << "in any order";
+  EXPECT_EQ(gtext_css_function_set_link(s.set, 5, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_function_set_context(nullptr, 1), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(s.result_in("--a", 3), "one") << "3 -> 1 -> the document";
+}
+
+// A mixin of a tree scope is found as a function is, and `home` is the tree scope an `@apply` is in.
+TEST(CssFunctionSetScoped, AMixinIsFoundAsAFunctionIs) {
+  Scoped s({{0, "@mixin --m { color: red } @mixin --n { color: red }"}, {1, "@mixin --m { color: blue }"}}, {{1, 0}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_mixin_count(s.set), 3u);
+  GTEXT_CSS_Function_Info info;
+  ASSERT_TRUE(gtext_css_mixin_find(s.set, "--m", 3, &info));
+  EXPECT_EQ(info.context, 0u);
+  ASSERT_TRUE(gtext_css_mixin_find_in(s.set, "--m", 3, 1, &info));
+  EXPECT_EQ(info.context, 1u);
+  ASSERT_TRUE(gtext_css_mixin_find_in(s.set, "--n", 3, 1, &info)) << "from the tree above";
+  EXPECT_EQ(info.context, 0u);
+  EXPECT_FALSE(gtext_css_mixin_find_in(s.set, "--n", 3, 0, nullptr));
+  EXPECT_EQ(gtext_css_function_set_home(s.set, 1), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_function_set_home(nullptr, 1), GTEXT_CSS_E_INVALID);
+}
+
+TEST(CssFunctionSetScoped, TheParametersOfAFunctionAreThoseOfTheOneThatTheTreeScopeFinds) {
+  Scoped s({{0, "@function --f(--a, --b) { result: 1px }"}, {1, "@function --f(--only) { result: 2px }"}}, {{1, 0}});
+  ASSERT_EQ(s.status, GTEXT_CSS_OK);
+  GTEXT_CSS_Function_Parameter p;
+  ASSERT_TRUE(gtext_css_function_parameter(s.set, "--f", 3, 1, &p));
+  EXPECT_EQ(std::string(p.name.data, p.name.length), "--b");
+  EXPECT_FALSE(gtext_css_function_parameter_in(s.set, "--f", 3, 1, 1, &p)) << "the shadow tree's has one";
+  ASSERT_TRUE(gtext_css_function_parameter_in(s.set, "--f", 3, 1, 0, &p));
+  EXPECT_EQ(std::string(p.name.data, p.name.length), "--only");
+}
+
+// Every allocation of the scoped collection and of its links fails in turn: all or nothing, and nothing is left held.
+TEST(CssFunctionSetScoped, EveryAllocationFailureOfAScopedSetIsAllOrNothing) {
+  const std::vector<std::pair<uint32_t, std::string>> sheets = {{0, "@function --a() { result: 1px } @mixin --m { color: red }"}, {1, "@layer x { @function --a() { result: 2px } }"}, {2, "@function --b() { result: 3px }"},
+                                                                {3, "@function --c() { result: 4px }"}, {4, "@function --d() { result: 5px }"}, {5, "@function --e() { result: 6px }"}};
+  const std::vector<std::pair<uint32_t, uint32_t>> links = {{1, 0}, {2, 1}, {3, 1}, {4, 2}, {5, 4}};
+  FaultAllocator fa;
+  size_t total = 0;
+  {
+    fa.arm(0);
+    Scoped s(sheets, links, &fa.alloc);
+    ASSERT_EQ(s.status, GTEXT_CSS_OK);
+    total = fa.calls;
+  }
+  EXPECT_TRUE(fa.live.empty());
+  ASSERT_GT(total, 30u);
+  size_t failed = 0;
+  for (size_t n = 1; n <= total; n++) {
+    fa.arm(n);
+    {
+      Scoped s(sheets, links, &fa.alloc);
+      if (fa.failed) {
+        failed++;
+        EXPECT_EQ(s.status, GTEXT_CSS_E_OOM) << "allocation " << n;
+      }
+    }
+    fa.disarm();
+    EXPECT_TRUE(fa.live.empty()) << "allocation " << n << " left something held";
+  }
+  EXPECT_GT(failed, 30u);
+}

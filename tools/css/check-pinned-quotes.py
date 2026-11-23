@@ -53,6 +53,12 @@ TESTS = "tests/test-css-style.cpp"
 SHAPE = "src/css/css_shape_compute.c"
 SHAPE_TESTS = "tests/test-css-shape-compute.cpp"
 COMPUTED = "documentation/formats/css-computed.md"
+SHADOW = "third_party/css/drafts/css-shadow-1.bs"
+MIXINS = "third_party/css/drafts/css-mixins-1.bs"
+CASCADE5 = "third_party/css/drafts/css-cascade-5.bs"
+FN_HEADER = "include/ghoti.io/text/css/css_custom_function.h"
+FN_SOURCE = "src/css/css_custom_function.c"
+FN_TESTS = "tests/test-cssom-function-scope.cpp"
 
 # (the pinned page, the sentence, the files that quote it)
 QUOTES = [
@@ -82,6 +88,16 @@ QUOTES = [
     (CSS_COLOR, "computes to itself", [COMPUTED]),
     (CSS_COLOR, "is the corresponding sRGB color", [COMPUTED]),
     (CSS_COLOR, "The resolved value of a <color> is its used value", [COMPUTED]),
+    # the tree-scoped names of `@function` and `@mixin`
+    (SHADOW, "first search only the tree-scoped names associated with the same root as the tree-scoped reference. If no relevant tree-scoped name is found, and the root is a shadow root, "
+     "then repeat this search in the root's host's node tree (recursively)", [FN_HEADER, FN_SOURCE, FN_TESTS]),
+    (SHADOW, "associated with the root of the element hosting the stylesheet that the at-rule or property is declared in", [FN_HEADER]),
+    (SHADOW, "are associated with the root of the element hosting the stylesheet that the at-rule or property is declared in", [FN_TESTS]),
+    (SHADOW, "These references implicitly capture a node tree root along with their specified value ... This root reference stays with the tree-scoped reference as it is inherited", [FN_TESTS]),
+    (MIXINS, "The name of a @function rule is a tree-scoped name", [FN_HEADER, FN_TESTS]),
+    (MIXINS, "be the result of dereferencing ... as a tree-scoped reference", [FN_TESTS]),
+    (MIXINS, "Due to tree-scoping, the same function name may appear multiple times on the stack while referring to different custom functions", [FN_TESTS]),
+    (CASCADE5, "Cascade layers are scoped to their origin and context", [FN_HEADER, FN_SOURCE]),
 ]
 
 

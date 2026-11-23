@@ -390,7 +390,7 @@ shortest-keeps-filled	cssom_resolved.c	memcmp(root->children[0].text.data, "fill
 shortest-writes-the-fill-for-the-shape	cssom_resolved.c	    *rv = root->children[1];	    *rv = root->children[0];	computed
 function-duplicate-parameter-accepted	css_custom_function.c	if (d->params[k].name_len == prm.name_len &&	if (0 && d->params[k].name_len == prm.name_len &&	functionset
 function-default-not-checked-against-its-type	css_custom_function.c	        if (!matched) {	        if (0) {	functionset
-function-weaker-layer-replaces	css_custom_function.c	if (layer_compare(s, layer, held->layer) < 0) {	if (0) {	functionset
+function-weaker-layer-replaces	css_custom_function.c	if (layer_compare(layers_of(s, d->context), layer, held->layer) < 0) {	if (0) {	functionset
 function-name-needs-no-dashes	css_custom_function.c	if (!css_creg_name_ok(fn->value.data, fn->value.length)) {	if (0) {	functionset
 function-result-takes-important	css_custom_function.c	if (ieq(&decl->name, "result") && !decl->important) {	if (ieq(&decl->name, "result")) {	functionset
 function-anything-follows-the-parameters	css_custom_function.c	|| !ieq(&p[ra].value, "returns")) {	|| 0) {	functionset
@@ -533,10 +533,10 @@ group-rule-that-holds-only-an-apply-is-nothing	css_sheet.c	css_ascii_ieq(&r->nam
 mixin-rules-are-attributed-to-themselves	css_sheet.c	    b->attrib = top->inst ? top->inst->apply : NULL;	    b->attrib = NULL;	sheetmixin
 mixin-in-a-conditional-group-rule-is-read	css_custom_function.c	if (ctx->in_style || ctx->unresolved) {\n      return GTEXT_CSS_OK;\n    }\n    const GTEXT_CSS_Status st = handle_mixin	if (ctx->in_style) {\n      return GTEXT_CSS_OK;\n    }\n    const GTEXT_CSS_Status st = handle_mixin	mixineval,sheetmixin
 earlier-mixin-of-a-name-wins	css_custom_function.c	    css_fn_def_free(s->mdefs[at]);\n    s->mdefs[at] = d;\n    return GTEXT_CSS_OK;	    css_fn_def_free(d);\n    return GTEXT_CSS_OK;	mixineval
-weaker-layer-mixin-wins	css_custom_function.c	if (layer_compare(s, layer, s->mdefs[at]->layer) < 0) {	if (layer_compare(s, layer, s->mdefs[at]->layer) > 0) {	mixineval,sheetmixin
+weaker-layer-mixin-wins	css_custom_function.c	if (layer_compare(layers_of(s, d->context), layer, s->mdefs[at]->layer) < 0) {	if (layer_compare(layers_of(s, d->context), layer, s->mdefs[at]->layer) > 0) {	mixineval,sheetmixin
 snapshot-ignores-what-the-mixins-were	cssom_snapshot.c	(!applies || memcmp(dep, sheet->snap_dep, sizeof dep) == 0)	(1)	mixineval
 mixins-of-other-sheets-are-not-read	cssom_index.c	if (st == GTEXT_CSS_OK && (!scope || !part)) {	if (st == GTEXT_CSS_OK) {	mixineval
-mixins-of-another-tree-scope-are-read	cssom_index.c	  if (scope != w->scope) {\n    return GTEXT_CSS_OK;	  if (0 && scope != w->scope) {\n    return GTEXT_CSS_OK;	mixinscope
+mixins-of-another-tree-scope-are-read	cssom_index.c	  bool visible = scope == w->scope || (scope->is_document && !w->scope->is_document);	  bool visible = scope == w->scope;	mixinscope
 sheet-with-an-apply-is-not-read-for-registrations	cssom_snapshot.c	    if (r->kind == GTEXT_CSSOM_RULE_APPLY ||	    if (0 ||	mixineval
 mixin-parameters-are-not-private-names	css_private.c	for (size_t i = 0; def && i < def->nparams; i++) {	for (size_t i = 0; def && i < 0; i++) {	mixineval,sheetmixin
 mixin-body-private-names-are-not-read	css_private.c	    const GTEXT_CSS_Rule * r = items[i].kind == GTEXT_CSS_ITEM_RULE ? items[i].rule : NULL;\n    any = r &&	    const GTEXT_CSS_Rule * r = NULL;\n    any = r &&	mixineval
@@ -572,7 +572,7 @@ starting-style-pseudo-element-is-computed-without-the-rules	cssom_computed.c	   
 rule-index-does-not-see-a-starting-rule	css_rule_index.c	    if (c->kind == SCK_STARTING_STYLE) {\n      x->has_starting = true;	    if (c->kind == SCK_STARTING_STYLE) {\n      x->has_starting = false;	transition
 tracker-events-not-sorted-by-scheduled-time	cssom_computed.c	    css_transition_events_sort_by_time(ev->list, from, scratch);	    for (size_t k = 0; k < gtext_css_transition_events_count(ev->list); k++) {\n      from[k] = k;\n    }	transition
 tracker-events-sort-leaves-the-elements-behind	cssom_computed.c	      element2[k] = ev->element[from[k]];	      element2[k] = ev->element[k];	transition
-tracker-step-does-not-update-the-animations	cssom_computed.c	    st = gtext_anim_css_set_update(e->anims, list, core->keyframes, t->time_ms, NULL);	    st = GTEXT_CSS_OK;	animworld
+tracker-step-does-not-update-the-animations	cssom_computed.c	    st = gtext_anim_css_set_update(e->anims, list, css_core_keyframes_for(core, gtext_css_computed_animation_context(after)), t->time_ms, NULL);	    st = GTEXT_CSS_OK;	animworld
 tracker-unrender-keeps-the-animations	cssom_computed.c	      st = gtext_anim_css_set_cancel_all(e->anims, t->time_ms);	      st = GTEXT_CSS_OK;	animworld
 tracker-forget-keeps-the-animations	cssom_computed.c	      st = gtext_anim_css_set_cancel_all(tracker->entries[i].anims, tracker->time_ms);	      st = GTEXT_CSS_OK;	animworld
 tracker-retired-entry-is-released-with-the-transitions	cssom_computed.c	    if (na) {\n      tracker->retired[kept++] = tracker->retired[i];	    if (0) {\n      tracker->retired[kept++] = tracker->retired[i];	animworld

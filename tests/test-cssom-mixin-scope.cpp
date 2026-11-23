@@ -44,8 +44,9 @@ size_t records_of(GTEXT_CSSOM_Sheet * s) {
   return n;
 }
 
-// "a tree-scoped name": the mixin of the document's sheet is the document's, and a shadow tree's sheet does not find it (nor the document's the shadow tree's).
-TEST(CssomMixinScope, AMixinIsFoundInItsOwnTreeScopeOnly) {
+// "a tree-scoped name": the mixin of the document's sheet is the document's, and a shadow tree's sheet finds it ("repeat this search in the root's host's node tree": CSS Shadow Module 1) as
+// well as its own, while the document's sheets do not find the shadow tree's.
+TEST(CssomMixinScope, AMixinIsFoundInItsOwnTreeScopeAndTheOnesAboveItButNotBelow) {
   World w;
   int handle = 0;
   Scope shadow(w.d(), &handle, true);
@@ -57,7 +58,7 @@ TEST(CssomMixinScope, AMixinIsFoundInItsOwnTreeScopeOnly) {
   Owned outer(w, "p { @apply --n }");
   ASSERT_NE(w.index(), nullptr);
   EXPECT_EQ(records_of(user.s), 1u) << "the document's mixin, applied in the document";
-  EXPECT_EQ(records_of(inner.s), 0u) << "not found from the shadow tree";
+  EXPECT_EQ(records_of(inner.s), 1u) << "found from the shadow tree: its host is in the document";
   EXPECT_EQ(records_of(outer.s), 0u) << "the shadow tree's mixin is not found from the document";
 }
 

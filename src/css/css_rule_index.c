@@ -932,6 +932,22 @@ const GTEXT_CSS_Layer_Registry * gtext_css_rule_index_layers(const GTEXT_CSS_Rul
   return NULL;
 }
 
+bool gtext_css_rule_index_tree_context(const GTEXT_CSS_Rule_Index * x, const void * tree_scope, uint32_t * context) {
+  if (!x || !context) {
+    return false;
+  }
+  if (!tree_scope) {
+    *context = 0;
+    return true;
+  }
+  const group * g = find_group_scope(x, tree_scope);
+  if (!g) {
+    return false;
+  }
+  *context = g->context;
+  return true;
+}
+
 size_t gtext_css_rule_index_record_count(const GTEXT_CSS_Rule_Index * x) {
   return x ? x->total : 0;
 }

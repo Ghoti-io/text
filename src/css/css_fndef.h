@@ -66,7 +66,8 @@ typedef struct css_fn_def {
   char * own_text;                 ///< The text the copy was read from (for telling whether a rule changed), when there is a copy.
   size_t own_len;
   GTEXT_CSS_Tree * own_tree;       ///< The copy of the rule that `rule` is in, when the set was asked to own its rules (GTEXT_CSS_Function_Options::own_rules).
-  uint32_t layer;                  ///< GTEXT_CSS_Layer_Id.
+  uint32_t layer;                  ///< GTEXT_CSS_Layer_Id, in the layer registry of `context`.
+  uint32_t context;                ///< The tree-scope context of the sheet that holds the rule (0: the document's): "The name of a @function rule is a tree-scoped name".
   size_t sheet;
 } css_fn_def;
 
@@ -86,11 +87,16 @@ GTEXT_CSS_Status css_read_type(const GTEXT_CSS_Registry * registry, const GTEXT_
 /// the same diagnostics counted. A NULL set defines none.
 bool css_function_sets_equal(const GTEXT_CSS_Function_Set * x, const GTEXT_CSS_Function_Set * y);
 
-/// The mixin of a name, or NULL (GTEXT_CSS_Function_Options::mixins). `work` (may be NULL) counts the probes.
-const css_fn_def * css_mixin_set_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, size_t * work);
+/// The mixin of a name as the tree scope `context` finds it (the one it defines, else the nearest enclosing tree's: css_custom_function.h, gtext_css_function_set_link()), or NULL
+/// (GTEXT_CSS_Function_Options::mixins). `work` (may be NULL) counts the probes.
+const css_fn_def * css_mixin_set_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, uint32_t context, size_t * work);
 
-/// The function of a name, or NULL. `work` (may be NULL) counts the probes.
-const css_fn_def * css_function_set_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, size_t * work);
+/// The tree scope an `@apply` is in when it asks the set for a mixin (gtext_css_function_set_home()).
+uint32_t css_function_set_home(const GTEXT_CSS_Function_Set * set);
+
+/// The function of a name as the tree scope `context` finds it ("Let function be the result of dereferencing the dashed function's name as a tree-scoped reference": the function of that
+/// name the tree defines, else the one the nearest enclosing tree does), or NULL. `work` (may be NULL) counts the probes.
+const css_fn_def * css_function_set_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, uint32_t context, size_t * work);
 
 /// Whether the prelude of an `@function` rule (with its block) is one: a name that is a function token of two dashes or more, parameters of the form `--name [type] [: default]` with no name twice,
 /// and nothing but `returns <type>` after them. The sheet drops a rule that is not valid, as it does for every at-rule whose prelude does not match its grammar. GTEXT_CSS_OK, or GTEXT_CSS_E_OOM.

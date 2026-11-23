@@ -118,6 +118,10 @@ typedef struct {
 GTEXT_CSS_Status css_sub_cycle(css_sub * sub, const GTEXT_CSS_Value_Set * pending, bool * is_cycle, bool * invalid, css_cycle_arg ** args, size_t * nargs);
 void css_cycle_args_free(css_sub * sub, css_cycle_arg * args, size_t nargs);
 
+/// The tree scope whose names the declaration substituted next refers to (GTEXT_CSS_Declaration_Item::context): where a `--f()` in it is looked up, and the context a custom property of
+/// the element is substituted in is its own declaration's. Set before css_sub_substitute() and css_sub_cycle() for each declaration.
+void css_sub_set_context(css_sub * sub, uint32_t context);
+
 /// css_sub_substitute() for a text.
 GTEXT_CSS_Status css_sub_substitute_text(css_sub * sub, const char * prop, size_t prop_length, const char * text, size_t length, css_rope ** out);
 
@@ -136,6 +140,9 @@ double css_random_pick(double min, double max, double step, bool has_step, doubl
 
 /// The number `sibling-index()` or `sibling-count()` stands for. GTEXT_CSS_E_UNSUPPORTED naming the callback when the tree has none.
 GTEXT_CSS_Status css_st_sibling(css_state * st, bool index, double * out);
+
+/// The same for a declaration of the tree scope `context` (a function body's is the tree scope that defined the function).
+GTEXT_CSS_Status css_st_sibling_in(css_state * st, bool index, uint32_t context, double * out);
 
 #ifdef __cplusplus
 }

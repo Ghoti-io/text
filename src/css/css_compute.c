@@ -398,6 +398,10 @@ const GTEXT_CSS_Value * gtext_css_computed_root(const GTEXT_CSS_Computed_Style *
   return gtext_css_value_set_root(set);
 }
 
+uint32_t gtext_css_computed_animation_context(const GTEXT_CSS_Computed_Style * style) {
+  return style ? style->animation_context : 0;
+}
+
 GTEXT_CSS_Flow gtext_css_computed_flow(const GTEXT_CSS_Computed_Style * style) {
   GTEXT_CSS_Flow f;
   memset(&f, 0, sizeof f);
@@ -528,7 +532,7 @@ static const struct { int slot; const char * name; } well_known[] = {
   {CSS_P_FONT_WIDTH, "font-width"}, {CSS_P_FONT_SIZE, "font-size"}, {CSS_P_FONT_SIZE_ADJUST, "font-size-adjust"},
   {CSS_P_LINE_HEIGHT, "line-height"}, {CSS_P_FLOAT, "float"}, {CSS_P_POSITION, "position"}, {CSS_P_DISPLAY, "display"},
   {CSS_P_COLOR, "color"}, {CSS_P_MATH_DEPTH, "math-depth"}, {CSS_P_MATH_STYLE, "math-style"}, {CSS_P_TEXT_ALIGN_ALL, "text-align-all"},
-  {CSS_P_ALL, "all"}, {CSS_P_UNICODE_BIDI, "unicode-bidi"}, {CSS_P_COLOR_SCHEME, "color-scheme"}, {CSS_P_CUSTOM, "--*"},
+  {CSS_P_ALL, "all"}, {CSS_P_UNICODE_BIDI, "unicode-bidi"}, {CSS_P_COLOR_SCHEME, "color-scheme"}, {CSS_P_CUSTOM, "--*"}, {CSS_P_ANIMATION_NAME, "animation-name"},
   {CSS_P_OVERFLOW_X, "overflow-x"}, {CSS_P_OVERFLOW_Y, "overflow-y"},
 };
 
@@ -1458,6 +1462,9 @@ static GTEXT_CSS_Status compute_pending(css_state * st, GTEXT_CSS_Property_Id id
   const css_pmeta * m = &st->cc->meta[id - 1];
   *out = NULL;
   GTEXT_CSS_Status status;
+  if (st->sub) {
+    css_sub_set_context(st->sub, it->context);   /* a `--f()` in the declaration is looked up as its own tree scope looks it up */
+  }
   if (it->property == st->cc->pid[CSS_P_ALL] || (it->shorthand && it->shorthand == st->cc->pid[CSS_P_ALL])) {
     /* `all: var(--x)`: the value takes only a CSS-wide keyword, which is known once the functions are replaced; once for the declaration, however many properties read it */
     if (!st->all_state) {
@@ -1667,14 +1674,26 @@ static GTEXT_CSS_Status compute_from_source(css_state * st, GTEXT_CSS_Property_I
   if (!gtext_css_block_item(st->block, src.index, &it)) {
     return css_st_fail(st, GTEXT_CSS_E_INTERNAL, m->name, "the block changed while it was read");
   }
+  /* another property computed on the way (an `em` reads font-size) sets its own and gives it back */
+  const uint32_t outer = st->decl_context;
+  st->decl_context = it.context;
+  if (id == st->cc->pid[CSS_P_ANIMATION_NAME]) {
+    st->style->animation_context = it.context;   /* "the names of @keyframes are tree-scoped": the reference is the tree scope of the declaration that names the animation */
+  }
+  GTEXT_CSS_Status status;
   switch (it.outcome) {
   case GTEXT_CSS_PROP_RESULT_WIDE:
-    return from_wide(st, id, it.wide, out);
+    status = from_wide(st, id, it.wide, out);
+    break;
   case GTEXT_CSS_PROP_RESULT_VALID:
-    return compute_value(st, id, it.set, true, out);
+    status = compute_value(st, id, it.set, true, out);
+    break;
   default:
-    return compute_pending(st, id, &it, out);
+    status = compute_pending(st, id, &it, out);
+    break;
   }
+  st->decl_context = outer;
+  return status;
 }
 
 static void set_entry(css_state * st, GTEXT_CSS_Property_Id id, GTEXT_CSS_Value_Set * set) {

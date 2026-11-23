@@ -130,6 +130,7 @@ enum {
   CSS_P_WRITING_MODE = 0, CSS_P_DIRECTION, CSS_P_TEXT_ORIENTATION, CSS_P_FONT_FAMILY, CSS_P_FONT_STYLE, CSS_P_FONT_WEIGHT,
   CSS_P_FONT_WIDTH, CSS_P_FONT_SIZE, CSS_P_FONT_SIZE_ADJUST, CSS_P_LINE_HEIGHT, CSS_P_FLOAT, CSS_P_POSITION, CSS_P_DISPLAY,
   CSS_P_COLOR, CSS_P_MATH_DEPTH, CSS_P_MATH_STYLE, CSS_P_TEXT_ALIGN_ALL, CSS_P_ALL, CSS_P_UNICODE_BIDI, CSS_P_COLOR_SCHEME, CSS_P_CUSTOM, CSS_P_OVERFLOW_X, CSS_P_OVERFLOW_Y,
+  CSS_P_ANIMATION_NAME,
   CSS_P_COUNT
 };
 
@@ -239,6 +240,7 @@ struct GTEXT_CSS_Computed_Style {
   size_t n;                            ///< Properties.
   GTEXT_CSS_Value_Set ** vals;         ///< A set (retained) for every property; NULL where none.
   GTEXT_CSS_Flow flow;
+  uint32_t animation_context;          ///< The context of the tree scope whose `@keyframes` the `animation-name` of the style refers to (the declaration's: GTEXT_CSS_Declaration_Item::context); 0 when none is declared.
   bool item_container;                 ///< The children of the element are items of a flex or grid container: it is one, or it is `display: contents` and so are its parent's (Display 3: it has no box, its children are its container's items).
   struct css_cmap * custom;           ///< The unregistered custom properties (css_cmap.h): the parent's map with this element's declarations set, shared with it where nothing is declared.
   struct css_regvals * regvals;       ///< The registered ones (shared with the parent's style, or the context's, until this one declares one): a value for each of the context's `nregs`, NULL for the guaranteed-invalid value. NULL when the context has none.
@@ -298,6 +300,7 @@ typedef struct {
   const GTEXT_CSS_Element_Interface * iface; ///< The caller's tree for this computation (gtext_css_compute_element()'s, or the context's), or NULL.
   GTEXT_CSS_Property_Id current;  ///< The property being computed.
   uint32_t random_index;          ///< The random functions of the value being computed so far (the key of `auto` has it).
+  uint32_t decl_context;          ///< The context of the tree scope whose names the declaration being computed refers to (GTEXT_CSS_Declaration_Item::context): what a tree-counting function is a reference of.
   int force_scheme;               ///< While the initial values are probed: 1 makes the used color scheme light, 2 dark, whatever the element and the environment say; else 0.
   bool probing;                   ///< Making the initial values: reads of the style are not traps.
   bool in_registered;             ///< The value of a registered custom property is being computed: `currentcolor` in it is the element's color, in a mix too (Properties and Values 1).

@@ -38,6 +38,8 @@ ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 
 PROGRAMS = {
     "eval": "test-css-function-eval.cpp", "doc": "test-cssom-function.cpp",
+    # the tree-scoped names (a shadow tree finds its own function, then its host's tree's), the mixins' and the tree-counting functions' tree scopes, and `@scope` in a shadow tree
+    "scope": "test-cssom-function-scope.cpp", "funcset": "test-css-function-set.cpp", "mixinscope": "test-cssom-mixin-scope.cpp", "sheet": "test-css-sheet.cpp", "atruleset": "test-css-atrule-sets.cpp",
 }
 EXTRA_PROGRAMS = os.path.join(ROOT, "tools", "conformance", "CSS_FUNCTION_PROGRAMS")
 

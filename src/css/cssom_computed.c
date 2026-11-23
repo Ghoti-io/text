@@ -601,7 +601,7 @@ static uint64_t timeline_version(const css_core * core, bool * cacheable) {
   if (core->layout.timeline_version) {
     v += core->layout.timeline_version(core->layout.user);
   }
-  else if ((core->layout.animation_time || core->layout.animation_progress) && (core->keyframes || core->script.effects)) {
+  else if ((core->layout.animation_time || core->layout.animation_progress) && (css_core_has_keyframes(core) || core->script.effects)) {
     *cacheable = false;
   }
   /* the version of the transitions is a part of the same key; a layout that gives transitions and no version keeps no style across reads */
@@ -744,6 +744,11 @@ static GTEXT_CSS_Status script_effects(void * user, GTEXT_CSS_Element_Handle ele
   return st;
 }
 
+/// The `@keyframes` an animation name is looked up in, for the tree scope of the declaration that names it (css_style.h, GTEXT_CSS_Style_Animation::keyframes_in).
+static const GTEXT_CSS_Atrule_Set * keyframes_in(void * user, uint32_t context) {
+  return css_core_keyframes_for(user, context);
+}
+
 /// The underlying value of the property a before-change style is made for (css_core::before_change), for the sampler of that style (css_style.h).
 static GTEXT_CSS_Status before_change_underlying(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, GTEXT_CSS_Property_Id property, const char * name,
     size_t name_length, const char ** text, size_t * length) {
@@ -759,6 +764,23 @@ static GTEXT_CSS_Status before_change_underlying(void * user, GTEXT_CSS_Element_
   return GTEXT_CSS_OK;
 }
 
+/// The context of the tree scope the element is in: the scope registered for the handle its tree says (the document's, 0, for an element that is in no shadow tree).
+static uint32_t element_tree_context(const css_core * core, const void * element) {
+  const GTEXT_CSS_Element_Interface * iface = core->config.element_interface;
+  GTEXT_CSS_Element_Handle host = NULL;
+  const void * handle = NULL;
+  if (!iface || gtext_css_element_get_containing_host(iface, (GTEXT_CSS_Element_Handle)element, &host, NULL) != GTEXT_CSS_OK || !host ||
+      gtext_css_element_get_tree_scope(iface, (GTEXT_CSS_Element_Handle)element, &handle, NULL) != GTEXT_CSS_OK || !handle) {
+    return 0;
+  }
+  for (size_t i = 0; i < core->nscopes; i++) {
+    if (!core->scopes[i]->is_document && core->scopes[i]->handle == handle) {
+      return core->scopes[i]->context;
+    }
+  }
+  return 0;
+}
+
 static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTEXT_CSS_Rule_Index * index, const void * element, const GTEXT_CSS_Computed_Style * parent,
     const GTEXT_CSS_Selector_List * pseudo, bool highlight, const GTEXT_CSS_Computed_Style * highlight_parent, GTEXT_CSS_Computed_Style ** out) {
   GTEXT_CSS_Style_Options so = gtext_css_style_options_default();
@@ -769,6 +791,7 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
   so.match = cs->match;
   so.container_call = &cs->call;
   so.starting_style = core->starting_apply;
+  so.tree_context = element_tree_context(core, element);
   GTEXT_CSS_Flow origin_flow;
   if (pseudo) {
     so.pseudo = pseudo;
@@ -779,10 +802,11 @@ static GTEXT_CSS_Status compute_one_hl(css_core * core, css_cmps * cs, const GTE
   }
   /* the animations of the sheets' `@keyframes`, sampled at the times the caller's layout gives */
   GTEXT_CSS_Style_Animation anim;
-  if ((core->keyframes || core->script.effects) && !core->no_animations) {
+  if ((css_core_has_keyframes(core) || core->script.effects) && !core->no_animations) {
     memset(&anim, 0, sizeof anim);
     anim.size = sizeof anim;
-    anim.keyframes = core->keyframes;
+    anim.keyframes = css_core_keyframes_any(core);   /* says there are some: the tree scope of the animation's name chooses the set (keyframes_in) */
+    anim.keyframes_in = keyframes_in;
     anim.user = core;
     anim.current_time = animation_time;
     anim.progress = core->has_layout && core->layout.animation_progress ? animation_progress : NULL;
@@ -2038,7 +2062,7 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
      not at all, and so is this event up to the allocations the animations' own update makes for the animations it starts) */
   GTEXT_CSS_Anim_List * list = NULL;
   css_core * core = css_document_core(t->document);
-  if (st == GTEXT_CSS_OK && core->keyframes) {
+  if (st == GTEXT_CSS_OK && css_core_has_keyframes(core)) {
     st = gtext_css_anim_list_from_style(after, &t->alloc, &list);
     if (st == GTEXT_CSS_E_UNSUPPORTED) {
       st = GTEXT_CSS_OK;   /* a registry with no `animation-name`: no animations */
@@ -2072,7 +2096,7 @@ static GTEXT_CSS_Status tracker_step(GTEXT_CSSOM_Transition_Tracker * t, const v
     /* an animation on a scroll or view timeline asks the caller's layout for the timeline (`animation_progress`) when it is made or changes its timeline */
     tracker_measure mc = {t, element, pseudo_length ? e->display : NULL, pseudo_length ? e->display_length : 0};
     gtext_anim_css_set_host(e->anims, tracker_measure_fn, &mc);
-    st = gtext_anim_css_set_update(e->anims, list, core->keyframes, t->time_ms, NULL);
+    st = gtext_anim_css_set_update(e->anims, list, css_core_keyframes_for(core, gtext_css_computed_animation_context(after)), t->time_ms, NULL);
     gtext_anim_css_set_host(e->anims, NULL, NULL);
     gtext_css_anim_list_free(list);
     if (st != GTEXT_CSS_OK) {

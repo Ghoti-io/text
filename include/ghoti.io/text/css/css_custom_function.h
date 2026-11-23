@@ -143,8 +143,9 @@ typedef struct {
   GTEXT_CSS_String returns;       ///< The return type as a syntax string; empty when there is none.
   bool has_result;                ///< The body has a `result` descriptor (else the function always returns the guaranteed-invalid value).
   const GTEXT_CSS_Rule * rule;    ///< The rule; its block is the body. Borrowed from the tree (or the set's own copy: GTEXT_CSS_Function_Options::own_rules).
-  GTEXT_CSS_Layer_Id layer;       ///< The cascade layer the rule is in.
+  GTEXT_CSS_Layer_Id layer;       ///< The cascade layer the rule is in, in the layers of its tree scope.
   size_t sheet;                   ///< Which tree the rule is in.
+  uint32_t context;               ///< The tree scope of the sheet that holds the rule (gtext_css_function_set_context()): 0 is the document's.
 } GTEXT_CSS_Function_Info;
 
 /**
@@ -180,23 +181,65 @@ GTEXT_API GTEXT_CSS_Status gtext_css_function_collect(GTEXT_CSS_Function_Set * s
  */
 GTEXT_API GTEXT_CSS_Status gtext_css_function_collect_rules(GTEXT_CSS_Function_Set * set, const GTEXT_CSS_Rule * const * rules, size_t count, GTEXT_CSS_Function_Result * result);
 
-/** @brief How many functions the rules defined. NULL is 0. */
+/**
+ * @brief Say which tree scope the sheets given next are in.
+ *
+ * "The name of a @function rule is a tree-scoped name" (CSS Functions and Mixins 1), and a tree-scoped name is "associated with the root of the element hosting the stylesheet that the
+ * at-rule or property is declared in" (CSS Shadow Module 1, "Tree-Scoped Names and References"). The set keeps one function for a name **in each tree scope**: the layer and the order decide
+ * between two rules of one tree scope, and a tree scope's cascade layers are its own ("Cascade layers are scoped to their origin and context"), so rules of two tree scopes never
+ * compete. `context` is the number the cascade gives the tree scope (GTEXT_CSS_Cascade_Entry::context): 0, the default, is the document's. Call it before the sheets of a tree scope
+ * are given with gtext_css_function_collect().
+ *
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID for a NULL set.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_css_function_set_context(GTEXT_CSS_Function_Set * set, uint32_t context);
+
+/**
+ * @brief Say that the tree scope `context` is nested in the tree scope `parent`: its root is a shadow root whose host is in `parent`'s tree.
+ *
+ * A call is dereferenced as a tree-scoped reference: "first search only the tree-scoped names associated with the same root as the tree-scoped reference. If no relevant tree-scoped
+ * name is found, and the root is a shadow root, then repeat this search in the root's host's node tree (recursively)" (CSS Shadow Module 1), so the function a call finds is the one
+ * its own tree scope defines, else the nearest enclosing tree scope's, else none. A tree scope that was not linked is nested in the document (0). `parent` must be below `context`
+ * (a tree is nested in one that comes before it in shadow-including tree order, which is how the numbers are given); a tree scope has one parent.
+ *
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a NULL set, the document as `context`, a `parent` that is not below it, or another parent than the one given before); GTEXT_CSS_E_OOM.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_css_function_set_link(GTEXT_CSS_Function_Set * set, uint32_t context, uint32_t parent);
+
+/**
+ * @brief Say which tree scope an `@apply` is in when a sheet is compiled with this set as its source of mixins (GTEXT_CSS_Mixin_Source_Fn): the mixin it names is the one that tree scope
+ *   defines, else the nearest enclosing tree scope's (gtext_css_function_set_link()). Default 0, the document's.
+ *
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID for a NULL set.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_css_function_set_home(GTEXT_CSS_Function_Set * set, uint32_t context);
+
+/** @brief How many functions the rules defined, one for each name in each tree scope. NULL is 0. */
 GTEXT_API size_t gtext_css_function_count(const GTEXT_CSS_Function_Set * set);
 
-/** @brief The `index`th function, in the order of the names (bytes); false for an index the set does not have. */
+/** @brief The `index`th function, in the order of the names (bytes) and, for one name, of the tree scopes; false for an index the set does not have. */
 GTEXT_API bool gtext_css_function_at(const GTEXT_CSS_Function_Set * set, size_t index, GTEXT_CSS_Function_Info * info);
 
-/** @brief The function of a name (case-sensitive); false if the rules defined none. */
+/** @brief The function of a name (case-sensitive) that the document finds (the tree scope 0); false if its rules defined none. */
 GTEXT_API bool gtext_css_function_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, GTEXT_CSS_Function_Info * info);
 
-/** @brief The `index`th parameter of a function of the set; false for an index the function does not have. */
+/** @brief The function of a name that a call in the tree scope `context` finds (the tree scope's own, else the nearest enclosing tree scope's: gtext_css_function_set_link()); false if there is none. */
+GTEXT_API bool gtext_css_function_find_in(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, uint32_t context, GTEXT_CSS_Function_Info * info);
+
+/** @brief The `index`th parameter of the function the document finds under a name; false for an index the function does not have. */
 GTEXT_API bool gtext_css_function_parameter(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, size_t index, GTEXT_CSS_Function_Parameter * out);
+
+/** @brief The `index`th parameter of the function a call in the tree scope `context` finds under a name; false for an index the function does not have. */
+GTEXT_API bool gtext_css_function_parameter_in(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, uint32_t context, size_t index, GTEXT_CSS_Function_Parameter * out);
 
 /** @brief How many mixins the rules defined (GTEXT_CSS_Function_Options::mixins). NULL is 0. */
 GTEXT_API size_t gtext_css_mixin_count(const GTEXT_CSS_Function_Set * set);
 
-/** @brief The mixin of a name (case-sensitive); false if the rules defined none. The info is a function's: `has_returns` and `has_result` are false, `rule` is the `@mixin` rule, whose block is its body. */
+/** @brief The mixin of a name (case-sensitive) that the document finds; false if the rules defined none. The info is a function's: `has_returns` and `has_result` are false, `rule` is the `@mixin` rule, whose block is its body. */
 GTEXT_API bool gtext_css_mixin_find(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, GTEXT_CSS_Function_Info * info);
+
+/** @brief The mixin of a name that an `@apply` in the tree scope `context` finds (as gtext_css_function_find_in()); false if there is none. */
+GTEXT_API bool gtext_css_mixin_find_in(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, uint32_t context, GTEXT_CSS_Function_Info * info);
 
 /** @brief The `index`th parameter of a mixin of the set; false for an index the mixin does not have. */
 GTEXT_API bool gtext_css_mixin_parameter(const GTEXT_CSS_Function_Set * set, const char * name, size_t length, size_t index, GTEXT_CSS_Function_Parameter * out);

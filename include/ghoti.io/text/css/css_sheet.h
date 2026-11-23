@@ -401,6 +401,13 @@ GTEXT_API GTEXT_CSS_Status gtext_css_rule_index_freeze(GTEXT_CSS_Rule_Index * in
 /** @brief The layer registry of a context (frozen after gtext_css_rule_index_freeze()), or NULL for a context no sheet was added for. */
 GTEXT_API const GTEXT_CSS_Layer_Registry * gtext_css_rule_index_layers(const GTEXT_CSS_Rule_Index * index, uint32_t context);
 
+/**
+ * @brief The context the index gave the tree scope whose handle is `tree_scope` (GTEXT_CSS_Sheet_Registration::tree_scope; NULL is the document, context 0).
+ *
+ * @return true and `*context`; false (and `*context` untouched) for a handle no sheet was registered for, or a NULL index or `context`.
+ */
+GTEXT_API bool gtext_css_rule_index_tree_context(const GTEXT_CSS_Rule_Index * index, const void * tree_scope, uint32_t * context);
+
 /** @brief How many records the index holds, and how many sheets (imports included). */
 GTEXT_API size_t gtext_css_rule_index_record_count(const GTEXT_CSS_Rule_Index * index);
 

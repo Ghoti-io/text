@@ -440,7 +440,8 @@ it is read in the scope of the `@apply`: a private property of the style rule is
 
 **Which mixin.** "If more than one `@mixin` exists for a given name, then the rule in the stronger cascade layer wins, and rules defined later win within the same layer", and "the name of a `@mixin` rule is a
 tree-scoped name": an `@apply` finds the mixins of every sheet of its tree scope that takes part in the cascade, before or after its own sheet, in the order of the cascade (the sheets an `@import`
-brings in are read first, at the place of the import), and not those of a shadow tree's sheets or of the document's. A sheet that applies a mixin is compiled again when any sheet of the scope
+brings in are read first, at the place of the import), and, for a name its own tree scope does not define, those of the tree scope that holds its host, and that one's host in turn ("repeat this search in
+the root's host's node tree (recursively)": CSS Shadow Module 1), but not those of a shadow tree below it. A sheet that applies a mixin is compiled again when any sheet of the scope
 changes (a rule inserted, removed or changed, a sheet disabled), and only such sheets are; the compiler of a sheet given by itself reads the `@mixin` rules of that sheet. A set of mixins can be given to the
 compiler instead (`GTEXT_CSS_Sheet_Options::mixins`, a `GTEXT_CSS_Function_Set` made with `GTEXT_CSS_Function_Options::mixins`; `gtext_css_mixin_find()`).
 
@@ -590,6 +591,23 @@ A rule is invalid, ignored and reported (`gtext_css_function_diagnostic()`), whe
 and a block, not a function), a parameter is not `--name [<type>] [: <default>]`, a name is a parameter twice, a type is not one syntax component (or `type(...)`),
 or a default is not a value of its type. A declaration of the body that is neither `result` nor a custom property is ignored and reported, and the rule stands.
 Of several rules of one name the one in the stronger cascade layer wins, and the later one within a layer; the loser is reported as `superseded`.
+
+### Tree-scoped names: shadow trees
+
+"The name of a `@function` rule is a tree-scoped name" (CSS Functions and Mixins 1), "associated with the root of the element hosting the stylesheet that the at-rule or property is declared in" (CSS Shadow Module 1,
+"Tree-Scoped Names and References"), and a call is dereferenced "as a tree-scoped reference": the function it finds is the one **its own tree scope** defines, else the nearest enclosing tree scope's (the tree scope
+that holds the host of its shadow root, and that one's), else the guaranteed-invalid value. So a set keeps one function for each name in each tree scope (`gtext_css_function_set_context()` says which tree scope the sheets
+given next are in, `gtext_css_function_set_link()` which is nested in which; the numbers are the cascade's contexts, `GTEXT_CSS_Cascade_Entry::context`, 0 for the document, and a tree scope is nested in one with a smaller
+number), `gtext_css_function_find_in()` is the lookup of a call in a tree scope, and the layers are each tree scope's own ("Cascade layers are scoped to their origin and context"). The tree scope of a call is the
+tree scope of the **declaration that holds it**: a custom property is substituted where it is declared, and what a child in another tree inherits is the value that tree scope's function made; a rule that
+reaches an element through `::part()`, `::slotted()` or `:host` uses the names of the shadow tree (or the document) the *rule* is in, not those of the element; an element's `style` attribute is in the element's own
+tree scope; a function's body, a local variable's value and a parameter's default are read in the tree scope that **defined the function**, whoever called it (so the same name defined in two trees is two
+functions, and `--a()` of an inner tree that calls an outer `--b()` that calls the outer `--a()` is no cycle); an argument is substituted where the call is. A document does all of this by itself from its
+scopes (`gtext_cssom_scope_new()`'s `parent`, `gtext_cssom_scope_reparent()`); `GTEXT_CSS_Style_Options::tree_context` says which tree scope an element is in when the caller computes styles without a document.
+The same rule finds a `@mixin` (`gtext_css_mixin_find_in()`, `gtext_css_function_set_home()`) and a `@keyframes` (a `GTEXT_CSS_Atrule_Set` for each tree scope, linked with `gtext_css_atrule_set_set_parent()`;
+the animation is looked up from the tree scope of the declaration that names it, `gtext_css_computed_animation_context()`, and the declarations of a keyframe are those of the tree scope of its `@keyframes` rule, so
+a `--from()` in a shadow tree's keyframe is that tree's function). The tree-counting functions follow the same references: a `::part()` rule of an outer tree sees no siblings of an element of an inner one
+(`sibling-index()` and `sibling-count()` are 1), as the pinned page and both browsers answer; a `:host` or `::slotted()` rule of the inner tree counts the element in its own.
 
 ### Calling a function
 

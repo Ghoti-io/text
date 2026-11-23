@@ -55,6 +55,18 @@ typedef struct {
   const char * message;
 } diag_rec;
 
+/// The layers of the rules of one context: the registry and how much of its work was already counted.
+typedef struct {
+  uint32_t context;
+  GTEXT_CSS_Layer_Registry * layers;
+  size_t layer_work;
+} lreg;
+
+/// A tree scope that is nested in another: the tree of a shadow root, and the tree its host is in.
+typedef struct {
+  uint32_t context, parent;
+} scope_link;
+
 struct GTEXT_CSS_Function_Set {
   GTEXT_Allocator alloc;
   const GTEXT_CSS_Registry * registry;
@@ -68,8 +80,12 @@ struct GTEXT_CSS_Function_Set {
   size_t total;
   size_t sheets;
   size_t work;
-  GTEXT_CSS_Layer_Registry * layers;
-  size_t layer_work;
+  uint32_t context;            ///< The tree-scope context of the rules collected next (gtext_css_function_set_context()).
+  uint32_t home;               ///< The tree scope an `@apply` that is given this set is in (gtext_css_function_set_home()).
+  lreg * lregs;                ///< The layer registries, one for each context that had a sheet read: "Cascade layers are scoped to their origin and context".
+  size_t nlregs, caplregs;
+  scope_link * links;          ///< The nesting of the contexts that have a host in another one, by context.
+  size_t nlinks, caplinks;
 };
 
 GTEXT_CSS_Function_Options gtext_css_function_options_default(void) {
@@ -145,7 +161,11 @@ void gtext_css_function_set_free(GTEXT_CSS_Function_Set * s) {
     gtext_allocator_free(&a, s->diags[i].name);
   }
   gtext_allocator_free(&a, s->diags);
-  gtext_css_layer_registry_free(s->layers);
+  for (size_t i = 0; i < s->nlregs; i++) {
+    gtext_css_layer_registry_free(s->lregs[i].layers);
+  }
+  gtext_allocator_free(&a, s->lregs);
+  gtext_allocator_free(&a, s->links);
   gtext_allocator_free(&a, s);
 }
 
@@ -237,8 +257,9 @@ static int name_cmp(const char * a, size_t al, const char * b, size_t bl) {
   return al < bl ? -1 : al > bl ? 1 : 0;
 }
 
-/// The place of a name in a sorted array of definitions (`v`, `n` of them): its index when there, else where it goes. `*found` says which.
-static size_t search_in(css_fn_def * const * v, size_t n, const char * name, size_t length, bool * found, size_t * work) {
+/// The place of a name in a sorted array of definitions (`v`, `n` of them, ordered by name and then by context): its index when the tree scope `context` defines it, else where it goes.
+/// `*found` says which.
+static size_t search_in(css_fn_def * const * v, size_t n, const char * name, size_t length, uint32_t context, bool * found, size_t * work) {
   size_t lo = 0, hi = n;
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
@@ -246,7 +267,10 @@ static size_t search_in(css_fn_def * const * v, size_t n, const char * name, siz
     if (work) {
       (*work)++;
     }
-    const int c = name_cmp(name, length, d->name, d->name_len);
+    int c = name_cmp(name, length, d->name, d->name_len);
+    if (c == 0) {
+      c = context < d->context ? -1 : context > d->context ? 1 : 0;
+    }
     if (c == 0) {
       *found = true;
       return mid;
@@ -262,26 +286,55 @@ static size_t search_in(css_fn_def * const * v, size_t n, const char * name, siz
   return lo;
 }
 
-static size_t search(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, bool * found, size_t * work) {
-  return search_in(s->defs, s->ndefs, name, length, found, work);
+/// The context a tree scope is nested in: the one gtext_css_function_set_link() said, else the document's (0) for any other tree: a scope nobody described is a shadow tree whose host is
+/// in the document, and the document has none.
+static uint32_t parent_context(const GTEXT_CSS_Function_Set * s, uint32_t context) {
+  size_t lo = 0, hi = s->nlinks;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (s->links[mid].context == context) {
+      return s->links[mid].parent;
+    }
+    if (context < s->links[mid].context) {
+      hi = mid;
+    }
+    else {
+      lo = mid + 1;
+    }
+  }
+  return 0;
 }
 
-const css_fn_def * css_mixin_set_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, size_t * work) {
+/// "first search only the tree-scoped names associated with the same root as the tree-scoped reference. If no relevant tree-scoped name is found, and the root is a shadow root, then
+/// repeat this search in the root's host's node tree (recursively)" (CSS Shadow Module 1, "Tree-Scoped Names and References", for a name that is global): the definition of the name the
+/// tree `context` has, else the nearest enclosing tree's.
+static const css_fn_def * find_scoped(const GTEXT_CSS_Function_Set * s, css_fn_def * const * v, size_t n, const char * name, size_t length, uint32_t context, size_t * work) {
+  for (size_t guard = 0; guard <= s->nlinks + 1; guard++) {
+    bool found = false;
+    const size_t at = search_in(v, n, name, length, context, &found, work);
+    if (found) {
+      return v[at];
+    }
+    if (context == 0) {
+      return NULL;
+    }
+    context = parent_context(s, context);   /* a link's parent is below the context (gtext_css_function_set_link()): this ends */
+  }
+  return NULL;
+}
+
+const css_fn_def * css_mixin_set_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, uint32_t context, size_t * work) {
   if (!s || !name) {
     return NULL;
   }
-  bool found = false;
-  const size_t at = search_in(s->mdefs, s->nmdefs, name, length, &found, work);
-  return found ? s->mdefs[at] : NULL;
+  return find_scoped(s, s->mdefs, s->nmdefs, name, length, context, work);
 }
 
-const css_fn_def * css_function_set_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, size_t * work) {
+const css_fn_def * css_function_set_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, uint32_t context, size_t * work) {
   if (!s || !name) {
     return NULL;
   }
-  bool found = false;
-  const size_t at = search(s, name, length, &found, work);
-  return found ? s->defs[at] : NULL;
+  return find_scoped(s, s->defs, s->ndefs, name, length, context, work);
 }
 
 static void fill_info(const css_fn_def * d, GTEXT_CSS_Function_Info * info) {
@@ -298,6 +351,24 @@ static void fill_info(const css_fn_def * d, GTEXT_CSS_Function_Info * info) {
   info->rule = d->rule;
   info->layer = d->layer;
   info->sheet = d->sheet;
+  info->context = d->context;
+}
+
+static void fill_parameter(const css_fn_def * d, size_t index, GTEXT_CSS_Function_Parameter * out) {
+  const css_fn_param * p = &d->params[index];
+  memset(out, 0, sizeof *out);
+  out->name.data = p->name;
+  out->name.length = p->name_len;
+  out->has_type = p->type != NULL;
+  if (p->type) {
+    out->type.data = p->type->text;
+    out->type.length = p->type->len;
+  }
+  out->has_default = p->has_default;
+  if (p->has_default) {
+    out->default_value.data = p->default_text;
+    out->default_value.length = p->default_len;
+  }
 }
 
 bool gtext_css_function_at(const GTEXT_CSS_Function_Set * s, size_t index, GTEXT_CSS_Function_Info * info) {
@@ -309,7 +380,11 @@ bool gtext_css_function_at(const GTEXT_CSS_Function_Set * s, size_t index, GTEXT
 }
 
 bool gtext_css_function_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, GTEXT_CSS_Function_Info * info) {
-  const css_fn_def * d = css_function_set_find(s, name, length, NULL);
+  return gtext_css_function_find_in(s, name, length, 0, info);
+}
+
+bool gtext_css_function_find_in(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, uint32_t context, GTEXT_CSS_Function_Info * info) {
+  const css_fn_def * d = css_function_set_find(s, name, length, context, NULL);
   if (!d || !info) {
     return false;
   }
@@ -318,24 +393,15 @@ bool gtext_css_function_find(const GTEXT_CSS_Function_Set * s, const char * name
 }
 
 bool gtext_css_function_parameter(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, size_t index, GTEXT_CSS_Function_Parameter * out) {
-  const css_fn_def * d = css_function_set_find(s, name, length, NULL);
+  return gtext_css_function_parameter_in(s, name, length, 0, index, out);
+}
+
+bool gtext_css_function_parameter_in(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, uint32_t context, size_t index, GTEXT_CSS_Function_Parameter * out) {
+  const css_fn_def * d = css_function_set_find(s, name, length, context, NULL);
   if (!d || !out || index >= d->nparams) {
     return false;
   }
-  const css_fn_param * p = &d->params[index];
-  memset(out, 0, sizeof *out);
-  out->name.data = p->name;
-  out->name.length = p->name_len;
-  out->has_type = p->type != NULL;
-  if (p->type) {
-    out->type.data = p->type->text;
-    out->type.length = p->type->len;
-  }
-  out->has_default = p->has_default;
-  if (p->has_default) {
-    out->default_value.data = p->default_text;
-    out->default_value.length = p->default_len;
-  }
+  fill_parameter(d, index, out);
   return true;
 }
 
@@ -344,7 +410,11 @@ size_t gtext_css_mixin_count(const GTEXT_CSS_Function_Set * s) {
 }
 
 bool gtext_css_mixin_find(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, GTEXT_CSS_Function_Info * info) {
-  const css_fn_def * d = css_mixin_set_find(s, name, length, NULL);
+  return gtext_css_mixin_find_in(s, name, length, 0, info);
+}
+
+bool gtext_css_mixin_find_in(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, uint32_t context, GTEXT_CSS_Function_Info * info) {
+  const css_fn_def * d = css_mixin_set_find(s, name, length, context, NULL);
   if (!d || !info) {
     return false;
   }
@@ -353,25 +423,65 @@ bool gtext_css_mixin_find(const GTEXT_CSS_Function_Set * s, const char * name, s
 }
 
 bool gtext_css_mixin_parameter(const GTEXT_CSS_Function_Set * s, const char * name, size_t length, size_t index, GTEXT_CSS_Function_Parameter * out) {
-  const css_fn_def * d = css_mixin_set_find(s, name, length, NULL);
+  const css_fn_def * d = css_mixin_set_find(s, name, length, 0, NULL);
   if (!d || !out || index >= d->nparams) {
     return false;
   }
-  const css_fn_param * p = &d->params[index];
-  memset(out, 0, sizeof *out);
-  out->name.data = p->name;
-  out->name.length = p->name_len;
-  out->has_type = p->type != NULL;
-  if (p->type) {
-    out->type.data = p->type->text;
-    out->type.length = p->type->len;
-  }
-  out->has_default = p->has_default;
-  if (p->has_default) {
-    out->default_value.data = p->default_text;
-    out->default_value.length = p->default_len;
-  }
+  fill_parameter(d, index, out);
   return true;
+}
+
+GTEXT_CSS_Status gtext_css_function_set_context(GTEXT_CSS_Function_Set * s, uint32_t context) {
+  if (!s) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  s->context = context;
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status gtext_css_function_set_home(GTEXT_CSS_Function_Set * s, uint32_t context) {
+  if (!s) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  s->home = context;
+  return GTEXT_CSS_OK;
+}
+
+uint32_t css_function_set_home(const GTEXT_CSS_Function_Set * s) {
+  return s ? s->home : 0;
+}
+
+GTEXT_CSS_Status gtext_css_function_set_link(GTEXT_CSS_Function_Set * s, uint32_t context, uint32_t parent) {
+  if (!s || context == 0 || parent >= context) {
+    return GTEXT_CSS_E_INVALID;   /* the document has no host; a tree is nested in one that comes before it ("in shadow-including tree order"), which is what ends a search up the trees */
+  }
+  size_t lo = 0, hi = s->nlinks;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (s->links[mid].context == context) {
+      return s->links[mid].parent == parent ? GTEXT_CSS_OK : GTEXT_CSS_E_INVALID;
+    }
+    if (context < s->links[mid].context) {
+      hi = mid;
+    }
+    else {
+      lo = mid + 1;
+    }
+  }
+  if (s->nlinks == s->caplinks) {
+    const size_t cap = s->caplinks ? s->caplinks * 2 : 8;
+    scope_link * bigger = gtext_allocator_realloc(&s->alloc, s->links, cap * sizeof *bigger);
+    if (!bigger) {
+      return GTEXT_CSS_E_OOM;
+    }
+    s->links = bigger;
+    s->caplinks = cap;
+  }
+  memmove(&s->links[lo + 1], &s->links[lo], (s->nlinks - lo) * sizeof *s->links);
+  s->links[lo].context = context;
+  s->links[lo].parent = parent;
+  s->nlinks++;
+  return GTEXT_CSS_OK;
 }
 
 /* ---- the prelude -------------------------------------------------------------------------------------- */
@@ -793,8 +903,18 @@ static GTEXT_CSS_Status read_body(GTEXT_CSS_Function_Set * s, const GTEXT_CSS_Ru
 
 /* ---- one rule ----------------------------------------------------------------------------------------- */
 
+/// The layer registry of the rules of a context (NULL before a sheet of it was read).
+static const GTEXT_CSS_Layer_Registry * layers_of(const GTEXT_CSS_Function_Set * s, uint32_t context) {
+  for (size_t i = 0; i < s->nlregs; i++) {
+    if (s->lregs[i].context == context) {
+      return s->lregs[i].layers;
+    }
+  }
+  return NULL;
+}
+
 /// Which of two layers the cascade sorts later: -1, 0 or 1 (as css_at_property.c: the order of two layers that exist does not change when another is declared).
-static int layer_compare(const GTEXT_CSS_Function_Set * s, GTEXT_CSS_Layer_Id a, GTEXT_CSS_Layer_Id b) {
+static int layer_compare(const GTEXT_CSS_Layer_Registry * layers, GTEXT_CSS_Layer_Id a, GTEXT_CSS_Layer_Id b) {
   if (a == b) {
     return 0;
   }
@@ -812,7 +932,7 @@ static int layer_compare(const GTEXT_CSS_Function_Set * s, GTEXT_CSS_Layer_Id a,
     size_t n = 0;
     for (GTEXT_CSS_Layer_Id id = side ? b : a; id != GTEXT_CSS_LAYER_NONE && n < MAX;) {
       GTEXT_CSS_Layer_Info info;
-      if (!gtext_css_layer_info(s->layers, id, &info)) {
+      if (!gtext_css_layer_info(layers, id, &info)) {
         break;
       }
       chain[n++] = id;
@@ -917,9 +1037,19 @@ bool css_function_sets_equal(const GTEXT_CSS_Function_Set * x, const GTEXT_CSS_F
   if (nx != ny || (x ? x->total : 0) != (y ? y->total : 0) || (x ? x->nmdefs : 0) != (y ? y->nmdefs : 0)) {
     return false;
   }
+  /* which tree scope is nested in which decides what a call finds (gtext_css_function_set_link()), so it is part of what the sets define */
+  const size_t lx = x ? x->nlinks : 0, ly = y ? y->nlinks : 0;
+  if (lx != ly) {
+    return false;
+  }
+  for (size_t i = 0; i < lx; i++) {
+    if (x->links[i].context != y->links[i].context || x->links[i].parent != y->links[i].parent) {
+      return false;
+    }
+  }
   for (size_t i = 0; i < nx + (x ? x->nmdefs : 0); i++) {
     const css_fn_def * a = i < nx ? x->defs[i] : x->mdefs[i - nx], * b = i < nx ? y->defs[i] : y->mdefs[i - nx];
-    if (a->name_len != b->name_len || memcmp(a->name, b->name, a->name_len) != 0 || a->layer != b->layer) {
+    if (a->name_len != b->name_len || memcmp(a->name, b->name, a->name_len) != 0 || a->layer != b->layer || a->context != b->context) {
       return false;
     }
     if (a->own_text || b->own_text) {
@@ -958,6 +1088,7 @@ static GTEXT_CSS_Status handle_function(GTEXT_CSS_Function_Set * s, const GTEXT_
     return st;
   }
   d->layer = layer;
+  d->context = s->context;
   d->sheet = s->sheets ? s->sheets - 1 : 0;
   d->rule_id = rule->id;
   d->rule_span = rule->span;
@@ -968,15 +1099,16 @@ static GTEXT_CSS_Status handle_function(GTEXT_CSS_Function_Set * s, const GTEXT_
       return st;
     }
   }
+  /* "If more than one @function exists for a given name": in one tree scope; a name another tree scope defines is that tree's own */
   bool found = false;
-  const size_t at = search(s, d->name, d->name_len, &found, &s->work);
+  const size_t at = search_in(s->defs, s->ndefs, d->name, d->name_len, d->context, &found, &s->work);
   if (!found && s->ndefs >= s->opt.max_functions) {
     css_fn_def_free(d);
     return GTEXT_CSS_E_LIMIT_REGISTRY;
   }
   if (found) {
     css_fn_def * held = s->defs[at];
-    if (layer_compare(s, layer, held->layer) < 0) {
+    if (layer_compare(layers_of(s, d->context), layer, held->layer) < 0) {
       /* "the rule in the stronger cascade layer wins": a later rule in a weaker layer does not replace it */
       st = diagnose(s, GTEXT_CSS_FN_SUPERSEDED, d->name, d->name_len, rule, &rule->span,
           "\"If more than one @function exists for a given name, then the rule in the stronger cascade layer wins, and rules defined later win within the same layer.\"");
@@ -1030,14 +1162,15 @@ static GTEXT_CSS_Status handle_mixin(GTEXT_CSS_Function_Set * s, const GTEXT_CSS
     return GTEXT_CSS_OK;   /* too many parameters: not a mixin (as a function with that many is not valid) */
   }
   d->layer = layer;
+  d->context = s->context;
   d->sheet = s->sheets ? s->sheets - 1 : 0;
   d->rule_id = rule->id;
   d->rule_span = rule->span;
   d->rule = rule;
   bool found = false;
-  const size_t at = search_in(s->mdefs, s->nmdefs, d->name, d->name_len, &found, &s->work);
+  const size_t at = search_in(s->mdefs, s->nmdefs, d->name, d->name_len, d->context, &found, &s->work);
   if (found) {
-    if (layer_compare(s, layer, s->mdefs[at]->layer) < 0) {
+    if (layer_compare(layers_of(s, d->context), layer, s->mdefs[at]->layer) < 0) {
       css_fn_def_free(d);   /* a later rule in a weaker layer does not replace it */
       return GTEXT_CSS_OK;
     }
@@ -1320,10 +1453,37 @@ static GTEXT_CSS_Status walk_rule(void * user, const GTEXT_CSS_Rule * rule, cons
 
 static GTEXT_CSS_Status walk_tree(GTEXT_CSS_Function_Set * s, const GTEXT_CSS_Tree * tree, GTEXT_CSS_Function_Result * result) {
   GTEXT_CSS_Status status = GTEXT_CSS_OK;
-  if (!s->layers) {
-    GTEXT_CSS_Layer_Options lo = gtext_css_layer_options_default();
-    lo.allocator = &s->alloc;
-    status = gtext_css_layer_registry_new(&lo, &s->layers);
+  /* the layers of a tree scope are its own: "Cascade layers are scoped to their origin and context" */
+  lreg * lr_entry = NULL;
+  for (size_t i = 0; i < s->nlregs; i++) {
+    if (s->lregs[i].context == s->context) {
+      lr_entry = &s->lregs[i];
+    }
+  }
+  if (!lr_entry) {
+    if (s->nlregs == s->caplregs) {
+      const size_t cap = s->caplregs ? s->caplregs * 2 : 4;
+      lreg * bigger = gtext_allocator_realloc(&s->alloc, s->lregs, cap * sizeof *bigger);
+      if (!bigger) {
+        status = GTEXT_CSS_E_OOM;
+      }
+      else {
+        s->lregs = bigger;
+        s->caplregs = cap;
+      }
+    }
+    if (status == GTEXT_CSS_OK) {
+      GTEXT_CSS_Layer_Options lo = gtext_css_layer_options_default();
+      lo.allocator = &s->alloc;
+      GTEXT_CSS_Layer_Registry * made = NULL;
+      status = gtext_css_layer_registry_new(&lo, &made);
+      if (status == GTEXT_CSS_OK) {
+        lr_entry = &s->lregs[s->nlregs++];
+        memset(lr_entry, 0, sizeof *lr_entry);
+        lr_entry->context = s->context;
+        lr_entry->layers = made;
+      }
+    }
   }
   walk_state w;
   memset(&w, 0, sizeof w);
@@ -1337,7 +1497,7 @@ static GTEXT_CSS_Status walk_tree(GTEXT_CSS_Function_Set * s, const GTEXT_CSS_Tr
     o.active = s->opt.active || s->opt.active_status ? walk_active : NULL;
     o.max_rule_depth = s->opt.max_rule_depth;
     o.on_rule = walk_rule;
-    status = gtext_css_cascade_collect_layers(s->layers, GTEXT_CSS_ORIGIN_AUTHOR, GTEXT_CSS_LAYER_NONE, tree, &o, &lr);
+    status = gtext_css_cascade_collect_layers(lr_entry->layers, GTEXT_CSS_ORIGIN_AUTHOR, GTEXT_CSS_LAYER_NONE, tree, &o, &lr);
     if (status == GTEXT_CSS_OK && w.active_failure != GTEXT_CSS_OK) {
       status = w.active_failure;
     }
@@ -1352,10 +1512,10 @@ static GTEXT_CSS_Status walk_tree(GTEXT_CSS_Function_Set * s, const GTEXT_CSS_Tr
     else if (status != GTEXT_CSS_OK) {
       result->span = lr.span;
     }
-    result->work = lr.work >= s->layer_work ? lr.work - s->layer_work : 0;
+    result->work = lr_entry && lr.work >= lr_entry->layer_work ? lr.work - lr_entry->layer_work : 0;
   }
-  if (s->layers && status != GTEXT_CSS_E_OOM) {
-    s->layer_work = lr.work ? lr.work : s->layer_work;
+  if (lr_entry && status != GTEXT_CSS_E_OOM) {
+    lr_entry->layer_work = lr.work ? lr.work : lr_entry->layer_work;
   }
   return status;
 }

@@ -92,10 +92,19 @@ void css_index_teardown(css_core * core);
 /// Read the `@property` rules of a live sheet into `*set` (made on the first rule that can hold one; NULL stays NULL for a sheet that has none), in the document's cascade order
 /// when called for each sheet in turn (cssom_snapshot.c). The sheets it imports are not read.
 GTEXT_CSS_Status css_sheet_collect_properties(css_core * core, css_sheet * sheet, GTEXT_CSS_At_Property_Set ** set);
-/// The same for the `@function` rules (css_custom_function.h): the set owns copies of the rules it defines.
-GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet, GTEXT_CSS_Function_Set ** set);
+/// The same for the `@function` rules (css_custom_function.h): the set owns copies of the rules it defines, and they are the names of the tree scope `context` (a number as the scope's).
+GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet, uint32_t context, GTEXT_CSS_Function_Set ** set);
 /// The same for the `@keyframes` rules (and the group and layer rules that hold them): added to `*set`, made first when it is NULL (cssom_index.c freezes it).
-GTEXT_CSS_Status css_sheet_collect_keyframes(css_core * core, css_sheet * sheet, GTEXT_CSS_Atrule_Set ** set);
+GTEXT_CSS_Status css_sheet_collect_keyframes(css_core * core, css_sheet * sheet, uint32_t context, GTEXT_CSS_Atrule_Set ** set);
+
+/// The `@keyframes` of a document, a set for each tree scope that has any (cssom_index.c): whether there are any, a set to start the lookup of the tree scope `context` from (the tree scope's own, else the
+/// nearest enclosing tree scope's that has one; the sets are linked, so the search goes up from there), and one that stands for "there are keyframes" when the tree scope is not known. The document's set
+/// is `core->keyframes`.
+bool css_core_has_keyframes(const css_core * core);
+const GTEXT_CSS_Atrule_Set * css_core_keyframes_for(const css_core * core, uint32_t context);
+const GTEXT_CSS_Atrule_Set * css_core_keyframes_any(const css_core * core);
+/// Free the sets.
+void css_core_keyframes_free(css_core * core);
 
 /// The `@mixin` rules `@apply` may name (css_sheet.h, GTEXT_CSS_Sheet_Options::mixins), read from the live sheets of one tree scope (cssom_snapshot.c): a set of rules borrowed from the live
 /// sheets and from the trees of the rules that were read again, which live as long as the scan does.
@@ -103,6 +112,10 @@ typedef struct css_mixin_scan css_mixin_scan;
 
 /// A scan that holds nothing yet.
 GTEXT_CSS_Status css_mixin_scan_new(css_core * core, css_mixin_scan ** out);
+
+/// Say which tree scope the sheets read next are in, which tree scope that is nested in (the one that holds its host; ignored for the document, whose number is 0) and whether it is the one
+/// the `@apply` that asks for the scan's set is in: the set is made of the rules of that tree scope and those of the ones it is nested in, each under its own tree scope's names.
+GTEXT_CSS_Status css_mixin_scan_enter(css_mixin_scan * scan, uint32_t context, uint32_t parent, bool home);
 
 /// Read the `@mixin` rules of a sheet into the scan, after those it has: first those of the sheets it imports (an import is at the top of a sheet), then its own. The layer of an
 /// imported sheet's rules is the one they are in there, whatever `layer()` the import has, and the conditions of an import are not read.

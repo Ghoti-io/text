@@ -214,6 +214,11 @@ typedef struct {
    *  percent; the effect is played over the range. `out->known` false (the default): not sampled. With `out->has_timeline` the timeline that was measured is given too, and the keyframes of the effect
    *  that are attached to named ranges of it (`entry 20%`) are placed on it. NULL: no effect that is not on the document timeline is sampled. */
   GTEXT_CSS_Status (*progress)(void * user, GTEXT_CSS_Element_Handle element, const GTEXT_CSS_Selector_List * pseudo, const GTEXT_CSS_Anim_Effect * effect, GTEXT_CSS_Anim_Progress * out);
+  /** The set of `@keyframes` to look the animation names of an element up in, for the tree scope (GTEXT_CSS_Cascade_Entry::context) of the declaration that names them: "the name of @keyframes is a
+   *  tree-scoped name" (CSS Shadow Module 1, "Tree-Scoped Names and References"), found in the tree scope's own rules and then in those of the tree its host is in, which the set it answers is linked to
+   *  (gtext_css_atrule_set_set_parent()). The set is valid until the style computation returns. A callback that answers NULL says there are no keyframes for the tree scope. No callback: `keyframes` for every tree scope. Appended after the fields above;
+   *  a struct whose `size` ends before it has none. */
+  const GTEXT_CSS_Atrule_Set * (*keyframes_in)(void * user, uint32_t context);
 } GTEXT_CSS_Style_Animation;
 
 /**
@@ -286,6 +291,11 @@ typedef struct {
   const char * style_attribute_text;
   /** The length of `style_attribute_text`. */
   size_t style_attribute_text_length;
+  /** The context (GTEXT_CSS_Cascade_Entry::context) of the tree scope the element is in, when the caller knows it and the style rules (`rules`) do not: a shadow tree that has no sheet of its own
+   *  is not in the rule index, and its elements are still in it. 0 (the default) is the document's, and then the index is asked about the element's tree scope. It decides which tree an
+   *  element's `style` attribute belongs to, for the names it refers to (`@function`), and what a tree-counting function in a declaration of an outer tree is (1: the outer tree sees no siblings
+   *  of an element of the inner one). Appended after the fields above. */
+  uint32_t tree_context;
 } GTEXT_CSS_Style_Options;
 
 /** @brief The defaults, spelled out: both attribute sources, every attribute-only spelling, no quirks. */

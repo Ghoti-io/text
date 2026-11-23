@@ -339,6 +339,11 @@ GTEXT_API GTEXT_CSS_Status gtext_css_computed_value(const GTEXT_CSS_Computed_Sty
 /** @brief The root value of the computed value of a property (gtext_css_value_set_root() of the above); NULL where there is none. */
 GTEXT_API const GTEXT_CSS_Value * gtext_css_computed_root(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id property);
 
+/** @brief The context (GTEXT_CSS_Cascade_Entry::names_context) of the tree scope whose `@keyframes` the `animation-name` of the style names: the tree scope of the declaration that won it (0 when none did, and
+ *   for the document). "A tree-scoped reference ... captures the root of the element hosting the stylesheet that the property is declared in": a `::part()` rule of the outer tree names the outer tree's
+ *   animations whatever tree the element is in. */
+GTEXT_API uint32_t gtext_css_computed_animation_context(const GTEXT_CSS_Computed_Style * style);
+
 /** @brief The element's flow: its computed `writing-mode`, `direction` and `text-orientation`. */
 GTEXT_API GTEXT_CSS_Flow gtext_css_computed_flow(const GTEXT_CSS_Computed_Style * style);
 

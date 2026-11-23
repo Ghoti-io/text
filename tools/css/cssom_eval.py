@@ -5236,7 +5236,7 @@ HARNESS_SRC = ('testharness.js', 'testharnessreport.js')
 
 # The helper scripts of the pinned pages that the evaluator runs as part of the page, by base name: their source is read from the pin next to the page, and what a helper function does that the
 # evaluator cannot fold (a loop on a read, a try with a finally) is a native of MODELED_HELPER_NATIVES, which the helper's own declaration does not replace.
-MODELED_HELPER_FILES = ('css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
+MODELED_HELPER_FILES = ('css/css-mixins/resources/utils.js', 'css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
 # Where the evaluator reads a helper differently from the browsers, and why: interpolation-testcommon.js makes an `<a>` at load (`var anchor = document.createElement('a')`) that only `sanitizeUrls` uses, to
 # resolve the addresses of url() values, which the evaluator does not model (sanitizeUrls is native, and refuses a value that has one); a node made at load would leave the markup stale for every later script.
 HELPER_SOURCE_EDITS = {'interpolation-testcommon.js': (("var anchor = document.createElement('a');", "var anchor = null;"),)}

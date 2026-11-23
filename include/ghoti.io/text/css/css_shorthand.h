@@ -198,6 +198,7 @@ typedef struct {
   const GTEXT_CSS_Value_Set * set;     ///< VALID, PENDING: the value; NULL for WIDE.
   GTEXT_CSS_Property_Id shorthand;     ///< The shorthand it was declared through, or 0.
   size_t declaration;                  ///< The index of the source declaration, equal for the longhands of one shorthand.
+  uint32_t context;                    ///< The tree scope whose names the declaration refers to (`@function`; GTEXT_CSS_Cascade_Entry::names_context): the context of the rule's sheet, 0 for the document's and for a declaration that never came from a cascade.
   bool opaque;                         ///< A declaration the library cannot judge (gtext_css_block_set_opaque()): `outcome` and `set` mean nothing, `raw` is its value, and `property` may be a shorthand.
   GTEXT_CSS_String raw;                ///< For an opaque declaration, its value as it was written (trimmed, owned by the block); else empty.
 } GTEXT_CSS_Declaration_Item;

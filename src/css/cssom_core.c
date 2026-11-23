@@ -240,8 +240,7 @@ void css_core_release(css_core * core) {
   core->props = NULL;
   gtext_css_function_set_free(core->fns);
   core->fns = NULL;
-  gtext_css_atrule_set_free(core->keyframes);
-  core->keyframes = NULL;
+  css_core_keyframes_free(core);
   css_index_teardown(core);
   gtext_css_conditions_free(core->conditions);
   GTEXT_Allocator a = core->alloc;

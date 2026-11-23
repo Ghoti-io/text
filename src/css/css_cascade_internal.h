@@ -80,6 +80,7 @@ typedef enum { CAND_PROPERTY = 0, CAND_ALL, CAND_CUSTOM } cand_kind;
 typedef struct {
   uint32_t k[CK_WORDS];            ///< The sort key.
   uint32_t context;                ///< The raw context.
+  uint32_t names;                  ///< The context of the tree scope whose names the declaration refers to (the context, but for an element-attached declaration).
   uint32_t layer_normal;           ///< The layer word as a normal declaration's (the lowest word of the layer's normal level).
   uint32_t group;                  ///< The add call it came from.
   uint32_t name_off, name_len;     ///< A custom property's name in the set's name buffer.
@@ -189,7 +190,17 @@ void cascade_msort(uint32_t * a, uint32_t * tmp, size_t n, cascade_cmp cmp, cons
 /// The block's push (css_block.c).
 GTEXT_CSS_Status css_block_push(GTEXT_CSS_Declaration_Block * block, GTEXT_CSS_Property_Id property, const char * custom_name, size_t custom_length,
     bool important, GTEXT_CSS_Property_Outcome outcome, GTEXT_CSS_Wide_Keyword wide, const GTEXT_CSS_Value_Set * set, GTEXT_CSS_Property_Id shorthand,
-    size_t declaration);
+    size_t declaration, uint32_t context);
+
+/// The context of the tree scope the element a block is for is in, which the cascade does not know and the tree-counting functions need (a declaration of an outer tree that reaches an element
+/// of an inner one, through `::part()`, counts nothing of the inner tree's). Set by whoever made the block from a cascade; 0, the document's, for any other; copied by gtext_css_block_clone().
+void css_block_set_tree_context(GTEXT_CSS_Declaration_Block * block, uint32_t context);
+uint32_t css_block_tree_context(const GTEXT_CSS_Declaration_Block * block);
+
+/// The names context (GTEXT_CSS_Declaration_Item::context) of the declarations a block got after `mark` (css_block_mark() before they were added): a caller that writes the declarations of another tree
+/// scope's rule into a block (the keyframes of a shadow tree's `@keyframes`) says whose names they refer to.
+size_t css_block_mark(const GTEXT_CSS_Declaration_Block * block);
+void css_block_set_context_since(GTEXT_CSS_Declaration_Block * block, size_t mark, uint32_t context);
 
 /// Mark the most recently added declaration of a block as an attr()-tainted custom property value (the current value of a transition that began or ends at one), and read the mark of
 /// the index-th live declaration. The mark is not copied by gtext_css_block_clone(): the sampler marks the block it hands on, which nothing clones. A declaration so marked is read as if the value had been made by an attr(): "the substitution value of an arbitrary substitution function is

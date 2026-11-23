@@ -505,7 +505,7 @@ static bool can_hold_function(const css_rule * r) {
   return r->kind == GTEXT_CSSOM_RULE_PRESERVED || can_hold_property(r);
 }
 
-GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet, GTEXT_CSS_Function_Set ** set) {
+GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet, uint32_t context, GTEXT_CSS_Function_Set ** set) {
   GTEXT_Allocator a = core->alloc;
   snap_ctx c;
   memset(&c, 0, sizeof c);
@@ -524,7 +524,10 @@ GTEXT_CSS_Status css_sheet_collect_functions(css_core * core, css_sheet * sheet,
     }
     if (st == GTEXT_CSS_OK) {
       GTEXT_CSS_Function_Result res;
-      st = gtext_css_function_collect_rules(*set, nodes, n, &res);
+      st = gtext_css_function_set_context(*set, context);   /* the rules are the tree scope's own: "The name of a @function rule is a tree-scoped name" */
+      if (st == GTEXT_CSS_OK) {
+        st = gtext_css_function_collect_rules(*set, nodes, n, &res);
+      }
     }
   }
   gtext_allocator_free(&a, (void *)nodes);
@@ -627,6 +630,17 @@ static GTEXT_CSS_Status scan_levels(css_mixin_scan * scan, css_sheet * sheet, si
   return st;
 }
 
+GTEXT_CSS_Status css_mixin_scan_enter(css_mixin_scan * scan, uint32_t context, uint32_t parent, bool home) {
+  GTEXT_CSS_Status st = gtext_css_function_set_context(scan->set, context);
+  if (st == GTEXT_CSS_OK && context != 0) {
+    st = gtext_css_function_set_link(scan->set, context, parent);
+  }
+  if (st == GTEXT_CSS_OK && home) {
+    st = gtext_css_function_set_home(scan->set, context);
+  }
+  return st;
+}
+
 GTEXT_CSS_Status css_mixin_scan_sheet(css_mixin_scan * scan, css_sheet * sheet) {
   return scan_levels(scan, sheet, depth_of(sheet));
 }
@@ -638,7 +652,7 @@ static bool can_hold_keyframes(const css_rule * r) {
   return r->kind == GTEXT_CSSOM_RULE_KEYFRAMES || can_hold_property(r);
 }
 
-GTEXT_CSS_Status css_sheet_collect_keyframes(css_core * core, css_sheet * sheet, GTEXT_CSS_Atrule_Set ** set) {
+GTEXT_CSS_Status css_sheet_collect_keyframes(css_core * core, css_sheet * sheet, uint32_t context, GTEXT_CSS_Atrule_Set ** set) {
   GTEXT_Allocator a = core->alloc;
   snap_ctx c;
   memset(&c, 0, sizeof c);
@@ -652,6 +666,7 @@ GTEXT_CSS_Status css_sheet_collect_keyframes(css_core * core, css_sheet * sheet,
       o.allocator = &a;
       o.conditions = core->conditions;
       o.keyframes_only = true;
+      o.context = context;
       st = gtext_css_atrule_set_new(core->registry, &o, set);
     }
     if (st == GTEXT_CSS_OK) {

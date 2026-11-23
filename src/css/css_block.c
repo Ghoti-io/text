@@ -418,7 +418,7 @@ GTEXT_CSS_Status gtext_css_block_add_custom(GTEXT_CSS_Declaration_Block * block,
 
 GTEXT_CSS_Status css_block_push(GTEXT_CSS_Declaration_Block * block, GTEXT_CSS_Property_Id property, const char * custom_name, size_t custom_length,
     bool important, GTEXT_CSS_Property_Outcome outcome, GTEXT_CSS_Wide_Keyword wide, const GTEXT_CSS_Value_Set * set, GTEXT_CSS_Property_Id shorthand,
-    size_t declaration) {
+    size_t declaration, uint32_t context) {
   GTEXT_CSS_Status st = block_reserve(block, 1);
   if (st != GTEXT_CSS_OK) {
     return st;
@@ -443,6 +443,7 @@ GTEXT_CSS_Status css_block_push(GTEXT_CSS_Declaration_Block * block, GTEXT_CSS_P
   it->set = gtext_css_value_set_retain(set);
   it->shorthand = shorthand;
   it->declaration = declaration;
+  it->context = context;
   if (declaration >= block->next_declaration) {
     block->next_declaration = declaration + 1;
   }
@@ -514,6 +515,7 @@ static void item_out(const blk_item * it, GTEXT_CSS_Declaration_Item * out) {
   out->set = it->set;
   out->shorthand = it->shorthand;
   out->declaration = it->declaration;
+  out->context = it->context;
   out->opaque = it->opaque;
   out->raw.data = it->raw;
   out->raw.length = it->raw_length;
@@ -536,6 +538,26 @@ bool gtext_css_block_item(const GTEXT_CSS_Declaration_Block * block, size_t inde
   }
   item_out(&block->items[index], out);
   return true;
+}
+
+void css_block_set_tree_context(GTEXT_CSS_Declaration_Block * block, uint32_t context) {
+  if (block) {
+    block->tree_context = context;
+  }
+}
+
+size_t css_block_mark(const GTEXT_CSS_Declaration_Block * block) {
+  return block ? block->count : 0;
+}
+
+void css_block_set_context_since(GTEXT_CSS_Declaration_Block * block, size_t mark, uint32_t context) {
+  for (size_t i = mark; block && i < block->count; i++) {
+    block->items[i].context = context;
+  }
+}
+
+uint32_t css_block_tree_context(const GTEXT_CSS_Declaration_Block * block) {
+  return block ? block->tree_context : 0;
 }
 
 void css_block_mark_last_tainted(GTEXT_CSS_Declaration_Block * block) {
@@ -1192,8 +1214,9 @@ GTEXT_CSS_Status gtext_css_block_clone(const GTEXT_CSS_Declaration_Block * block
       st = push_opaque(c, it->property, it->raw, it->raw_length, it->important, it->declaration);
       continue;
     }
-    st = css_block_push(c, it->property, it->custom_name, it->custom_length, it->important, it->outcome, it->wide, it->set, it->shorthand, it->declaration);
+    st = css_block_push(c, it->property, it->custom_name, it->custom_length, it->important, it->outcome, it->wide, it->set, it->shorthand, it->declaration, it->context);
   }
+  c->tree_context = block->tree_context;
   if (st != GTEXT_CSS_OK) {
     gtext_css_block_free(c);
     return st;
@@ -1213,7 +1236,7 @@ static GTEXT_CSS_Status items_equal(const GTEXT_CSS_Declaration_Block * x, const
     *same = a->opaque && b->opaque && a->important == b->important && a->raw_length == b->raw_length && (a->raw_length == 0 || memcmp(a->raw, b->raw, a->raw_length) == 0);
     return GTEXT_CSS_OK;
   }
-  if (a->outcome != b->outcome || a->important != b->important || (a->outcome == GTEXT_CSS_PROP_RESULT_WIDE && a->wide != b->wide)) {
+  if (a->outcome != b->outcome || a->important != b->important || (a->outcome == GTEXT_CSS_PROP_RESULT_WIDE && a->wide != b->wide) || a->context != b->context) {
     *same = false;
     return GTEXT_CSS_OK;
   }

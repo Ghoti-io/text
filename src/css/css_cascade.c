@@ -198,6 +198,7 @@ static void entry_fill(const GTEXT_CSS_Candidates * s, const cand * c, size_t in
   e->element_attached = c->attached;
   e->layer = c->layer;
   e->context = c->context;
+  e->names_context = c->names;
   e->scoped = c->scoped;
   e->scope_distance = c->scope_distance;
   e->specificity = c->specificity;
@@ -436,6 +437,7 @@ static GTEXT_CSS_Status make_base(GTEXT_CSS_Candidates * s, const GTEXT_CSS_Casc
   c->k[CK_RULE] = k->rule;
   c->k[CK_DECLARATION] = k->declaration;
   c->context = k->context;
+  c->names = k->element_attached ? k->names_context : k->context;
   c->layer = k->layer;
   c->sheet = k->sheet;
   c->rule = k->rule;
@@ -1399,7 +1401,7 @@ GTEXT_CSS_Status gtext_css_cascaded_to_block(const GTEXT_CSS_Cascaded * c, const
     const GTEXT_CSS_Property_Id property = w->unit ? (k->kind == CAND_ALL ? w->unit : k->property) : k->property;
     st = css_block_push(block, property, k->kind == CAND_CUSTOM ? cand_name(c->set, k) : NULL, k->kind == CAND_CUSTOM ? k->name_len : 0, k->important,
         (GTEXT_CSS_Property_Outcome)k->outcome, (GTEXT_CSS_Wide_Keyword)k->wide, k->set, k->kind == CAND_ALL && k->outcome == GTEXT_CSS_PROP_RESULT_PENDING ? c->set->all_id : k->shorthand,
-        k->group);
+        k->group, k->names);
   }
   if (st != GTEXT_CSS_OK) {
     gtext_css_block_free(block);

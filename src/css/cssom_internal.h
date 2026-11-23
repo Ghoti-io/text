@@ -180,7 +180,9 @@ struct css_core {
   unsigned import_depth;               ///< Import callbacks running above this point.
   GTEXT_CSS_Function_Set * fns;        ///< The custom functions that the `@function` rules of the sheets in `index` define (cssom_index.c), or NULL when there are none. Owned, with copies of the rules; a compute context the document made borrows it.
   GTEXT_CSS_At_Property_Set * props;   ///< The registrations that the `@property` rules of the sheets in `index` make (cssom_index.c), or NULL when no sheet has a rule that can hold one. Owned; a compute context the document made borrows it.
-  GTEXT_CSS_Atrule_Set * keyframes;     ///< The `@keyframes` rules of the sheets in `index` (cssom_index.c), by name, or NULL when no sheet has one. Owned; a style computed for `getComputedStyle()` samples its animations from it.
+  GTEXT_CSS_Atrule_Set * keyframes;     ///< The `@keyframes` rules of the document's own sheets (the tree scope 0) in `index` (cssom_index.c), by name, or NULL when none has one. Owned; a style computed for `getComputedStyle()` samples its animations from it.
+  GTEXT_CSS_Atrule_Set ** kf_scopes;    ///< The same for each shadow tree that has any, one set for each, linked to the set of the nearest tree above it that has one (gtext_css_atrule_set_set_parent()); owned. `nkf_scopes` of them.
+  size_t nkf_scopes;
   /* getComputedStyle() (cssom_computed.c) */
   struct css_cmps * cs;                  ///< The session, made on first use.
   GTEXT_CSSOM_Layout_Interface layout; ///< The caller's layout interface, copied (`has_layout`).

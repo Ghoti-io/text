@@ -77,6 +77,7 @@ typedef struct {
 typedef struct {
   GTEXT_CSS_Anim_Effect effect;
   const GTEXT_CSS_Keyframes * kf;
+  uint32_t kf_context;               ///< The tree scope whose `@keyframes` rule `kf` is: what its declarations refer to by name (a `--f()` in a keyframe is that tree scope's function).
   GTEXT_CSS_Anim_Timing timing;
   int * cover;                       ///< By frame and key: the declaration of the frame that sets the key (the last one wins), -1 for none.
   GTEXT_CSS_Easing ** ease;          ///< By frame: the `animation-timing-function` the keyframe declares (owned), or NULL.
@@ -724,7 +725,9 @@ static GTEXT_CSS_Status frame_style(sampler * s, entry * e, size_t f, const GTEX
       continue;
     }
     GTEXT_CSS_Property_Outcome outcome;
+    const size_t mark = css_block_mark(b);
     st = add_declaration(s, b, p->name.data, p->name.length, p->text.data, p->text.length, &outcome);
+    css_block_set_context_since(b, mark, e->kf_context);   /* the declarations of a keyframe refer to the names of the tree scope of the `@keyframes` rule */
   }
   if (st == GTEXT_CSS_OK) {
     st = compute_block(s, b, &e->frame[f]);
@@ -1816,7 +1819,8 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
   for (size_t i = 0; i < gtext_css_anim_list_count(list) && !have; i++) {
     have = gtext_css_anim_list_at(list, i, &ef) && ef.index == pr->index;
   }
-  const GTEXT_CSS_Keyframes * kf = have ? gtext_css_atrule_set_keyframes(rules, ef.name.data, ef.name.length) : NULL;
+  uint32_t kf_context = 0;
+  const GTEXT_CSS_Keyframes * kf = have ? gtext_css_atrule_set_keyframes_in(rules, ef.name.data, ef.name.length, &kf_context) : NULL;
   if (!kf) {
     return GTEXT_CSS_OK;
   }
@@ -1824,6 +1828,7 @@ static GTEXT_CSS_Status run_probe(sampler * s, GTEXT_CSS_Keyframes_Probe * pr, c
   memset(&e, 0, sizeof e);
   e.effect = ef;
   e.kf = kf;
+  e.kf_context = kf_context;
   /* the timeline the effect is on, where it has one, for the offsets of the keyframes that are attached to its named ranges */
   placer pl;
   memset(&pl, 0, sizeof pl);
@@ -2063,9 +2068,14 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
   if (st == GTEXT_CSS_OK && nscript) {
     st = css_easing_from_text(s.reg, &s.al, "linear", 6, &s.linear);
   }
+  /* "The name of @keyframes is a tree-scoped name": the animations the `animation-name` of the cascade names are looked up from the tree scope of the declaration that named them */
+  const GTEXT_CSS_Atrule_Set * kfs = an ? an->keyframes : NULL;
+  if (an && an->size >= offsetof(GTEXT_CSS_Style_Animation, keyframes_in) + sizeof an->keyframes_in && an->keyframes_in && s.base_style) {
+    kfs = an->keyframes_in(an->user, gtext_css_computed_animation_context(s.base_style));   /* none is none: a name the tree scope and the ones above it do not have finds nothing */
+  }
   GTEXT_CSS_Keyframes_Probe * probe = an && an->size >= offsetof(GTEXT_CSS_Style_Animation, probe) + sizeof an->probe ? an->probe : NULL;
   if (st == GTEXT_CSS_OK && probe && list) {
-    st = run_probe(&s, probe, list, an->keyframes);
+    st = run_probe(&s, probe, list, kfs);
     gtext_css_anim_list_free(list);
     sampler_free(&s);
     return st;   /* a request for keyframes samples nothing */
@@ -2081,7 +2091,8 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
   for (size_t i = 0; i < neffects && st == GTEXT_CSS_OK; i++) {
     GTEXT_CSS_Anim_Effect ef;
     gtext_css_anim_list_at(list, i, &ef);
-    const GTEXT_CSS_Keyframes * kf = gtext_css_atrule_set_keyframes(an->keyframes, ef.name.data, ef.name.length);
+    uint32_t kf_context = 0;
+    const GTEXT_CSS_Keyframes * kf = gtext_css_atrule_set_keyframes_in(kfs, ef.name.data, ef.name.length, &kf_context);
     if (!kf || (!ef.timeline_auto && ef.timeline_kind != GTEXT_CSS_ANIM_TIMELINE_NONE && !an->progress)) {
       continue;   /* an effect on a progress-based timeline needs the caller's measure of it */
     }
@@ -2151,6 +2162,7 @@ GTEXT_CSS_Status css_anim_sample(const GTEXT_CSS_Compute_Context * cc, const GTE
     entry * e = &s.entries[s.nentries];
     e->effect = ef;
     e->kf = kf;
+    e->kf_context = kf_context;
     e->sort_class = 2;
     e->sort_index = 2 * ef.index + 1;
     gtext_css_anim_timing(&ef, ms, &e->timing);

@@ -157,6 +157,7 @@ typedef struct {
   bool element_attached;               ///< Attached to the element (a `style` attribute): unlayered; its specificity and scope are not used.
   GTEXT_CSS_Layer_Id layer;            ///< The layer of the origin in the layer registry of the entry's context (GTEXT_CSS_LAYER_NONE: unlayered).
   uint32_t context;                    ///< The shadow-tree context, 0 for the outermost (see the file's description).
+  uint32_t names_context;              ///< The context of the tree scope whose tree-scoped names (`@function`) the declaration refers to: "the root of the element hosting the stylesheet that the property or descriptor is declared in" (CSS Shadow Module 1). It is `context`, and is given by the caller only for an element-attached declaration, whose stylesheet is the tree its element is in while its place in the cascade is the document's.
   bool scoped;                         ///< The rule is a scoped style rule (in an `@scope`); false: no scoping root, "infinite proximity hops".
   uint32_t scope_distance;             ///< `scoped`: the generational or sibling-element hops from the scoping root to the rule's subject (0 is the root itself).
   GTEXT_CSS_Specificity specificity;   ///< The specificity of the style rule (of the selector of its list that matched).

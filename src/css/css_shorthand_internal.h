@@ -91,6 +91,7 @@ typedef struct {
   GTEXT_CSS_Value_Set * set;   ///< Retained.
   GTEXT_CSS_Property_Id shorthand;
   size_t declaration;
+  uint32_t context;            ///< The tree scope whose names the declaration refers to (GTEXT_CSS_Declaration_Item::context).
   bool opaque;                 ///< A declaration kept as written (gtext_css_block_set_opaque()): `raw` holds the value; `set` is NULL.
   char * raw;                  ///< Opaque: the value text (NUL-terminated).
   size_t raw_length;
@@ -107,6 +108,7 @@ struct GTEXT_CSS_Declaration_Block {
   size_t count, cap;           ///< Slots used (live and dead) and allocated.
   size_t live;                 ///< Slots that are not dead: what gtext_css_block_count() answers.
   size_t next_declaration;
+  uint32_t tree_context;       ///< The context of the tree scope the element the block is for is in (css_block_set_tree_context()); 0 for the document's.
   /* The index (css_block.c): open addressing over the property id, or the case-sensitive name of a custom property, to the last item of that key. It is built by the first
      operation that needs it (set, remove, find on a mutable block) and kept from then on, so a block that only adds and is read (the cascade's) pays nothing for it. */
   size_t * index;              ///< NULL, or `index_cap` entries: 0 empty, SIZE_MAX a tombstone, else the slot + 1 of the last item of a key.

@@ -381,3 +381,63 @@ TEST(CssAtruleSet, ASetDoesNotBorrowFromItsTrees) {
   EXPECT_EQ(S(q->frames[0].properties[0].text), "0.5");
   gtext_css_atrule_set_free(set);
 }
+
+/* ---- tree scopes ---------------------------------------------------------------------------------------------------------------------------------------- */
+
+// CSS Shadow Module 1, "Tree-Scoped Names and References": for a global name, "first search only the tree-scoped names associated with the same root as the tree-scoped reference. If no relevant
+// tree-scoped name is found, and the root is a shadow root, then repeat this search in the root's host's node tree (recursively)". A set for each tree scope, linked to the one above it.
+TEST(CssAtruleSetScoped, AnAnimationNameIsLookedUpInTheSetOfItsTreeAndThenThoseAbove) {
+  Conds cd;
+  const char * doc_css = "@keyframes k { from { color: red } } @keyframes only-doc { from { color: red } }";
+  const char * mid_css = "@keyframes k { from { color: blue } } @keyframes only-mid { from { color: blue } }";
+  const char * low_css = "@keyframes only-low { from { color: green } }";
+  auto make = [&](const char * css, uint32_t context, std::vector<css_test::Parsed *> & keep) {
+    GTEXT_CSS_Atrule_Set_Options o = gtext_css_atrule_set_options_default();
+    o.conditions = cd.c;
+    o.context = context;
+    GTEXT_CSS_Atrule_Set * set = nullptr;
+    EXPECT_EQ(gtext_css_atrule_set_new(R(), &o, &set), GTEXT_CSS_OK);
+    auto * p = new css_test::Parsed();
+    css_test::parse_into(*p, gtext_css_parse_stylesheet, css);
+    keep.push_back(p);
+    EXPECT_EQ(gtext_css_atrule_set_add_tree(set, p->tree), GTEXT_CSS_OK);
+    EXPECT_EQ(gtext_css_atrule_set_freeze(set), GTEXT_CSS_OK);
+    return set;
+  };
+  std::vector<css_test::Parsed *> keep;
+  GTEXT_CSS_Atrule_Set * doc = make(doc_css, 0, keep);
+  GTEXT_CSS_Atrule_Set * mid = make(mid_css, 3, keep);
+  GTEXT_CSS_Atrule_Set * low = make(low_css, 7, keep);
+  EXPECT_EQ(gtext_css_atrule_set_context(low), 7u);
+  EXPECT_EQ(gtext_css_atrule_set_context(nullptr), 0u);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, doc), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(low, mid), GTEXT_CSS_OK);
+  uint32_t context = 99;
+  EXPECT_NE(gtext_css_atrule_set_keyframes_in(low, "only-low", 8, &context), nullptr);
+  EXPECT_EQ(context, 7u) << "its own";
+  EXPECT_NE(gtext_css_atrule_set_keyframes_in(low, "only-mid", 8, &context), nullptr);
+  EXPECT_EQ(context, 3u) << "the tree above";
+  EXPECT_NE(gtext_css_atrule_set_keyframes_in(low, "only-doc", 8, &context), nullptr);
+  EXPECT_EQ(context, 0u) << "and the one above that";
+  const GTEXT_CSS_Keyframes * k = gtext_css_atrule_set_keyframes_in(low, "k", 1, &context);
+  ASSERT_NE(k, nullptr);
+  EXPECT_EQ(context, 3u) << "the nearest tree that has the name";
+  EXPECT_EQ(k, gtext_css_atrule_set_keyframes(mid, "k", 1));
+  EXPECT_EQ(gtext_css_atrule_set_keyframes(doc, "only-low", 8), nullptr) << "not downwards";
+  EXPECT_EQ(gtext_css_atrule_set_keyframes(mid, "only-low", 8), nullptr);
+  EXPECT_EQ(gtext_css_atrule_set_keyframes(low, "nothing", 7), nullptr);
+  EXPECT_NE(gtext_css_atrule_set_keyframes(low, "k", 1), nullptr);
+  EXPECT_NE(gtext_css_atrule_set_keyframes(low, "k", 1), gtext_css_atrule_set_keyframes(doc, "k", 1));
+  /* a tree is not nested in itself or in what is nested in it */
+  EXPECT_EQ(gtext_css_atrule_set_set_parent(doc, doc), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_atrule_set_set_parent(doc, low), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_atrule_set_set_parent(nullptr, doc), GTEXT_CSS_E_INVALID);
+  EXPECT_EQ(gtext_css_atrule_set_set_parent(low, nullptr), GTEXT_CSS_OK) << "no parent ends the search";
+  EXPECT_EQ(gtext_css_atrule_set_keyframes(low, "only-mid", 8), nullptr);
+  gtext_css_atrule_set_free(low);
+  gtext_css_atrule_set_free(mid);
+  gtext_css_atrule_set_free(doc);
+  for (auto * p : keep) {
+    delete p;
+  }
+}

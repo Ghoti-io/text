@@ -364,6 +364,7 @@ typedef struct {
   bool has_comma;                           ///< First-comma split: there was a comma.
   slot_t res[3];
   size_t entry;                             ///< PROP: the entry of the property.
+  uint32_t context;                         ///< The tree scope whose names the frame's source refers to: the declaration's (an element's custom property), the function's (a function's scope), or the frame that started this one's.
   size_t branch;                            ///< IF: the branch being looked at.
   /* the result */
   css_rope * out;
@@ -483,6 +484,7 @@ struct css_sub {
   /* random values */
   const char * prop;
   size_t prop_len;
+  uint32_t decl_context;                    ///< The context of the declaration that css_sub_substitute() reads (css_sub_set_context()).
   uint32_t random_index;
   GTEXT_CSS_Status failure;
 };
@@ -617,11 +619,13 @@ static frame_t * frame_push(css_sub * sub, fr_kind kind, GTEXT_CSS_Status * stat
   }
   /* a frame reads custom properties in the scope of the frame that started it, until it is given another */
   scope_t * scope = sub->nframes ? sub->frames[sub->nframes - 1].scope : &sub->root;
+  const uint32_t context = sub->nframes ? sub->frames[sub->nframes - 1].context : sub->decl_context;   /* and the names it refers to are the same tree scope's */
   frame_t * f = &sub->frames[sub->nframes++];
   memset(f, 0, sizeof *f);
   f->kind = kind;
   f->run_start = SIZE_MAX;
   f->scope = scope;
+  f->context = context;
   return f;
 }
 
@@ -1712,7 +1716,7 @@ static int step_tree(css_sub * sub, size_t fi) {
   frame_t * f = &sub->frames[fi];
   const bool index = fn_name_is(&f->fn->value, "sibling-index");
   double n = 0;
-  GTEXT_CSS_Status st = css_st_sibling(sub->st, index, &n);
+  GTEXT_CSS_Status st = css_st_sibling_in(sub->st, index, f->context, &n);
   if (st != GTEXT_CSS_OK) {
     SUB_FAIL(sub, st);
     return STEP_ERROR;
@@ -4473,12 +4477,16 @@ static int step_prop(css_sub * sub, size_t fi) {
     e->frame = fi;
     const char * text = "";
     size_t len = 0;
+    /* "the root of the element hosting the stylesheet that the property or descriptor is declared in": the tree scope of the declaration, or, for what a function's body or a default of its
+       parameters says, the one the function was defined in ("parameter defaults resolve names in the definition scope") */
+    f->context = sc->fn ? sc->fn->context : 0;
     if (!sc->fn) {
       GTEXT_CSS_Declaration_Item it;
       if (!gtext_css_block_item(st->block, e->item, &it)) {
         SUB_FAIL(sub, css_st_fail(st, GTEXT_CSS_E_INTERNAL, NULL, "the block changed while it was read"));
         return STEP_ERROR;
       }
+      f->context = it.context;
       const css_ereg * reg = entry_reg(sub, e);
       if (it.outcome == GTEXT_CSS_PROP_RESULT_WIDE) {
         const GTEXT_CSS_Custom_Value * v = NULL;
@@ -5139,7 +5147,7 @@ static int step_call(css_sub * sub, size_t fi) {
   if (f->phase == 10) {
     /* "Let function be the result of dereferencing the dashed function's name as a tree-scoped reference. If no such name exists, return the guaranteed-invalid value." */
     const GTEXT_CSS_String * nm = &f->fn->value;
-    const css_fn_def * def = sub->cc->functions ? css_function_set_find(sub->cc->functions, nm->data, nm->length, &sub->work) : NULL;
+    const css_fn_def * def = sub->cc->functions ? css_function_set_find(sub->cc->functions, nm->data, nm->length, f->context, &sub->work) : NULL;
     if (!def) {
       fn_finish(sub, fi, NULL, true);
       return STEP_DONE;
@@ -5495,6 +5503,10 @@ GTEXT_CSS_Status css_sub_customs(css_sub * sub) {
   return GTEXT_CSS_OK;
 }
 
+void css_sub_set_context(css_sub * sub, uint32_t context) {
+  sub->decl_context = context;
+}
+
 GTEXT_CSS_Status css_sub_substitute(css_sub * sub, const char * prop, size_t prop_length, const GTEXT_CSS_Value_Set * pending, css_rope ** out) {
   const GTEXT_CSS_Value * root = gtext_css_value_set_root(pending);
   return css_sub_substitute_text(sub, prop, prop_length, root && root->text.data ? root->text.data : "", root && root->text.data ? root->text.length : 0, out);
@@ -5687,6 +5699,20 @@ void css_sub_report(const css_sub * sub, GTEXT_CSS_Compute_Result * result) {
 }
 
 GTEXT_CSS_Status css_st_sibling(css_state * st, bool index, double * out) {
+  return css_st_sibling_in(st, index, st->decl_context, out);
+}
+
+GTEXT_CSS_Status css_st_sibling_in(css_state * st, bool index, uint32_t context, double * out) {
+  /* "A tree-counting function is a type of loosely-matched tree-scoped reference, which is resolved as if the element were given an automatic tree-scoped name ... If the reference fails to match
+     (because the element is, for example, in a descendent shadow tree from the stylesheet) ... Note: This restriction is to avoid leaking shadow tree information to outer trees." A declaration of
+     a tree above the element's (a `::part()` rule) cannot see the tree the element is in: the element has no siblings there, and the answer is 1, which is what the pinned page
+     tree-counting/tree-scoped-sibling-function.html and both browsers answer (the draft's example says 0 for a calculation that uses it, and that is not the answer of either). A declaration of a tree below
+     (`:host`, `::slotted()`) or of the element's own counts as usual. Contexts are numbered so that a tree is nested only in one below it: a rule of another tree that reaches the element is above it
+     when its context is the smaller. */
+  if (context < css_block_tree_context(st->block)) {
+    *out = 1;
+    return GTEXT_CSS_OK;
+  }
   const GTEXT_CSS_Element_Interface * iface = st->iface;
   const GTEXT_CSS_Element_Callback cb = index ? GTEXT_CSS_ELEMENT_CB_SIBLING_INDEX : GTEXT_CSS_ELEMENT_CB_SIBLING_COUNT;
   if (!iface || !gtext_css_element_has(iface, cb) || !st->element) {

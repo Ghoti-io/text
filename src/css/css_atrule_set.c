@@ -59,6 +59,7 @@ struct GTEXT_CSS_Atrule_Set {
   const GTEXT_CSS_Registry * registry;
   GTEXT_CSS_Atrule_Set_Options opt;
   GTEXT_CSS_Layer_Registry * layers;
+  const GTEXT_CSS_Atrule_Set * parent;   ///< The set of the tree scope that holds the host of this one's (gtext_css_atrule_set_set_parent()); borrowed.
   entry * ents;
   size_t n, cap;
   size_t * sorted;        ///< Entry indexes in cascade order.
@@ -1098,12 +1099,47 @@ const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style(const GTEXT_C
   return i < 0 ? NULL : s->ents[s->counters[i].entry].typed;
 }
 
-const GTEXT_CSS_Keyframes * gtext_css_atrule_set_keyframes(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length) {
-  if (!s || !s->frozen || !name) {
+GTEXT_CSS_Status gtext_css_atrule_set_set_parent(GTEXT_CSS_Atrule_Set * s, const GTEXT_CSS_Atrule_Set * parent) {
+  if (!s) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  size_t guard = 0;
+  for (const GTEXT_CSS_Atrule_Set * p = parent; p; p = p->parent) {
+    if (p == s || ++guard > 4096) {
+      return GTEXT_CSS_E_INVALID;   /* a tree scope is not nested in itself */
+    }
+  }
+  s->parent = parent;
+  return GTEXT_CSS_OK;
+}
+
+uint32_t gtext_css_atrule_set_context(const GTEXT_CSS_Atrule_Set * s) {
+  return s ? s->opt.context : 0;
+}
+
+const GTEXT_CSS_Keyframes * gtext_css_atrule_set_keyframes_in(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length, uint32_t * context) {
+  if (!name) {
     return NULL;
   }
-  const long i = ref_last(s->frames, s->nframes, name, length, "", 0);
-  return i < 0 ? NULL : s->ents[s->frames[i].entry].typed;
+  /* "first search only the tree-scoped names associated with the same root ... If no relevant tree-scoped name is found, and the root is a shadow root, then repeat this search in the root's
+     host's node tree (recursively)": a set that is not frozen has none, and the search goes on to its parent all the same */
+  for (size_t guard = 0; s && guard <= 4096; s = s->parent, guard++) {
+    if (!s->frozen) {
+      continue;
+    }
+    const long i = ref_last(s->frames, s->nframes, name, length, "", 0);
+    if (i >= 0) {
+      if (context) {
+        *context = s->opt.context;
+      }
+      return s->ents[s->frames[i].entry].typed;
+    }
+  }
+  return NULL;
+}
+
+const GTEXT_CSS_Keyframes * gtext_css_atrule_set_keyframes(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length) {
+  return gtext_css_atrule_set_keyframes_in(s, name, length, NULL);
 }
 
 const GTEXT_CSS_Atrule * gtext_css_atrule_set_view_transition(const GTEXT_CSS_Atrule_Set * s) {
