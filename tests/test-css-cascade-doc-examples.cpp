@@ -60,7 +60,7 @@ struct Snippet {
 const Snippet kSnippets[] = {
     {"cascade-quick-start.c", snippets::cascade_quick_start,
         "color: green (unlayered)\nheight: 5px (base)\nmargin-left: 1px (base)\nwidth: 20px (theme)\n"},
-    {"cascade-computed.c", snippets::cascade_computed, "color: green\nmargin-left: 5px\nmargin-right: 10px\n"},
+    {"cascade-computed.c", snippets::cascade_computed, "color: rgb(0, 128, 0)\nmargin-left: 5px\nmargin-right: 10px\n"},
 };
 
 std::string slurp(const std::string & path) {

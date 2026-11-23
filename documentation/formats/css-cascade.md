@@ -244,7 +244,7 @@ static void cascade_computed(void) {
 prints
 
 ```
-color: green
+color: rgb(0, 128, 0)
 margin-left: 5px
 margin-right: 10px
 ```

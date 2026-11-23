@@ -334,7 +334,7 @@ TEST(CssCustomReview, AllTakesAFunctionThatYieldsACssWideKeyword) {
   Computed c;
   compute_pairs(w, c, {{"color", "green"}, {"margin-top", "9px"}, {"all", "var(--none, inherit)"}}, &parent);
   ASSERT_EQ(c.status, GTEXT_CSS_OK);
-  EXPECT_EQ(c.value(w.registry.r, "color"), "red") << "all: inherit";
+  EXPECT_EQ(c.value(w.registry.r, "color"), "rgb(255, 0, 0)") << "all: inherit";
   EXPECT_EQ(c.value(w.registry.r, "margin-top"), "4px") << "inherit takes the parent's own value of a property that does not inherit";
 }
 
@@ -375,7 +375,7 @@ TEST(CssCustomReview, ABraceFallbackWithSomethingAfterItInACustomPropertyIsInval
   compute_pairs(s.w, c, {{"--x", "var(--missing, {a} b)"}, {"color", "var(--x, green)"}}, nullptr, &s.node);
   ASSERT_EQ(c.status, GTEXT_CSS_OK);
   EXPECT_NE(c.value(s.w.registry.r, "--x"), "{a} b") << "the brace is not kept as a token of the fallback";
-  EXPECT_EQ(c.value(s.w.registry.r, "color"), "green") << "--x is the guaranteed-invalid value, so the fallback of the reference to it is taken";
+  EXPECT_EQ(c.value(s.w.registry.r, "color"), "rgb(0, 128, 0)") << "--x is the guaranteed-invalid value, so the fallback of the reference to it is taken";
 }
 
 

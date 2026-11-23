@@ -1060,11 +1060,11 @@ static void cssom_computed(void) {
 prints
 
 ```
-color: rgb(255, 0, 0) (used)
+color: rgb(255, 0, 0) (computed)
 border-top-color: rgb(255, 0, 0) (used)
 width: 49.5px (used)
 margin-top: 0px (computed)
-color: rgb(0, 0, 255) (used)
+color: rgb(0, 0, 255) (computed)
 cssText: ""
 setProperty: NoModificationAllowedError
 ```

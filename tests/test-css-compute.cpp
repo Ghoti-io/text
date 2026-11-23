@@ -59,7 +59,7 @@ TEST(CssCompute, TheMatrixOfTheSlice) {
   run_cases({
     {"font-size: 20px", "width: 2em", "width", "40px"},                           // a relative length against the computed font-size
     {"", "width: 50%", "width", "50%"},                                           // a percentage is kept
-    {"color: red", "color: unset", "color", "red"},                               // unset inherits an inherited property
+    {"color: red", "color: unset", "color", "rgb(255, 0, 0)"},                               // unset inherits an inherited property
     {"", "width: 10px", "margin-left", "0px"},                                    // and takes the initial value otherwise
     {"", "border-style: none; border-width: 5px", "border-top-width", "5px"},     // a border width under none stays the length: only the used (resolved) value is 0
     {"", "border-style: solid; border-width: 5px", "border-top-width", "5px"},
@@ -170,7 +170,7 @@ TEST(CssCompute, AnElementInheritsFromItsInheritanceParentNotItsTreeParent) {
     out.s = s;
     EXPECT_EQ(out.value("font-size"), "10px") << "from the root, not from the tree parent";
     EXPECT_EQ(out.value("width"), "20px");
-    EXPECT_EQ(out.value("color"), "red");
+    EXPECT_EQ(out.value("color"), "rgb(255, 0, 0)");
     out.s = nullptr;
     gtext_css_computed_free(s);
   }
@@ -182,7 +182,7 @@ TEST(CssCompute, AnElementInheritsFromItsInheritanceParentNotItsTreeParent) {
     out.s = s;
     EXPECT_EQ(out.value("font-size"), "99px");
     EXPECT_EQ(out.value("width"), "198px");
-    EXPECT_EQ(out.value("color"), "blue");
+    EXPECT_EQ(out.value("color"), "rgb(0, 0, 255)");
     out.s = nullptr;
     gtext_css_computed_free(s);
   }
@@ -291,15 +291,27 @@ TEST(CssCompute, ACalculationIsSimplifiedAndOneThatResolvesToAValueIsThatValue) 
   });
 }
 
+// Color 4, 4.1 "The computed and used value is the corresponding sRGB color" for a named color, and for `transparent` "a fully transparent black": the computed value of a name is the color it names,
+// written as the legacy sRGB color (`rgb(255, 0, 0)`, `rgba(0, 0, 0, 0)`); `currentcolor` "computes to itself" and a system color is the caller's. The pinned Typed OM text reifies a <named-color> as a
+// CSSRGB, so the layer keeps no declared keyword for it. (Chromium 156 and Firefox 158 resolve the same way.)
+TEST(CssCompute, ANamedColorAndTransparentComputeToTheSrgbColorTheyName) {
+  EXPECT_EQ(computed("", "color: red", "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(computed("", "color: RebeccaPurple", "color"), "rgb(102, 51, 153)");
+  EXPECT_EQ(computed("", "background-color: transparent", "background-color"), "rgba(0, 0, 0, 0)");
+  EXPECT_EQ(computed("", "background-color: currentcolor", "background-color"), "currentcolor");
+  EXPECT_EQ(computed("", "border-top-color: green", "border-top-color"), "rgb(0, 128, 0)");
+  EXPECT_EQ(computed("", "text-shadow: 1px 2px blue", "text-shadow"), "rgb(0, 0, 255) 1px 2px 0px 0px");
+}
+
 TEST(CssCompute, AColorHasLightDarkResolvedFromTheSchemeAndCurrentcolorKept) {
   GTEXT_CSS_Environment dark = gtext_css_environment_default();
   dark.color_scheme = GTEXT_CSS_SCHEME_DARK;
-  EXPECT_EQ(computed("", "color: light-dark(red, blue)", "color"), "red");
-  EXPECT_EQ(computed("", "color: light-dark(red, blue)", "color", &dark), "red") << "the page declares no scheme: the user agent default, whatever the preference";
-  EXPECT_EQ(computed("color-scheme: light dark", "color: light-dark(red, blue)", "color", &dark), "blue");
-  EXPECT_EQ(computed("color-scheme: light dark", "background-color: light-dark(red, light-dark(green, blue))", "background-color", &dark), "blue");
+  EXPECT_EQ(computed("", "color: light-dark(red, blue)", "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(computed("", "color: light-dark(red, blue)", "color", &dark), "rgb(255, 0, 0)") << "the page declares no scheme: the user agent default, whatever the preference";
+  EXPECT_EQ(computed("color-scheme: light dark", "color: light-dark(red, blue)", "color", &dark), "rgb(0, 0, 255)");
+  EXPECT_EQ(computed("color-scheme: light dark", "background-color: light-dark(red, light-dark(green, blue))", "background-color", &dark), "rgb(0, 0, 255)");
   EXPECT_EQ(computed("", "background-color: currentcolor", "background-color"), "currentcolor");
-  EXPECT_EQ(computed("color: green", "color: currentcolor", "color"), "green") << "color: currentcolor is inherit";
+  EXPECT_EQ(computed("color: green", "color: currentcolor", "color"), "rgb(0, 128, 0)") << "color: currentcolor is inherit";
   EXPECT_EQ(computed("", "background-color: rgb(1 2 3)", "background-color"), "rgb(1, 2, 3)");
 }
 
@@ -631,7 +643,7 @@ TEST(CssCompute, DisplayIsBlockifiedUnderFloatPositionTheRootAndAFlexOrGridParen
 
 TEST(CssCompute, ColorCurrentcolorIsInheritAndOpacityIsANumberClampedToZeroToOne) {
   run_cases({
-    {"color: red", "color: currentcolor", "color", "red"},
+    {"color: red", "color: currentcolor", "color", "rgb(255, 0, 0)"},
     {"", "color: currentcolor", "color", "canvastext"},
     {"", "opacity: 50%", "opacity", "0.5"},
     {"", "opacity: 2", "opacity", "1"},
@@ -642,7 +654,7 @@ TEST(CssCompute, ColorCurrentcolorIsInheritAndOpacityIsANumberClampedToZeroToOne
     {"", "flood-opacity: 25%", "flood-opacity", "0.25"},
     {"", "stop-opacity: 70%", "stop-opacity", "0.7"},
     {"", "", "stop-opacity", "1"},
-    {"", "", "stop-color", "black"},
+    {"", "", "stop-color", "rgb(0, 0, 0)"},
     {"", "zoom: 150%", "zoom", "1.5"},
     {"", "zoom: 2", "zoom", "2"},
   });
@@ -717,8 +729,8 @@ TEST(CssCompute, ListsAndPairsAreFilledToTheirComputedShape) {
     {"", "rotate: x 45deg", "rotate", "1 0 0 45deg"},
     {"", "rotate: 1 2 3 0.25turn", "rotate", "1 2 3 90deg"},
     {"", "rotate: none", "rotate", "none"},
-    {"", "text-shadow: 1px 2px red", "text-shadow", "red 1px 2px 0px 0px"},
-    {"", "text-shadow: 1px 2px 3px, 4px 5px 6px 7px blue inset", "text-shadow", "currentcolor 1px 2px 3px 0px, blue 4px 5px 6px 7px inset"},
+    {"", "text-shadow: 1px 2px red", "text-shadow", "rgb(255, 0, 0) 1px 2px 0px 0px"},
+    {"", "text-shadow: 1px 2px 3px, 4px 5px 6px 7px blue inset", "text-shadow", "currentcolor 1px 2px 3px 0px, rgb(0, 0, 255) 4px 5px 6px 7px inset"},
     {"", "text-shadow: none", "text-shadow", "none"},
     {"", "font-size-adjust: 0.5", "font-size-adjust", "ex-height 0.5"},
     {"", "font-size-adjust: cap-height 0.7", "font-size-adjust", "cap-height 0.7"},

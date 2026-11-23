@@ -142,7 +142,7 @@ TEST(CssAnimationInterp, ASingleMemberAndAPairAreCombinedAsPairs) {
 TEST(CssAnimationInterp, ALegacyColorIsInterpolatedInSrgbPremultiplied) {
   EXPECT_EQ(mix("color", "rgb(0, 100, 200)", "rgb(100, 200, 0)", 0.5), "rgb(50 150 100)");
   EXPECT_EQ(mix("color", "rgba(0, 0, 0, 0)", "rgb(100, 200, 0)", 0.5), "rgb(100 200 0 / 0.5)");
-  EXPECT_EQ(mix("color", "red", "blue", 0.0), "red") << "p = 0 is the first value as it is";
+  EXPECT_EQ(mix("color", "red", "blue", 0.0), "rgb(255, 0, 0)") << "p = 0 is the first value as it is";
 }
 
 /* A pair of lists of one shape is combined item by item; a pair that differs in a keyword is discrete. */

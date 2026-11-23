@@ -172,7 +172,7 @@ TEST(CssColorMix, TheFourHueMethods) {
   EXPECT_COLOR(bg("color-mix(in oklch increasing hue, oklch(0.5 0.1 30), oklch(0.7 0.1 230))"), "oklch(0.6 0.1 130)", 1e-6);
   EXPECT_COLOR(bg("color-mix(in oklch decreasing hue, oklch(0.5 0.1 30), oklch(0.7 0.1 230))"), "oklch(0.6 0.1 310)", 1e-6);
   // a hue method on a space without a hue is not a color
-  EXPECT_EQ(bg("color-mix(in srgb longer hue, red, blue)"), "transparent") << "the declaration is refused and the initial value stays";
+  EXPECT_EQ(bg("color-mix(in srgb longer hue, red, blue)"), "rgba(0, 0, 0, 0)") << "the declaration is refused and the initial value stays";
 }
 
 /* Color 4, 13.3: "If a color with a carried forward missing component is interpolated with another color which is not missing that component, the missing component is treated as

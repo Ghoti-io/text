@@ -45,27 +45,27 @@ namespace {
 TEST(CssComputeDefaulting, InitialInheritAndUnsetAreAppliedAtComputation) {
   EXPECT_EQ(computed("color: red; width: 7px", "color: initial; width: initial", "color"), "canvastext");
   EXPECT_EQ(computed("color: red; width: 7px", "color: initial; width: initial", "width"), "auto");
-  EXPECT_EQ(computed("color: red; width: 7px", "color: inherit; width: inherit", "color"), "red");
+  EXPECT_EQ(computed("color: red; width: 7px", "color: inherit; width: inherit", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("color: red; width: 7px", "color: inherit; width: inherit", "width"), "7px") << "inherit works for a property that is not inherited";
-  EXPECT_EQ(computed("color: red; width: 7px", "color: unset; width: unset", "color"), "red");
+  EXPECT_EQ(computed("color: red; width: 7px", "color: unset; width: unset", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("color: red; width: 7px", "color: unset; width: unset", "width"), "auto");
   // the root has no parent: inherit is initial
   EXPECT_EQ(root_computed("color: inherit", "color"), "canvastext");
   EXPECT_EQ(root_computed("width: inherit", "width"), "auto");
   // a property nobody declares: inherited or initial
-  EXPECT_EQ(computed("color: red; margin-left: 9px", "", "color"), "red");
+  EXPECT_EQ(computed("color: red; margin-left: 9px", "", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("color: red; margin-left: 9px", "", "margin-left"), "0px");
 }
 
 TEST(CssComputeDefaulting, AllIsADeclarationAtItsPlaceInTheOrderAndSparesDirection) {
   // all comes first, then a declaration beats it
-  EXPECT_EQ(computed("margin-left: 9px; color: red", "all: initial; color: blue", "color"), "blue");
+  EXPECT_EQ(computed("margin-left: 9px; color: red", "all: initial; color: blue", "color"), "rgb(0, 0, 255)");
   EXPECT_EQ(computed("margin-left: 9px; color: red", "all: initial; color: blue", "margin-left"), "0px");
   // all comes last: it beats the declaration before it
-  EXPECT_EQ(computed("margin-left: 9px; color: red", "color: blue; all: inherit", "color"), "red");
+  EXPECT_EQ(computed("margin-left: 9px; color: red", "color: blue; all: inherit", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("margin-left: 9px; color: red", "color: blue; all: inherit", "margin-left"), "9px");
   EXPECT_EQ(computed("margin-left: 9px; color: red", "all: unset", "margin-left"), "0px");
-  EXPECT_EQ(computed("margin-left: 9px; color: red", "all: unset", "color"), "red");
+  EXPECT_EQ(computed("margin-left: 9px; color: red", "all: unset", "color"), "rgb(255, 0, 0)");
   // direction is not reset by all
   EXPECT_EQ(computed("direction: rtl", "all: initial", "direction"), "rtl") << "`all` does not set direction: it is inherited";
   EXPECT_EQ(computed("direction: rtl", "direction: ltr; all: initial", "direction"), "ltr");
@@ -116,7 +116,7 @@ TEST(CssComputeDefaulting, ARevertIsACascadeResultAndRefusedAsAnInputAndAPending
     Style s;
     s.compute(ctx, &b);
     EXPECT_EQ(s.status, GTEXT_CSS_OK);
-    EXPECT_EQ(s.value("color"), "red");
+    EXPECT_EQ(s.value("color"), "rgb(255, 0, 0)");
   }
 }
 
@@ -385,7 +385,7 @@ TEST(CssComputeSharing, AComputedValueOutlivesTheStyleAndTheBlockAndTheParentTha
   EXPECT_EQ(std::string(out, n), "20px");
   gtext_css_serialize_buffer_free(nullptr, out);
   ASSERT_EQ(gtext_css_serialize_value_buffer(gtext_css_value_set_root(kept_color), nullptr, &out, &n), GTEXT_CSS_OK);
-  EXPECT_EQ(std::string(out, n), "red");
+  EXPECT_EQ(std::string(out, n), "rgb(255, 0, 0)");
   gtext_css_serialize_buffer_free(nullptr, out);
   gtext_css_value_set_free(kept_width);
   gtext_css_value_set_free(kept_color);
@@ -530,7 +530,7 @@ TEST(CssComputeDump, TheDumpIsVersionedCanonicalAndEqualStylesHaveEqualHashes) {
   EXPECT_EQ(da.substr(0, head.size()), head) << "the version and the pin the registry comes from";
   EXPECT_EQ(da, sb.dump()) << "the order of the declarations does not change the style";
   EXPECT_NE(da, sc.dump());
-  EXPECT_NE(da.find("\ncolor: red\n"), std::string::npos);
+  EXPECT_NE(da.find("\ncolor: rgb(255, 0, 0)\n"), std::string::npos);
   EXPECT_NE(da.find("\nwidth: 32px\n"), std::string::npos);
   EXPECT_NE(da.find("\n--x: y\n"), std::string::npos);
   unsigned char ha[32], hb[32], hc[32];

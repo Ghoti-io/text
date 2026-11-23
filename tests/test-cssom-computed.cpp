@@ -203,6 +203,21 @@ TEST(CssomComputed, APropertyThatDoesNotApplyToAPseudoElementIsLeftOutOfItsCasca
   EXPECT_EQ(read("#a", "::before", "position"), "absolute") << "the other pseudo-elements have every property";
 }
 
+/* Color 4: a named color "computes to the corresponding sRGB color" and `currentcolor` "computes to itself", whose used value is the element's color. */
+TEST(CssomComputed, ANamedColorIsItsSrgbColorAndCurrentcolorIsTheElementsColor) {
+  Cs m("<!DOCTYPE html><html><head><style>"
+       "#a { color: red; background-color: currentcolor; border-top-color: transparent; outline-color: currentcolor; }"
+       "</style></head><body><div id=a></div></body></html>");
+  auto read = [&](const char * element, const char * property) {
+    Decl d = m.computed(element, nullptr);
+    return get(d.d, property);
+  };
+  EXPECT_EQ(read("#a", "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(read("#a", "background-color"), "rgb(255, 0, 0)") << "currentcolor is the used color of the element";
+  EXPECT_EQ(read("#a", "outline-color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(read("#a", "border-top-color"), "rgba(0, 0, 0, 0)");
+}
+
 /* Pseudo-Elements 4, "Cascading and Per-Element Highlight Styles": "When any supported property is not given a value by the cascade, or given a value of inherit or unset, its specified value is
    determined by inheritance from the corresponding highlight pseudo-element of its originating element's parent element. This occurs regardless of whether that property is an inherited
    property." and "Additionally, for highlight pseudo-elements originating from the root element the inherited value of 'color' is currentColor, not the initial value." */

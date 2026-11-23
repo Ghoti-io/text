@@ -212,7 +212,7 @@ TEST(CssColorRelative, CalculationsInChannelsAreResolvedThroughTheEnvironment) {
 /* Color 5, 4.1 "Relative sRGB Colors": "Relative color syntax only applies to the modern color syntax. It cannot be used with legacy color syntax and attempting to do so is an
    error." A color the library cannot compute without the user's profile stays as written, flagged, and goes to the caller's callback. */
 TEST(CssColorRelative, WhatCannotBeComputedStaysAndTheCallersColorsAreTheirs) {
-  EXPECT_EQ(bg("rgb(from red, 1, 2, 3)"), "transparent");
+  EXPECT_EQ(bg("rgb(from red, 1, 2, 3)"), "rgba(0, 0, 0, 0)");
   // a custom color space needs the profile of an @color-profile rule, which is the caller's (Color 5, 5.3): the mix stays as written
   EXPECT_EQ(bg("color-mix(in --profile, red, blue)"), "color-mix(in --profile, red, blue)");
   GTEXT_CSS_Environment env = gtext_css_environment_default();

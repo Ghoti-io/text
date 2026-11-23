@@ -71,7 +71,7 @@ TEST(CssCustom, TheMatrixOfTheSlice) {
   // "Guaranteed-invalid": invalid at computed-value time, so `unset`: width is not inherited, so initial
   EXPECT_EQ(prop_of("width: 5px", "width: var(--w)", "width"), "auto");
   // ... and for an inherited property, the inherited value
-  EXPECT_EQ(prop_of("color: red", "color: var(--w)", "color"), "red");
+  EXPECT_EQ(prop_of("color: red", "color: var(--w)", "color"), "rgb(255, 0, 0)");
   // "Cycle": both are guaranteed-invalid
   EXPECT_EQ(custom_of("", "--a: var(--b); --b: var(--a)", "--a"), "<gi>");
   EXPECT_EQ(custom_of("", "--a: var(--b); --b: var(--a)", "--b"), "<gi>");
@@ -134,7 +134,7 @@ TEST(CssCustom, ExplicitDefaulting) {
 TEST(CssCustom, CustomPropertiesInherit) {
   EXPECT_EQ(prop_of("--w: 12px", "width: var(--w)", "width"), "12px");
   // "Variables always draw from the computed value of the associated custom property on the same element"
-  EXPECT_EQ(prop_of("--c: blue", "--c: green; color: var(--c)", "color"), "green");
+  EXPECT_EQ(prop_of("--c: blue", "--c: green; color: var(--c)", "color"), "rgb(0, 128, 0)");
 }
 
 /* ---- var() ------------------------------------------------------------------------------------------------------------- */
@@ -244,9 +244,9 @@ TEST(CssCustom, ReferencesToACycleThatIsNotInItAreOrdinaryReferences) {
 TEST(CssCustom, InvalidAtComputedValueTimeIsUnsetNotTheEarlierDeclaration) {
   // ":root { --not-a-color: 20px; } p { background-color: red; } p { background-color: var(--not-a-color); } the <p> elements will have transparent backgrounds
   // (the initial value for background-color), rather than red backgrounds."
-  EXPECT_EQ(prop_of("", "--not-a-color: 20px; background-color: red; background-color: var(--not-a-color)", "background-color"), "transparent");
+  EXPECT_EQ(prop_of("", "--not-a-color: 20px; background-color: red; background-color: var(--not-a-color)", "background-color"), "rgba(0, 0, 0, 0)");
   // "If the property was one that's inherited by default, such as color, it would compute to the inherited value rather than the initial value."
-  EXPECT_EQ(prop_of("color: blue", "--not-a-color: 20px; color: var(--not-a-color)", "color"), "blue");
+  EXPECT_EQ(prop_of("color: blue", "--not-a-color: 20px; color: var(--not-a-color)", "color"), "rgb(0, 0, 255)");
 }
 
 TEST(CssCustom, AWideKeywordAfterSubstitutionIsTheKeyword) {
@@ -254,7 +254,7 @@ TEST(CssCustom, AWideKeywordAfterSubstitutionIsTheKeyword) {
   // that keyword were its specified value all along."
   EXPECT_EQ(prop_of("color: blue", "color: var(--x, initial)", "color"), "canvastext");
   EXPECT_EQ(prop_of("width: 5px", "width: var(--x, inherit)", "width"), "5px");
-  EXPECT_EQ(prop_of("color: blue", "--k: inherit; color: var(--k, red)", "color"), "red") << "a custom property cannot hold a keyword: it is the property's own defaulting";
+  EXPECT_EQ(prop_of("color: blue", "--k: inherit; color: var(--k, red)", "color"), "rgb(255, 0, 0)") << "a custom property cannot hold a keyword: it is the property's own defaulting";
 }
 
 TEST(CssCustom, TheValueNeedsTheGrammarOfTheProperty) {
@@ -268,7 +268,7 @@ TEST(CssCustom, TheValueNeedsTheGrammarOfTheProperty) {
 TEST(CssCustom, AShorthandIsSubstitutedWholeAndExpanded) {
   // "after substitution, the shorthand must be parsed and the longhands must be given their appropriate values at that point"
   EXPECT_EQ(prop_of("", "--b: 2px solid red; border: var(--b)", "border-top-width"), "2px");
-  EXPECT_EQ(prop_of("", "--b: 2px solid red; border: var(--b)", "border-left-color"), "red");
+  EXPECT_EQ(prop_of("", "--b: 2px solid red; border: var(--b)", "border-left-color"), "rgb(255, 0, 0)");
   EXPECT_EQ(prop_of("", "--s: solid; border: 3px var(--s) blue", "border-bottom-style"), "solid");
   // an invalid result makes every longhand invalid at computed-value time
   EXPECT_EQ(prop_of("", "--b: nonsense; border-top-style: solid; border: var(--b)", "border-top-style"), "none") << "unset: the initial value";
@@ -371,8 +371,8 @@ TEST(CssCustom, AnAttrWhoseTypeDoesNotParseIsTheGuaranteedInvalidValue) {
 TEST(CssCustom, AttrTypeOfASyntax) {
   AttrWorld a({{"w", "10px"}, {"c", "red"}, {"x", "10"}});
   EXPECT_EQ(a.value("width: attr(w type(<length>))", "width"), "10px");
-  EXPECT_EQ(a.value("color: attr(c type(<color>), blue)", "color"), "red");
-  EXPECT_EQ(a.value("color: attr(x type(<color>), blue)", "color"), "blue") << "\"Values that fail to parse according to the syntax trigger fallback.\"";
+  EXPECT_EQ(a.value("color: attr(c type(<color>), blue)", "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(a.value("color: attr(x type(<color>), blue)", "color"), "rgb(0, 0, 255)") << "\"Values that fail to parse according to the syntax trigger fallback.\"";
   EXPECT_EQ(a.custom("--t: attr(w type(*))", "--t"), "10px");
   EXPECT_EQ(a.custom("--t: attr(w type(<length> | auto))", "--t"), "10px");
   EXPECT_EQ(a.custom("--t: attr(w type(<number>), none)", "--t"), "none");

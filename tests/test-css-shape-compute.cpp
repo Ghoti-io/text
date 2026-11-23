@@ -225,45 +225,45 @@ TEST(CssShapeCompute, ALongPolygonComputes) {
 // default size (farthest-corner), a centered position, `from 0deg`, a shape that the lengths of the size imply; positions as percentages; a stop with two positions as two stops.
 TEST(CssImageCompute, GradientsDropTheirDefaults) {
   expect_all({
-      {"background-image", "radial-gradient(farthest-corner, red, blue)", "radial-gradient(red, blue)"},
-      {"background-image", "radial-gradient(farthest-corner at center, red, blue)", "radial-gradient(red, blue)"},
-      {"background-image", "radial-gradient(farthest-corner at 10px 10px, red, blue)", "radial-gradient(at 10px 10px, red, blue)"},
-      {"background-image", "radial-gradient(circle at center, red, blue)", "radial-gradient(circle, red, blue)"},
-      {"background-image", "radial-gradient(circle 10px at 20px 30px, red, blue)", "radial-gradient(10px at 20px 30px, red, blue)"},
-      {"background-image", "radial-gradient(ellipse 10px 20px, red, blue)", "radial-gradient(10px 20px, red, blue)"},
-      {"background-image", "radial-gradient(closest-side, red, blue)", "radial-gradient(closest-side, red, blue)"},
-      {"background-image", "conic-gradient(from 0deg at 50% 50%, red, gold)", "conic-gradient(red, gold)"},
-      {"background-image", "conic-gradient(from 45deg at center, red, blue)", "conic-gradient(from 45deg, red, blue)"},
-      {"background-image", "conic-gradient(from 0deg at 10px 10px, red, blue)", "conic-gradient(at 10px 10px, red, blue)"},
-      {"background-image", "repeating-conic-gradient(from 0deg at center, red, gold)", "repeating-conic-gradient(red, gold)"},
-      {"mask-image", "radial-gradient(at center, red, blue)", "radial-gradient(red, blue)"},
-      {"list-style-image", "linear-gradient(to top right, red, blue)", "linear-gradient(to right top, red, blue)"},
+      {"background-image", "radial-gradient(farthest-corner, red, blue)", "radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(farthest-corner at center, red, blue)", "radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(farthest-corner at 10px 10px, red, blue)", "radial-gradient(at 10px 10px, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(circle at center, red, blue)", "radial-gradient(circle, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(circle 10px at 20px 30px, red, blue)", "radial-gradient(10px at 20px 30px, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(ellipse 10px 20px, red, blue)", "radial-gradient(10px 20px, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(closest-side, rgb(255, 0, 0), rgb(0, 0, 255))", "radial-gradient(closest-side, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "conic-gradient(from 0deg at 50% 50%, red, gold)", "conic-gradient(rgb(255, 0, 0), rgb(255, 215, 0))"},
+      {"background-image", "conic-gradient(from 45deg at center, red, blue)", "conic-gradient(from 45deg, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "conic-gradient(from 0deg at 10px 10px, red, blue)", "conic-gradient(at 10px 10px, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "repeating-conic-gradient(from 0deg at center, red, gold)", "repeating-conic-gradient(rgb(255, 0, 0), rgb(255, 215, 0))"},
+      {"mask-image", "radial-gradient(at center, red, blue)", "radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"list-style-image", "linear-gradient(to top right, red, blue)", "linear-gradient(to right top, rgb(255, 0, 0), rgb(0, 0, 255))"},
   });
 }
 
 TEST(CssImageCompute, GradientPositionsArePercentages) {
   expect_all({
-      {"background-image", "radial-gradient(at left, red, blue)", "radial-gradient(at 0% 50%, red, blue)"},
-      {"background-image", "radial-gradient(at 10%, red, blue)", "radial-gradient(at 10% 50%, red, blue)"},
-      {"background-image", "radial-gradient(at bottom 10% right 20%, red, blue)", "radial-gradient(at 80% 90%, red, blue)"},
-      {"background-image", "conic-gradient(at right 10px top 20px, red, blue)", "conic-gradient(at calc(100% - 10px) 20px, red, blue)"},
-      {"background-image", "conic-gradient(at 70px, red, blue)", "conic-gradient(at 70px 50%, red, blue)"},
-      {"background-image", "radial-gradient(at 40px top, red, blue)", "radial-gradient(at 40px 0%, red, blue)"},
+      {"background-image", "radial-gradient(at left, red, blue)", "radial-gradient(at 0% 50%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(at 10%, red, blue)", "radial-gradient(at 10% 50%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(at bottom 10% right 20%, red, blue)", "radial-gradient(at 80% 90%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "conic-gradient(at right 10px top 20px, red, blue)", "conic-gradient(at calc(100% - 10px) 20px, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "conic-gradient(at 70px, red, blue)", "conic-gradient(at 70px 50%, rgb(255, 0, 0), rgb(0, 0, 255))"},
+      {"background-image", "radial-gradient(at 40px top, red, blue)", "radial-gradient(at 40px 0%, rgb(255, 0, 0), rgb(0, 0, 255))"},
   });
 }
 
 TEST(CssImageCompute, AStopWithTwoPositionsIsTwoStops) {
   expect_all({
-      {"background-image", "linear-gradient(black 0% 0.5em, white)", "linear-gradient(black 0%, black 8px, white)"},
+      {"background-image", "linear-gradient(black 0% 0.5em, white)", "linear-gradient(rgb(0, 0, 0) 0%, rgb(0, 0, 0) 8px, rgb(255, 255, 255))"},
       {"background-image", "radial-gradient(black 0% 0.5em, 25%, green 30% 60%, white)",
-          "radial-gradient(black 0%, black 8px, 25%, green 30%, green 60%, white)"},
+          "radial-gradient(rgb(0, 0, 0) 0%, rgb(0, 0, 0) 8px, 25%, rgb(0, 128, 0) 30%, rgb(0, 128, 0) 60%, rgb(255, 255, 255))"},
   });
 }
 
 TEST(CssImageCompute, ListsAndOtherImagesAreKept) {
   expect_all({
-      {"background-image", "url(a.png), radial-gradient(at center, red, blue), none", "url(\"a.png\"), radial-gradient(red, blue), none"},
-      {"background-image", "linear-gradient(red, blue)", "linear-gradient(red, blue)"},
+      {"background-image", "url(a.png), radial-gradient(at center, red, blue), none", "url(\"a.png\"), radial-gradient(rgb(255, 0, 0), rgb(0, 0, 255)), none"},
+      {"background-image", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))", "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))"},
   });
 }
 
@@ -291,7 +291,7 @@ TEST(CssFilterCompute, OmittedArgumentsAreTheirDefaults) {
       {"filter", "brightness() contrast() saturate()", "brightness(1) contrast(1) saturate(1)"},
       {"backdrop-filter", "contrast()", "contrast(1)"},
       {"filter", "drop-shadow(1px 2px)", "drop-shadow(currentcolor 1px 2px 0px)"},
-      {"filter", "drop-shadow(1px 2px 3px red)", "drop-shadow(red 1px 2px 3px)"},
+      {"filter", "drop-shadow(1px 2px 3px red)", "drop-shadow(rgb(255, 0, 0) 1px 2px 3px)"},
   });
 }
 
@@ -300,21 +300,21 @@ TEST(CssFilterCompute, OmittedArgumentsAreTheirDefaults) {
 // which computes to itself; the color is the one the computed layer holds for every property (the declared form: a name stays its keyword, a hex color, rgb() and hsl() are `rgb()`).
 TEST(CssFilterCompute, TheDropShadowIsColorFirstWhereverTheColorWasWritten) {
   expect_all({
-      {"filter", "drop-shadow(red 1px 2px)", "drop-shadow(red 1px 2px 0px)"},
-      {"filter", "drop-shadow(1px 2px red)", "drop-shadow(red 1px 2px 0px)"},
-      {"filter", "drop-shadow(1px 2px 3px red)", "drop-shadow(red 1px 2px 3px)"},
-      {"filter", "drop-shadow(red 1px 2px 3px)", "drop-shadow(red 1px 2px 3px)"},
+      {"filter", "drop-shadow(red 1px 2px)", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
+      {"filter", "drop-shadow(1px 2px red)", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
+      {"filter", "drop-shadow(1px 2px 3px red)", "drop-shadow(rgb(255, 0, 0) 1px 2px 3px)"},
+      {"filter", "drop-shadow(rgb(255, 0, 0) 1px 2px 3px)", "drop-shadow(rgb(255, 0, 0) 1px 2px 3px)"},
       {"filter", "drop-shadow(1px 2px)", "drop-shadow(currentcolor 1px 2px 0px)"},
       {"filter", "drop-shadow(currentColor 1px 2px)", "drop-shadow(currentcolor 1px 2px 0px)"},
       {"filter", "drop-shadow(1px 2px 3px CURRENTCOLOR)", "drop-shadow(currentcolor 1px 2px 3px)"},
-      {"filter", "drop-shadow(RED 1px 2px)", "drop-shadow(red 1px 2px 0px)"},
+      {"filter", "drop-shadow(RED 1px 2px)", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
       {"filter", "drop-shadow(#f00 1px 2px)", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
       {"filter", "drop-shadow(hsl(120 100% 50%) 1px 2px)", "drop-shadow(rgb(0, 255, 0) 1px 2px 0px)"},
       {"filter", "drop-shadow(rgb(1 2 3 / 50%) 1px 2px)", "drop-shadow(rgba(1, 2, 3, 0.5) 1px 2px 0px)"},
-      {"filter", "drop-shadow(1px 2px light-dark(red, blue))", "drop-shadow(red 1px 2px 0px)"},
-      {"filter", "drop-shadow(1em 2em red)", "drop-shadow(red 16px 32px 0px)"},
-      {"filter", "blur(2px) drop-shadow(1px 2px red) drop-shadow(blue 3px 4px)", "blur(2px) drop-shadow(red 1px 2px 0px) drop-shadow(blue 3px 4px 0px)"},
-      {"backdrop-filter", "drop-shadow(1px 2px red)", "drop-shadow(red 1px 2px 0px)"},
+      {"filter", "drop-shadow(1px 2px light-dark(red, blue))", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
+      {"filter", "drop-shadow(1em 2em red)", "drop-shadow(rgb(255, 0, 0) 16px 32px 0px)"},
+      {"filter", "blur(2px) drop-shadow(1px 2px red) drop-shadow(blue 3px 4px)", "blur(2px) drop-shadow(rgb(255, 0, 0) 1px 2px 0px) drop-shadow(rgb(0, 0, 255) 3px 4px 0px)"},
+      {"backdrop-filter", "drop-shadow(1px 2px red)", "drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
   });
 }
 

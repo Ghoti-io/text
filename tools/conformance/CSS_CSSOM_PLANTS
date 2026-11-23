@@ -284,7 +284,6 @@ computed-enumeration-reversed	cssom_resolved.c	  const int c = memcmp(x->name, y
 used-value-asked-of-a-display-none-element	cssom_resolved.c	    if (r->display_hidden || (cat == CSS_RESOLVED_USED_IF_POSITIONED && !r->positioned) || (cat == CSS_RESOLVED_USED_IF_GRID && !r->grid_container)) {	    if ((cat == CSS_RESOLVED_USED_IF_POSITIONED && !r->positioned) || (cat == CSS_RESOLVED_USED_IF_GRID && !r->grid_container)) {	computed
 inset-used-for-a-static-element	cssom_resolved.c	    if (r->display_hidden || (cat == CSS_RESOLVED_USED_IF_POSITIONED && !r->positioned) || (cat == CSS_RESOLVED_USED_IF_GRID && !r->grid_container)) {	    if (r->display_hidden || (cat == CSS_RESOLVED_USED_IF_GRID && !r->grid_container)) {	computed
 currentcolor-left-in-a-used-color	cssom_resolved.c	    st = use_colors(r, computed, auto_is_current(info), owned);\n    *origin	    st = GTEXT_CSS_OK;\n    *origin	computed
-keyword-color-not-converted	cssom_resolved.c	  const size_t count = gtext_css_color_named_count();	  const size_t count = 0;	computed
 line-height-normal-asked-of-layout	cssom_resolved.c	    const bool normal = t && text_is(t, n, "normal");	    const bool normal = false;	computed
 layout-failure-swallowed	cssom_resolved.c	    css_computed_note_failure(core, st, "used_value", 10, info->id);\n    return st;	    return GTEXT_CSS_OK;	computed
 auto-duration-kept-with-an-auto-timeline	cssom_resolved.c	  if (!computed_is(r, "animation-timeline", 18, "auto", &st) || st != GTEXT_CSS_OK) {	  if (1) {	computed

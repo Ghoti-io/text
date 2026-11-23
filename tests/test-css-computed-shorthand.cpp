@@ -127,7 +127,7 @@ TEST(CssComputedShorthand, BoxShadowNoneIsNone) {
   expect_all("box-shadow", {
       {"none", "none"},
       {"1px 2px", "1px 2px 0px 0px"},
-      {"1px 2px red", "red 1px 2px 0px 0px"},
+      {"1px 2px red", "rgb(255, 0, 0) 1px 2px 0px 0px"},
   });
 }
 
@@ -148,7 +148,7 @@ TEST(CssComputedShorthand, FontWritesWeightAsANumberAndWidthAsItsKeyword) {
 
 // `background` holds `background-position`: its text has the offsets alone too.
 TEST(CssComputedShorthand, BackgroundHoldsThePosition) {
-  EXPECT_EQ(shorthand_text("background: url(a) right 10px bottom 3px no-repeat", "background"), "url(\"a\") calc(100% - 10px) calc(100% - 3px) no-repeat");
+  EXPECT_EQ(shorthand_text("background: url(a) right 10px bottom 3px no-repeat", "background"), "url(\"a\") calc(100% - 10px) calc(100% - 3px) no-repeat rgba(0, 0, 0, 0)");
 }
 
 // The properties that a shorthand resets are among its longhands: `mask` resets the `mask-border-*` properties, `animation` the timeline and range ones. A text that left

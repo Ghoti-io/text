@@ -151,13 +151,13 @@ TEST(CssComputedCompletionSpeech, TheNavigationEventAndCuePropertiesAreAsSpecifi
    user agent default, light, whatever the environment prefers. */
 TEST(CssComputedCompletionScheme, NormalBelowADarkRootIsDark) {
   const std::string pick = "color: light-dark(red, blue)";
-  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: normal; " + pick, "color"), "blue");
-  EXPECT_EQ(computed("color-scheme: dark", pick, "color"), "blue") << "inherited";
-  EXPECT_EQ(computed("color-scheme: light", "color-scheme: normal; " + pick, "color"), "red");
-  EXPECT_EQ(computed("", "color-scheme: normal; " + pick, "color"), "red") << "no scheme declared anywhere: the user agent default";
-  EXPECT_EQ(computed("color-scheme: normal", pick, "color"), "red");
-  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: light; " + pick, "color"), "red") << "an element's own scheme still wins";
-  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: only light; " + pick, "color"), "red");
+  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: normal; " + pick, "color"), "rgb(0, 0, 255)");
+  EXPECT_EQ(computed("color-scheme: dark", pick, "color"), "rgb(0, 0, 255)") << "inherited";
+  EXPECT_EQ(computed("color-scheme: light", "color-scheme: normal; " + pick, "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(computed("", "color-scheme: normal; " + pick, "color"), "rgb(255, 0, 0)") << "no scheme declared anywhere: the user agent default";
+  EXPECT_EQ(computed("color-scheme: normal", pick, "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: light; " + pick, "color"), "rgb(255, 0, 0)") << "an element's own scheme still wins";
+  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: only light; " + pick, "color"), "rgb(255, 0, 0)");
   // three levels: the page's scheme is the root's, not the parent's
   Context ctx(R());
   Block rb(R(), "color-scheme: dark"), mb(R(), "color-scheme: light"), cb(R(), "color-scheme: normal; " + pick);
@@ -166,7 +166,7 @@ TEST(CssComputedCompletionScheme, NormalBelowADarkRootIsDark) {
   mid.compute(ctx, &mb, &root);
   leaf.compute(ctx, &cb, &mid);
   ASSERT_EQ(leaf.status, GTEXT_CSS_OK);
-  EXPECT_EQ(leaf.value("color"), "blue");
+  EXPECT_EQ(leaf.value("color"), "rgb(0, 0, 255)");
 }
 
 TEST(CssComputedCompletionScheme, ASubtreeTakesTheCallersPageScheme) {
@@ -179,8 +179,8 @@ TEST(CssComputedCompletionScheme, ASubtreeTakesTheCallersPageScheme) {
   Style s, t;
   s.compute(ctx, &b);
   t.compute(ctx, &own);
-  EXPECT_EQ(s.value("color"), "blue");
-  EXPECT_EQ(t.value("color"), "red");
+  EXPECT_EQ(s.value("color"), "rgb(0, 0, 255)");
+  EXPECT_EQ(t.value("color"), "rgb(255, 0, 0)");
 }
 
 /* Syntax 3, <declaration-value>: it "contains no <bad-string-token>, <bad-url-token>, unmatched <)-token>, <]-token>, or <}-token>"; a line break inside a string makes a
@@ -213,10 +213,10 @@ TEST(CssComputedCompletionRatio, ACalculationInARatioIsComputedToTheNumber) {
    computed value is the color alone when the second value is `auto`. */
 TEST(CssComputedCompletionCaret, ASecondValueOfAutoIsLeftOut) {
   EXPECT_EQ(root_computed("caret-color: rgb(0, 255, 0) auto", "caret-color"), "rgb(0, 255, 0)");
-  EXPECT_EQ(root_computed("caret-color: red auto", "caret-color"), "red");
+  EXPECT_EQ(root_computed("caret-color: red auto", "caret-color"), "rgb(255, 0, 0)");
   EXPECT_EQ(root_computed("caret-color: auto", "caret-color"), "auto");
-  EXPECT_EQ(root_computed("caret-color: red blue", "caret-color"), "red blue");
-  EXPECT_EQ(root_computed("caret-color: red", "caret-color"), "red");
+  EXPECT_EQ(root_computed("caret-color: red blue", "caret-color"), "rgb(255, 0, 0) rgb(0, 0, 255)");
+  EXPECT_EQ(root_computed("caret-color: red", "caret-color"), "rgb(255, 0, 0)");
 }
 
 /* Fonts of the page that uses Ahem (a font whose every glyph is a square one em wide) give `ch` a size: with the callback the environment has, a `ch` in a function
@@ -391,7 +391,7 @@ TEST(CssComputedCompletionLightDarkImage, TheImageOfTheElementsScheme) {
   EXPECT_EQ(root_computed("background-image: light-dark(none, none)", "background-image"), "image(rgba(0, 0, 0, 0))");
   EXPECT_EQ(root_computed("color-scheme: dark; list-style-image: light-dark(url(a), none)", "list-style-image"), "image(rgba(0, 0, 0, 0))");
   EXPECT_EQ(root_computed("background-image: url(x), light-dark(none, url(b))", "background-image"), "url(\"x\"), image(rgba(0, 0, 0, 0))");
-  EXPECT_EQ(root_computed("mask-image: light-dark(linear-gradient(red, blue), url(b))", "mask-image"), "linear-gradient(red, blue)");
+  EXPECT_EQ(root_computed("mask-image: light-dark(linear-gradient(red, blue), url(b))", "mask-image"), "linear-gradient(rgb(255, 0, 0), rgb(0, 0, 255))");
 }
 
 /* Values 5, 8.8: "ident( <ident-arg>+ )", "<ident-arg> = <string> | <integer> | <ident>"; the items are replaced "with its computed value" and serialized, then

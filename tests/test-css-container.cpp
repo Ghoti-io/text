@@ -153,11 +153,11 @@ TEST(CssContainerResolve, TheNearestAncestorThatIsAContainerAnswers) {
   d.sheets = {"#leaf { color: red } @container (min-width: 400px) { #leaf { color: green } } @container (max-width: 250px) { #leaf { background-color: blue } }"};
   d.build();
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "red") << "the inner container is 200px wide: the outer one is not asked";
-  EXPECT_EQ(d.get(leaf, "background-color"), "blue");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(255, 0, 0)") << "the inner container is 200px wide: the outer one is not asked";
+  EXPECT_EQ(d.get(leaf, "background-color"), "rgb(0, 0, 255)");
   d.boxes[inner] = {450, 100};
   d.build();
-  EXPECT_EQ(d.get(leaf, "color"), "green");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(0, 128, 0)");
   EXPECT_NE(d.get(leaf, "background-color"), "blue");
 }
 
@@ -174,7 +174,7 @@ TEST(CssContainerResolve, ANamedQueryFiltersTheContainers) {
   d.sheets = {"#leaf { color: red } @container card (min-width: 500px) { #leaf { color: green } } @container (min-width: 500px) { #leaf { background-color: blue } }"};
   d.build();
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "green") << "the card container answers, not the nearer unnamed one";
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(0, 128, 0)") << "the card container answers, not the nearer unnamed one";
   EXPECT_NE(d.get(leaf, "background-color"), "blue") << "the nearer one is 100px wide";
 }
 
@@ -186,7 +186,7 @@ TEST(CssContainerResolve, NoContainerIsUnknownSoFalseAndANameAloneNeedsOne) {
   d.sheets = {"#leaf { color: red } @container (width > 1px) { #leaf { color: green } } @container (not (width > 1px)) { #leaf { background-color: blue } } @container card { #leaf { margin-top: 1px } }"};
   d.build();
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "red");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(255, 0, 0)");
   EXPECT_NE(d.get(leaf, "background-color"), "blue") << "not unknown is unknown";
   d.own[a] = "container-type: size; container-name: card";
   d.boxes[a] = {10, 10};
@@ -206,7 +206,7 @@ TEST(CssContainerResolve, AFeatureOfAnAxisTheContainerDoesNotContainIsUnknown) {
               "@container (aspect-ratio > 1) { #leaf { margin-bottom: 5px } } @container (orientation: landscape) { #leaf { padding-top: 6px } }"};
   d.build();
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "red");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(255, 0, 0)");
   EXPECT_NE(d.get(leaf, "background-color"), "blue") << "not unknown is unknown";
   EXPECT_EQ(d.get(leaf, "margin-top"), "2px");
   EXPECT_NE(d.get(leaf, "margin-left"), "3px") << "the block axis is not contained";
@@ -253,8 +253,8 @@ TEST(CssContainerResolve, LogicalFeaturesFollowTheWritingModeOfTheContainer) {
   d.sheets = {"@container (inline-size > 500px) { #leaf { color: green } } @container (block-size < 200px) { #leaf { background-color: blue } } @container (width < 200px) { #leaf { margin-top: 1px } }"};
   d.build();
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "green");
-  EXPECT_EQ(d.get(leaf, "background-color"), "blue");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(0, 128, 0)");
+  EXPECT_EQ(d.get(leaf, "background-color"), "rgb(0, 0, 255)");
   EXPECT_EQ(d.get(leaf, "margin-top"), "1px");
 }
 
@@ -279,7 +279,7 @@ TEST(CssContainerResolve, AContainerWithNoPrincipalBoxAnswersUnknown) {
   d.sheets = {"#leaf { color: red } @container (width > 1px) { #leaf { color: green } }"};
   d.build(); /* no box for c */
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.get(leaf, "color"), "red");
+  EXPECT_EQ(d.get(leaf, "color"), "rgb(255, 0, 0)");
 }
 
 TEST(CssContainerResolve, TheCostOfAWalkOverATreeIsTheRequestsTimesTheElements) {
@@ -427,7 +427,7 @@ TEST(CssContainerPseudo, TheOriginatingElementOfAPseudoElementIsACandidateContai
   GTEXT_CSS_Status st = GTEXT_CSS_OK;
   GTEXT_CSS_Computed_Style * before = d.compute(c, "::before", &st);
   ASSERT_EQ(st, GTEXT_CSS_OK);
-  EXPECT_EQ(cq::value_of(before, "color"), "green") << "the container is the element itself";
+  EXPECT_EQ(cq::value_of(before, "color"), "rgb(0, 128, 0)") << "the container is the element itself";
   gtext_css_computed_free(before);
   EXPECT_NE(d.get(c, "background-color"), "blue") << "an element is never its own query container";
 }
@@ -443,7 +443,7 @@ TEST(CssContainerStarting, StartingStyleRecordsTakePartOnlyWhenAsked) {
   d.starting_style = true;
   d.build();
   EXPECT_EQ(d.get(a, "opacity"), "0") << "the later of the two in the cascade";
-  EXPECT_EQ(d.get(a, "color"), "red");
+  EXPECT_EQ(d.get(a, "color"), "rgb(255, 0, 0)");
 }
 
 TEST(CssContainerLimits, TooManyDistinctRequestsIsALimitNotAWrongAnswer) {
@@ -498,7 +498,7 @@ TEST(CssContainerCache, ACallThatIsSharedAnswersAsOneThatIsNot) {
   ASSERT_EQ(st, GTEXT_CSS_OK);
   EXPECT_EQ(cq::value_of(again, "color") + "/" + cq::value_of(again, "background-color"), shared);
   gtext_css_computed_free(again);
-  EXPECT_EQ(shared, "green/" + d.get(c, "background-color"));
+  EXPECT_EQ(shared, "rgb(0, 128, 0)/" + d.get(c, "background-color"));
   EXPECT_NE(d.get(c, "background-color"), "blue");
 }
 

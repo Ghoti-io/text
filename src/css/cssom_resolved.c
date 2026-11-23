@@ -239,48 +239,6 @@ static GTEXT_CSS_Status recompute_text(rctx * r, const GTEXT_CSS_Property_Info *
   return st;
 }
 
-/// The sRGB spelling of a keyword color, as the used value is written ("The computed and used value is the corresponding sRGB color"): `rgb(255, 0, 0)` for `red`,
-/// `rgba(0, 0, 0, 0)` for `transparent`. NULL for anything else (a system color stays what the environment could not resolve).
-static const char * srgb_of_keyword(const char * word, size_t n, char buf[32]) {
-  if (n == 11 && memcmp(word, "transparent", 11) == 0) {
-    return "rgba(0, 0, 0, 0)";
-  }
-  if (n < 3 || n > 20) {
-    return NULL;
-  }
-  const size_t count = gtext_css_color_named_count();
-  for (size_t i = 0; i < count; i++) {
-    const char * name = NULL;
-    uint32_t rgb = 0;
-    if (gtext_css_color_named_at(i, &name, &rgb) && strlen(name) == n && memcmp(name, word, n) == 0) {
-      char * p = buf;
-      const unsigned v[3] = {(rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff};
-      memcpy(p, "rgb(", 4);
-      p += 4;
-      for (int k = 0; k < 3; k++) {
-        char digits[4];
-        int d = 0;
-        unsigned x = v[k];
-        do {
-          digits[d++] = (char)('0' + x % 10);
-          x /= 10;
-        } while (x);
-        while (d) {
-          *p++ = digits[--d];
-        }
-        if (k < 2) {
-          *p++ = ',';
-          *p++ = ' ';
-        }
-      }
-      *p++ = ')';
-      *p = '\0';
-      return buf;
-    }
-  }
-  return NULL;
-}
-
 /// The used value of the element's `color`, which `currentcolor` is in every other property (Color 4, 15.5: "In any other property, its used value is the used value of the color
 /// property on the same element"): its text, and the color for the mixes that hold `currentcolor`.
 static void current_color(rctx * r) {
@@ -300,16 +258,8 @@ static void current_color(rctx * r) {
   if (css_color_compute(&cx, root->color, &r->cur, &done) != GTEXT_CSS_OK || !done) {
     return;
   }
-  char kw[32];
-  const char * word = NULL;
-  if (root->color->kind == GTEXT_CSS_COLOR_KEYWORD) {
-    word = srgb_of_keyword(root->color->name.data, root->color->name.length, kw);
-  }
-  if (word) {
-    r->cur_length = strlen(word);
-    memcpy(r->cur_text, word, r->cur_length + 1);
-  }
-  else if (root->text.data && root->text.length <= CSS_CC_TEXT_MAX) {
+  /* the computed value of `color` is already the sRGB color a name names (Color 4: "The computed and used value is the corresponding sRGB color"), so its text is the used value */
+  if (root->text.data && root->text.length <= CSS_CC_TEXT_MAX) {
     r->cur_length = root->text.length;
     memcpy(r->cur_text, root->text.data, r->cur_length);
     r->cur_text[r->cur_length] = '\0';
@@ -327,7 +277,7 @@ static bool color_needs_use(const rctx * r, const GTEXT_CSS_Value * v) {
     return false;
   }
   if (c->kind == GTEXT_CSS_COLOR_KEYWORD) {
-    return c->keyword == GTEXT_CSS_COLOR_KW_NAMED || c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->keyword == GTEXT_CSS_COLOR_KW_CURRENTCOLOR;
+    return c->keyword == GTEXT_CSS_COLOR_KW_CURRENTCOLOR;
   }
   (void)r;
   return v->text.data && find_currentcolor(v->text.data, v->text.length, 0) != SIZE_MAX;
@@ -378,21 +328,17 @@ static size_t legacy_color_text(const char * text, size_t n, char * out) {
 /// A color node as its used value: a new node with the text of the used color.
 static GTEXT_CSS_Status use_color_leaf(rctx * r, css_vb * vb, const GTEXT_CSS_Value * src, GTEXT_CSS_Value * out, bool * changed) {
   const GTEXT_CSS_Color * c = src->color;
-  char kw[32];
   char buf[CSS_CC_TEXT_MAX + 1];
   const char * rep = NULL;
   size_t rl = 0;
   if (c->kind == GTEXT_CSS_COLOR_KEYWORD) {
+    /* a name and `transparent` are computed to their sRGB color already; `currentcolor` is the element's used color */
     if (c->keyword == GTEXT_CSS_COLOR_KW_CURRENTCOLOR) {
       current_color(r);
       if (r->have_current) {
         rep = r->cur_text;
         rl = r->cur_length;
       }
-    }
-    else {
-      rep = srgb_of_keyword(c->name.data, c->name.length, kw);
-      rl = rep ? strlen(rep) : 0;
     }
   }
   else {

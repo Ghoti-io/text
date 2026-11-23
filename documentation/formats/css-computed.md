@@ -81,7 +81,7 @@ prints
 
 ```
 width: 40px
-color: red
+color: rgb(255, 0, 0)
 margin-left: 5px
 border-top-width: 3px
 ```

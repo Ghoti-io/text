@@ -213,8 +213,8 @@ TEST(CssStyleRequirements, ABadAttributeIsDroppedWithADiagnosticAndTheValueIsInh
   /* | Bad attribute | `fill="12px"` | ignored, `fill` inherited or initial (Chromium and Firefox) | diagnostic with offset into the value | */
   Doc d(svg("<g id=\"g\" fill=\"orange\"><rect id=\"r\" fill=\"12px\"/></g><rect id=\"alone\" fill=\"12px\"/>"));
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.value("r", "fill"), "orange") << "the attribute is ignored, as in Chromium and Firefox";
-  EXPECT_EQ(d.value("alone", "fill"), "black") << "initial";
+  EXPECT_EQ(d.value("r", "fill"), "rgb(255, 165, 0)") << "the attribute is ignored, as in Chromium and Firefox";
+  EXPECT_EQ(d.value("alone", "fill"), "rgb(0, 0, 0)") << "initial";
   GTEXT_CSS_Style_Diagnostic diag;
   ASSERT_EQ(gtext_css_computed_diagnostic_total(d.at("r")->style), 1u);
   ASSERT_TRUE(gtext_css_computed_diagnostic(d.at("r")->style, 0, &diag));
@@ -235,17 +235,17 @@ TEST(CssStyleRequirements, AnInvalidAttributeIsIgnoredAndTheOptionMakesItTheInit
   o.presentation.invalid_is_initial = true;
   Doc d(svg(markup), false, &o);
   ASSERT_EQ(d.status, GTEXT_CSS_OK) << d.result.name;
-  EXPECT_EQ(d.value("r", "fill"), "black") << "an empty value is not a paint; it is the initial value, not the parent's";
+  EXPECT_EQ(d.value("r", "fill"), "rgb(0, 0, 0)") << "an empty value is not a paint; it is the initial value, not the parent's";
   EXPECT_EQ(d.value("r", "stroke-width"), "1px");
   EXPECT_EQ(d.value("r", "opacity"), "1") << "(opacity is not inherited: the initial value is what it was anyway)";
-  EXPECT_EQ(d.value("i", "fill"), "black") << "\"an !important declaration within a presentation attribute will cause it to have an invalid value\"";
-  EXPECT_EQ(d.value("ok", "fill"), "blue");
+  EXPECT_EQ(d.value("i", "fill"), "rgb(0, 0, 0)") << "\"an !important declaration within a presentation attribute will cause it to have an invalid value\"";
+  EXPECT_EQ(d.value("ok", "fill"), "rgb(0, 0, 255)");
   EXPECT_EQ(gtext_css_computed_diagnostic_total(d.at("r")->style), 3u) << "the diagnostics are the same: each attribute is invalid";
   Doc e(svg(markup));
   ASSERT_EQ(e.status, GTEXT_CSS_OK) << e.result.name;
-  EXPECT_EQ(e.value("r", "fill"), "orange") << "dropped: the inherited value stands";
+  EXPECT_EQ(e.value("r", "fill"), "rgb(255, 165, 0)") << "dropped: the inherited value stands";
   EXPECT_EQ(e.value("r", "stroke-width"), "5px");
-  EXPECT_EQ(e.value("i", "fill"), "orange");
+  EXPECT_EQ(e.value("i", "fill"), "rgb(255, 165, 0)");
   EXPECT_EQ(gtext_css_computed_diagnostic_total(e.at("r")->style), 3u);
   /* the rule is SVG's: a table's rows that are not svg_namespace_only (HTML's presentational hints) are ignored when they do not parse, with the option on */
   static const GTEXT_CSS_Presentation_Row rows[] = {{"fill", "fill", false, NULL, GTEXT_CSS_PRESENTATION_CSS}};
@@ -255,13 +255,13 @@ TEST(CssStyleRequirements, AnInvalidAttributeIsIgnoredAndTheOptionMakesItTheInit
   h.presentation.invalid_is_initial = true;
   Doc g(svg(markup), false, &h);
   ASSERT_EQ(g.status, GTEXT_CSS_OK) << g.result.name;
-  EXPECT_EQ(g.value("r", "fill"), "orange") << "a row that is not SVG's is dropped";
+  EXPECT_EQ(g.value("r", "fill"), "rgb(255, 165, 0)") << "a row that is not SVG's is dropped";
   /* the options of a zeroed struct have none of the spellings, this one included */
   GTEXT_CSS_Style_Options z = gtext_css_style_options_default();
   memset(&z.presentation, 0, sizeof z.presentation);
   Doc f(svg(markup), false, &z);
   ASSERT_EQ(f.status, GTEXT_CSS_OK) << f.result.name;
-  EXPECT_EQ(f.value("r", "fill"), "orange");
+  EXPECT_EQ(f.value("r", "fill"), "rgb(255, 165, 0)");
 }
 
 TEST(CssStyleRequirements, ADiagnosticIsAnOffsetIntoTheValuePlusTheBase) {
@@ -286,12 +286,12 @@ TEST(CssStyleRequirements, ACloneOfAUseInheritsFromTheUseAndNotFromItsTreeParent
   /* | `<use>` | clone's `inheritance_parent` is the `<use>` | inherits from it, not its tree parent | */
   Doc d(svg("<defs><g id=\"src\" fill=\"red\"><rect id=\"inner\"/></g></defs><g fill=\"green\"><use id=\"u\" href=\"#inner\" fill=\"yellow\"/></g>"));
   ASSERT_EQ(d.status, GTEXT_CSS_OK) << d.result.name;
-  EXPECT_EQ(d.value("inner", "fill"), "red") << "the original inherits from its group";
+  EXPECT_EQ(d.value("inner", "fill"), "rgb(255, 0, 0)") << "the original inherits from its group";
   cmt::Inst * clone = d.at("u>inner");
   ASSERT_NE(clone, nullptr);
   EXPECT_EQ(clone->inherit, d.at("u"));
   EXPECT_NE(clone->parent, clone->inherit) << "the tree parent is where the original is";
-  EXPECT_EQ(d.value("u>inner", "fill"), "yellow") << "from the use";
+  EXPECT_EQ(d.value("u>inner", "fill"), "rgb(255, 255, 0)") << "from the use";
 }
 
 TEST(CssStyleRequirements, TwoCascadesWithEqualResultsHaveTheSameDumpAndHash) {
@@ -392,7 +392,7 @@ TEST(CssStyleCall, AStyleIsReferenceCountedAndOutlivesItsOwnersOneByOne) {
   EXPECT_EQ(t, s);
   EXPECT_EQ(gtext_css_computed_retain(nullptr), nullptr);
   gtext_css_computed_free(t);
-  EXPECT_EQ(d.value("r", "fill"), "red") << "one owner is still here";
+  EXPECT_EQ(d.value("r", "fill"), "rgb(255, 0, 0)") << "one owner is still here";
 }
 
 TEST(CssStyleCall, ReadsByNameInRegistryOrderAndWithTheCustomProperties) {
@@ -452,7 +452,7 @@ TEST(CssStyleCall, DroppedDeclarationsAreDiagnosticsAndTheRestStands) {
   Doc d(svg("<rect id=\"r\" style=\"fill: red; nonsense: 1; stroke-width: banana;\n  width: 3px\"/>"));
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
   cmt::Inst * r = d.at("r");
-  EXPECT_EQ(d.value("r", "fill"), "red");
+  EXPECT_EQ(d.value("r", "fill"), "rgb(255, 0, 0)");
   EXPECT_EQ(d.value("r", "width"), "3px");
   EXPECT_EQ(gtext_css_computed_diagnostic_total(r->style), 2u);
   GTEXT_CSS_Style_Diagnostic g;
@@ -512,7 +512,7 @@ TEST(CssStyleEntries, TheOrderOfTheCascadeHoldsAcrossAttributesStyleAndRules) {
     gtext_css_serialize_buffer_free(nullptr, out);
     return t;
   };
-  EXPECT_EQ(val("fill"), "teal") << "specificity first, then the order of appearance; the attribute is under all of them";
+  EXPECT_EQ(val("fill"), "rgb(0, 128, 128)") << "specificity first, then the order of appearance; the attribute is under all of them";
   EXPECT_EQ(val("stroke-width"), "9px") << "an important rule beats the style attribute's normal declaration";
   EXPECT_EQ(val("opacity"), "0.1") << "the attribute where no rule says";
   gtext_css_computed_free(s);
@@ -720,10 +720,10 @@ TEST(CssPresentation, ATableOfTheCallersIsUsedInstead) {
   o.presentation.table = &table;
   Doc d(svg("<rect id=\"r\" fill=\"red\" bgcolor=\"blue\"/><td id=\"t\" bgcolor=\"green\" fill=\"red\"/>"), false, &o);
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.value("r", "fill"), "black") << "the table does not have SVG's fill";
-  EXPECT_EQ(d.value("r", "stroke"), "red") << "it has its own";
-  EXPECT_EQ(d.value("r", "background-color"), "transparent") << "bgcolor is on body and td only";
-  EXPECT_EQ(d.value("t", "background-color"), "green");
+  EXPECT_EQ(d.value("r", "fill"), "rgb(0, 0, 0)") << "the table does not have SVG's fill";
+  EXPECT_EQ(d.value("r", "stroke"), "rgb(255, 0, 0)") << "it has its own";
+  EXPECT_EQ(d.value("r", "background-color"), "rgba(0, 0, 0, 0)") << "bgcolor is on body and td only";
+  EXPECT_EQ(d.value("t", "background-color"), "rgb(0, 128, 0)");
 }
 
 TEST(CssPresentation, UnitlessLengthsAreUserUnitsInAnyLengthProperty) {
@@ -750,18 +750,18 @@ TEST(CssPresentation, ADropShadowTakesBareNumbersAsUserUnits) {
     const char * expect;
   };
   const C cases[] = {
-      {"filter=\"drop-shadow(blue 4 5 6)\"", "drop-shadow(blue 4px 5px 6px)"},
-      {"filter=\"drop-shadow(4 5 6 blue)\"", "drop-shadow(blue 4px 5px 6px)"},
+      {"filter=\"drop-shadow(blue 4 5 6)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 6px)"},
+      {"filter=\"drop-shadow(4 5 6 blue)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 6px)"},
       {"filter=\"drop-shadow(4 5 6)\"", "drop-shadow(currentcolor 4px 5px 6px)"},
       {"filter=\"drop-shadow(10 15)\"", "drop-shadow(currentcolor 10px 15px 0px)"},
       {"filter=\"drop-shadow(currentColor 10 20)\"", "drop-shadow(currentcolor 10px 20px 0px)"},
-      {"filter=\"drop-shadow(blue 0 0 30)\"", "drop-shadow(blue 0px 0px 30px)"},
-      {"filter=\"drop-shadow(blue 4px 5 6px)\"", "drop-shadow(blue 4px 5px 6px)"},
-      {"filter=\"drop-shadow(blue -4 -5)\"", "drop-shadow(blue -4px -5px 0px)"},
-      {"filter=\"drop-shadow(blue 4.5 5.5)\"", "drop-shadow(blue 4.5px 5.5px 0px)"},
-      {"filter=\"drop-shadow(blue 4 5) drop-shadow(red 1 2)\"", "drop-shadow(blue 4px 5px 0px) drop-shadow(red 1px 2px 0px)"},
-      {"filter=\"drop-shadow(blue calc(4px) 5)\"", "drop-shadow(blue 4px 5px 0px)"},
-      {"filter=\"DROP-SHADOW(blue 4 5)\"", "drop-shadow(blue 4px 5px 0px)"},
+      {"filter=\"drop-shadow(blue 0 0 30)\"", "drop-shadow(rgb(0, 0, 255) 0px 0px 30px)"},
+      {"filter=\"drop-shadow(blue 4px 5 6px)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 6px)"},
+      {"filter=\"drop-shadow(blue -4 -5)\"", "drop-shadow(rgb(0, 0, 255) -4px -5px 0px)"},
+      {"filter=\"drop-shadow(blue 4.5 5.5)\"", "drop-shadow(rgb(0, 0, 255) 4.5px 5.5px 0px)"},
+      {"filter=\"drop-shadow(blue 4 5) drop-shadow(red 1 2)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 0px) drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
+      {"filter=\"drop-shadow(blue calc(4px) 5)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 0px)"},
+      {"filter=\"DROP-SHADOW(blue 4 5)\"", "drop-shadow(rgb(0, 0, 255) 4px 5px 0px)"},
   };
   for (const C & c : cases) {
     Doc d(svg(std::string("<rect id=\"r\" color=\"black\" ") + c.attrs + "/>"));
@@ -804,13 +804,13 @@ TEST(CssPresentation, EveryLengthOfTheGrammarTakesABareNumber) {
       false, &o);
   ASSERT_EQ(d.status, GTEXT_CSS_OK) << d.result.name;
   EXPECT_EQ(d.value("r", "shape-outside"), "circle(10px)") << "no browser has the attribute; the grammar of the property has a <length> there";
-  EXPECT_EQ(d.value("r", "backdrop-filter"), "drop-shadow(blue 4px 5px 0px) hue-rotate(45deg)");
+  EXPECT_EQ(d.value("r", "backdrop-filter"), "drop-shadow(rgb(0, 0, 255) 4px 5px 0px) hue-rotate(45deg)");
   EXPECT_EQ(d.value("r", "clip-path"), "none") << "drop-shadow() is not a shape";
   EXPECT_EQ(d.value("r", "filter"), "none") << "circle() is not a filter function";
   EXPECT_EQ(d.value("q", "shape-outside"), "circle(10px)");
-  EXPECT_EQ(d.value("q", "backdrop-filter"), "drop-shadow(blue 4px 5px 0px)");
+  EXPECT_EQ(d.value("q", "backdrop-filter"), "drop-shadow(rgb(0, 0, 255) 4px 5px 0px)");
   EXPECT_EQ(d.value("q", "clip-path"), "circle(10px)");
-  EXPECT_EQ(d.value("q", "filter"), "drop-shadow(blue 4px 5px 0px) blur(2px)");
+  EXPECT_EQ(d.value("q", "filter"), "drop-shadow(rgb(0, 0, 255) 4px 5px 0px) blur(2px)");
 }
 
 TEST(CssPresentation, BlurTakesABareNumberAndHueRotateDoesNot) {
@@ -822,7 +822,7 @@ TEST(CssPresentation, BlurTakesABareNumberAndHueRotateDoesNot) {
   };
   const C cases[] = {
       {"blur(4)", "blur(4px)"}, {"blur(2.5)", "blur(2.5px)"}, {"blur(0)", "blur(0px)"}, 
-      {"hue-rotate(45deg)", "hue-rotate(45deg)"}, {"blur(4) hue-rotate(45deg) drop-shadow(red 1 2)", "blur(4px) hue-rotate(45deg) drop-shadow(red 1px 2px 0px)"},
+      {"hue-rotate(45deg)", "hue-rotate(45deg)"}, {"blur(4) hue-rotate(45deg) drop-shadow(red 1 2)", "blur(4px) hue-rotate(45deg) drop-shadow(rgb(255, 0, 0) 1px 2px 0px)"},
       {"BLUR(4)", "blur(4px)"}, 
   };
   for (const C & c : cases) {
@@ -868,8 +868,8 @@ TEST(CssPresentation, ABareNumberIsNoLengthWhereTheTextAndTheBrowsersRefuseIt) {
 TEST(CssPresentation, TheStyleAttributeOfAnHtmlElementIsReadAndItsAttributesAreNotPresentation) {
   Doc d("<!doctype html><html><body><div id=\"x\" fill=\"red\" style=\"color: red\">t</div></body></html>", true);
   ASSERT_EQ(d.status, GTEXT_CSS_OK) << d.result.name;
-  EXPECT_EQ(d.value("x", "color"), "red");
-  EXPECT_EQ(d.value("x", "fill"), "black") << "an HTML element has no presentation attribute `fill`";
+  EXPECT_EQ(d.value("x", "color"), "rgb(255, 0, 0)");
+  EXPECT_EQ(d.value("x", "fill"), "rgb(0, 0, 0)") << "an HTML element has no presentation attribute `fill`";
   cmt::Inst * x = d.at("x");
   EXPECT_EQ(gtext_css_computed_diagnostic_total(x->style), 0u);
 }
@@ -966,7 +966,7 @@ TEST(CssStyleLayers, InheritedPropertiesAreInheritedAndTheOthersAreNot) {
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
   EXPECT_EQ(d.value("r", "font-weight"), "700");
   EXPECT_EQ(d.value("r", "font-style"), "italic");
-  EXPECT_EQ(d.value("r", "fill"), "red");
+  EXPECT_EQ(d.value("r", "fill"), "rgb(255, 0, 0)");
   EXPECT_EQ(d.value("r", "opacity"), "1") << "not inherited";
   EXPECT_EQ(d.value("r", "overflow-x"), "visible") << "not inherited";
 }
@@ -998,7 +998,7 @@ TEST(CssStyleLayers, TheRuleOfAppearanceIsComparedBeforeTheDeclarationsOfTheList
   char * out = nullptr;
   size_t n = 0;
   ASSERT_EQ(gtext_css_serialize_value_buffer(v, nullptr, &out, &n), GTEXT_CSS_OK);
-  EXPECT_EQ(std::string(out, n), "green") << "rule 1 appears after rule 0, whichever the call was given first";
+  EXPECT_EQ(std::string(out, n), "rgb(0, 128, 0)") << "rule 1 appears after rule 0, whichever the call was given first";
   gtext_css_serialize_buffer_free(nullptr, out);
   gtext_css_computed_free(s);
 }
@@ -1075,9 +1075,9 @@ TEST(CssStyleLayers, TheUsedColorSchemeOfNormalIsTheUserAgentDefaultAndNotThePre
   Doc d(svg("<rect id=\"n\" fill=\"light-dark(red, blue)\"/><rect id=\"ld\" fill=\"light-dark(red, blue)\" style=\"color-scheme: light dark\"/>"
             "<rect id=\"l\" fill=\"light-dark(red, blue)\" style=\"color-scheme: light\"/>"), false, nullptr, &env);
   ASSERT_EQ(d.status, GTEXT_CSS_OK) << d.result.name;
-  EXPECT_EQ(d.value("n", "fill"), "red") << "normal: the page declares no scheme";
-  EXPECT_EQ(d.value("ld", "fill"), "blue") << "the element supports dark and the preference is dark";
-  EXPECT_EQ(d.value("l", "fill"), "red");
+  EXPECT_EQ(d.value("n", "fill"), "rgb(255, 0, 0)") << "normal: the page declares no scheme";
+  EXPECT_EQ(d.value("ld", "fill"), "rgb(0, 0, 255)") << "the element supports dark and the preference is dark";
+  EXPECT_EQ(d.value("l", "fill"), "rgb(255, 0, 0)");
 }
 
 TEST(CssStyleLayers, TheDashArrayIsOneCommaSeparatedListAndNegativeDashesAreInvalid) {
@@ -1284,11 +1284,11 @@ TEST(CssPresentation, OnlyTheNamespaceOfSvgIsSvg) {
 TEST(CssStyleComputedCompletion, NormalBelowADarkRootIsDark) {
   Doc d("<html style=\"color-scheme: dark\"><body><p id=\"a\" style=\"color-scheme: normal; color: light-dark(red, blue)\"></p></body></html>", true);
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
-  EXPECT_EQ(d.value("a", "color"), "blue");
+  EXPECT_EQ(d.value("a", "color"), "rgb(0, 0, 255)");
   // the page is the root element: a dark element below a light root does not make the page dark
   Doc e("<html><body><div style=\"color-scheme: dark\"><p id=\"a\" style=\"color-scheme: normal; color: light-dark(red, blue)\"></p></div></body></html>", true);
   ASSERT_EQ(e.status, GTEXT_CSS_OK);
-  EXPECT_EQ(e.value("a", "color"), "red");
+  EXPECT_EQ(e.value("a", "color"), "rgb(255, 0, 0)");
 }
 
 TEST(CssStyleDump, ALineBreakOfAnyKindInACustomValueIsASpaceInTheDump) {
@@ -1436,7 +1436,7 @@ TEST(CssStyleDump, ItIsVersionedSortedByTheBytesOfTheNamesAndOneLineAProperty) {
   }
   EXPECT_EQ(names[0], "--a");
   EXPECT_EQ(names[1], "--b");
-  EXPECT_NE(text.find("\nfill: red\n"), std::string::npos);
+  EXPECT_NE(text.find("\nfill: rgb(255, 0, 0)\n"), std::string::npos);
   EXPECT_NE(text.find("\n--a: 2\n"), std::string::npos);
   size_t cursor = 0, props = 0;
   while (gtext_css_computed_next(d.at("r")->style, &cursor, nullptr, nullptr)) {
@@ -1579,20 +1579,20 @@ TEST(CssStyleFixturesSpot, TheValuesThatTheStandardGivesForTheFixtures) {
   Doc d(slurp(find_file("data/css/svg/presentation-attributes.svg")));
   ASSERT_EQ(d.status, GTEXT_CSS_OK);
   EXPECT_EQ(d.value("plain", "stroke-width"), "2px");
-  EXPECT_EQ(d.value("plain", "fill"), "red");
+  EXPECT_EQ(d.value("plain", "fill"), "rgb(255, 0, 0)");
   EXPECT_EQ(d.value("plain", "opacity"), "0.5");
-  EXPECT_EQ(d.value("style-wins", "fill"), "green");
+  EXPECT_EQ(d.value("style-wins", "fill"), "rgb(0, 128, 0)");
   EXPECT_EQ(d.value("style-wins", "stroke-width"), "5px");
-  EXPECT_EQ(d.value("important", "fill"), "green");
-  EXPECT_EQ(d.value("bad-attribute", "fill"), "black");
-  EXPECT_EQ(d.value("bad-inherits", "fill"), "orange") << "an invalid attribute is ignored: the parent's value stands (Chromium, Firefox)";
+  EXPECT_EQ(d.value("important", "fill"), "rgb(0, 128, 0)");
+  EXPECT_EQ(d.value("bad-attribute", "fill"), "rgb(0, 0, 0)");
+  EXPECT_EQ(d.value("bad-inherits", "fill"), "rgb(255, 165, 0)") << "an invalid attribute is ignored: the parent's value stands (Chromium, Firefox)";
   EXPECT_EQ(d.value("explicit-inherit", "stroke"), "none");
   EXPECT_EQ(d.value("initial", "stroke-width"), "1px");
   EXPECT_EQ(d.value("text-units", "font-size"), "12px");
   Doc u(slurp(find_file("data/css/svg/use.svg")));
   ASSERT_EQ(u.status, GTEXT_CSS_OK);
-  EXPECT_EQ(u.value("u1>shape>shape-own", "fill"), "red") << "inherit from the group that is the clone's parent in the use";
-  EXPECT_EQ(u.value("u2>shape>shape-rect", "stroke"), "blue");
+  EXPECT_EQ(u.value("u1>shape>shape-own", "fill"), "rgb(255, 0, 0)") << "inherit from the group that is the clone's parent in the use";
+  EXPECT_EQ(u.value("u2>shape>shape-rect", "stroke"), "rgb(0, 0, 255)");
   EXPECT_EQ(u.value("u3>shape-rect", "stroke-width"), "7px") << "the clone inherits from the use";
 }
 

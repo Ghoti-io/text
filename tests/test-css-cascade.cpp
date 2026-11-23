@@ -1253,7 +1253,7 @@ TEST(CssCascadeBlock, TheWinnersComputeAsTheDeclarationsOfTheElement) {
   EXPECT_EQ(st.value("direction"), "rtl");
   EXPECT_EQ(st.value("margin-right"), "5px") << "margin-inline-start is the right in rtl, but the unlayered margin-left beats it on the left";
   EXPECT_EQ(st.value("margin-left"), "20px");
-  EXPECT_EQ(st.value("color"), "red") << "the author's revert reaches the user's declaration";
+  EXPECT_EQ(st.value("color"), "rgb(255, 0, 0)") << "the author's revert reaches the user's declaration";
   EXPECT_EQ(st.value("width"), "99px");
   EXPECT_EQ(st.value("height"), "40px");
   st.s = nullptr;

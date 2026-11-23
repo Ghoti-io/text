@@ -467,7 +467,7 @@ TEST(CssAnimationSample, WhatDependsOnAnAnimatedValueSeesIt) {
   EXPECT_EQ(Sampled(custom, "--x: 5px; width: var(--x); animation: a 10s step-end both", {{"a", 0.0}}).value("width"), "10px");
   EXPECT_EQ(Sampled(custom, "--x: 5px; width: var(--x); animation: a 10s step-end both", {{"a", 9999.0}}).value("width"), "10px");
   EXPECT_EQ(Sampled(custom, "--x: 5px; width: var(--x); animation: a 10s step-end both", {{"a", 10000.0}}).value("width"), "30px");
-  EXPECT_EQ(Sampled(custom, "--y: red; color: var(--y, red); animation: g 10s linear paused", {{"g", 0.0}}).value("color"), "green");
+  EXPECT_EQ(Sampled(custom, "--y: red; color: var(--y, red); animation: g 10s linear paused", {{"g", 0.0}}).value("color"), "rgb(0, 128, 0)");
 }
 
 /* Cascade 5: the animation origin is above every normal declaration, and below !important. */
@@ -521,7 +521,7 @@ TEST(CssAnimationSample, AListIsInterpolatedByItemAndAMismatchIsDiscrete) {
   EXPECT_EQ(Sampled("@keyframes a { from { text-shadow: rgb(0, 200, 0) 1px 2px 3px } to { text-shadow: rgb(100, 0, 200) 3px 2px 1px } }", "animation: a 2s linear -1s paused", {{"a", 0.0}})
                 .value("text-shadow"),
       "rgb(50, 100, 100) 2px 2px 2px 0px");
-  EXPECT_EQ(Sampled("@keyframes a { from { text-shadow: none } to { text-shadow: 1px 1px red } }", "animation: a 2s linear -1s paused", {{"a", 0.0}}).value("text-shadow"), "red 1px 1px 0px 0px") << "a list of another length is discrete";
+  EXPECT_EQ(Sampled("@keyframes a { from { text-shadow: none } to { text-shadow: 1px 1px red } }", "animation: a 2s linear -1s paused", {{"a", 0.0}}).value("text-shadow"), "rgb(255, 0, 0) 1px 1px 0px 0px") << "a list of another length is discrete";
 }
 
 /* Only a timeline of the document is sampled here: a scroll timeline is the caller's to supply. */

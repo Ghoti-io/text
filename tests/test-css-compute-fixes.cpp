@@ -62,25 +62,25 @@ TEST(CssComputeEdges, LightDarkTakesTheColorSchemeOfTheElement) {
   GTEXT_CSS_Environment dark = gtext_css_environment_default();
   dark.color_scheme = GTEXT_CSS_SCHEME_DARK;
   GTEXT_CSS_Environment light = gtext_css_environment_default();
-  EXPECT_EQ(root_computed("color-scheme: normal" + ld, "color", &light), "red");
-  EXPECT_EQ(root_computed("color-scheme: normal" + ld, "color", &dark), "red") << "Color Adjust 1, 2.3: with no support the user agent default, light, not the preference";
-  EXPECT_EQ(root_computed("color-scheme: dark" + ld, "color", &light), "blue") << "the element supports dark only";
-  EXPECT_EQ(root_computed("color-scheme: light" + ld, "color", &dark), "red");
-  EXPECT_EQ(root_computed("color-scheme: light dark" + ld, "color", &dark), "blue") << "both: the preference";
-  EXPECT_EQ(root_computed("color-scheme: light dark" + ld, "color", &light), "red");
-  EXPECT_EQ(root_computed("color-scheme: dark light" + ld, "color", &light), "red") << "both: the preference, not the first";
-  EXPECT_EQ(root_computed("color-scheme: only dark" + ld, "color", &light), "blue");
-  EXPECT_EQ(root_computed("color-scheme: only light" + ld, "color", &dark), "red");
-  EXPECT_EQ(root_computed("color-scheme: foo" + ld, "color", &dark), "red") << "no scheme the user agent supports: its default, light";
-  EXPECT_EQ(root_computed("color-scheme: foo dark" + ld, "color", &light), "blue");
-  EXPECT_EQ(root_computed("color-scheme: DARK" + ld, "color", &light), "blue") << "keywords in any case";
+  EXPECT_EQ(root_computed("color-scheme: normal" + ld, "color", &light), "rgb(255, 0, 0)");
+  EXPECT_EQ(root_computed("color-scheme: normal" + ld, "color", &dark), "rgb(255, 0, 0)") << "Color Adjust 1, 2.3: with no support the user agent default, light, not the preference";
+  EXPECT_EQ(root_computed("color-scheme: dark" + ld, "color", &light), "rgb(0, 0, 255)") << "the element supports dark only";
+  EXPECT_EQ(root_computed("color-scheme: light" + ld, "color", &dark), "rgb(255, 0, 0)");
+  EXPECT_EQ(root_computed("color-scheme: light dark" + ld, "color", &dark), "rgb(0, 0, 255)") << "both: the preference";
+  EXPECT_EQ(root_computed("color-scheme: light dark" + ld, "color", &light), "rgb(255, 0, 0)");
+  EXPECT_EQ(root_computed("color-scheme: dark light" + ld, "color", &light), "rgb(255, 0, 0)") << "both: the preference, not the first";
+  EXPECT_EQ(root_computed("color-scheme: only dark" + ld, "color", &light), "rgb(0, 0, 255)");
+  EXPECT_EQ(root_computed("color-scheme: only light" + ld, "color", &dark), "rgb(255, 0, 0)");
+  EXPECT_EQ(root_computed("color-scheme: foo" + ld, "color", &dark), "rgb(255, 0, 0)") << "no scheme the user agent supports: its default, light";
+  EXPECT_EQ(root_computed("color-scheme: foo dark" + ld, "color", &light), "rgb(0, 0, 255)");
+  EXPECT_EQ(root_computed("color-scheme: DARK" + ld, "color", &light), "rgb(0, 0, 255)") << "keywords in any case";
   // color-scheme is inherited, so a child of a dark element is dark, and `normal` on the child is the page's: the root's, which is dark here (Color Adjust 1:
   // "the element color scheme is the same as the page color scheme")
-  EXPECT_EQ(computed("color-scheme: dark", "color: light-dark(red, blue)", "color", &light), "blue");
-  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: normal; color: light-dark(red, blue)", "color", &light), "blue");
-  EXPECT_EQ(computed("color-scheme: light", "color-scheme: dark; color: light-dark(red, blue)", "color", &light), "blue");
+  EXPECT_EQ(computed("color-scheme: dark", "color: light-dark(red, blue)", "color", &light), "rgb(0, 0, 255)");
+  EXPECT_EQ(computed("color-scheme: dark", "color-scheme: normal; color: light-dark(red, blue)", "color", &light), "rgb(0, 0, 255)");
+  EXPECT_EQ(computed("color-scheme: light", "color-scheme: dark; color: light-dark(red, blue)", "color", &light), "rgb(0, 0, 255)");
   // a background and a border take the same scheme
-  EXPECT_EQ(root_computed("color-scheme: dark; background-color: light-dark(white, black)", "background-color", &light), "black");
+  EXPECT_EQ(root_computed("color-scheme: dark; background-color: light-dark(white, black)", "background-color", &light), "rgb(0, 0, 0)");
 }
 
 /// The old unkeyed priority (FNV-1a over 32 bits and a finalizer): names chosen against it made a chain.
@@ -241,7 +241,7 @@ TEST(CssComputeEdges, AllResetsEveryPropertyButDirectionAndUnicodeBidi) {
   EXPECT_EQ(s.value("unicode-bidi"), "embed");
   EXPECT_EQ(s.value("direction"), "rtl");
   EXPECT_EQ(s.value("margin-left"), "0px");
-  EXPECT_NE(s.value("color"), "red");
+  EXPECT_NE(s.value("color"), "rgb(255, 0, 0)");
   Block c(R(), "unicode-bidi: embed; direction: rtl; all: inherit");
   Style parent, child;
   Block pb(R(), "unicode-bidi: isolate; direction: ltr");
@@ -296,8 +296,8 @@ TEST(CssComputeEdges, TheInitialColorIsTheElementsOwnSchemeAndAnInitialValueThat
     const GTEXT_CSS_Environment * env;
     const char * ink;
   };
-  for (const Case & c : {Case{"", &light, "red"}, Case{"", &dark, "red"}, Case{"color-scheme: dark", &light, "blue"}, Case{"color-scheme: light", &dark, "red"},
-           Case{"color-scheme: light dark", &dark, "blue"}}) {
+  for (const Case & c : {Case{"", &light, "rgb(255, 0, 0)"}, Case{"", &dark, "rgb(255, 0, 0)"}, Case{"color-scheme: dark", &light, "rgb(0, 0, 255)"}, Case{"color-scheme: light", &dark, "rgb(255, 0, 0)"},
+           Case{"color-scheme: light dark", &dark, "rgb(0, 0, 255)"}}) {
     Context ctx(o.r, c.env);
     ASSERT_EQ(ctx.status, GTEXT_CSS_OK);
     Block blk(o.r, c.decls);
