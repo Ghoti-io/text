@@ -47,3 +47,5 @@ counter-style-resolve-keeps-what-it-wrote-before	css_atrule_set.c	    c->extends
 computed-context-not-inherited	css_compute.c	  if (*set && st->parent && st->parent->vals[id - 1] == *set) {\n    context = gtext_css_computed_declaration_context(st->parent, id);\n  }\n		scope
 computed-context-of-a-declaration-not-recorded	css_compute.c	  return status == GTEXT_CSS_OK ? context_record(st, id, out, it.context) : status;	  return status == GTEXT_CSS_OK ? context_record(st, id, out, 0) : status;	scope
 computed-context-of-a-logical-member-not-recorded	css_compute.c	      if (member != deciding) {\n        const GTEXT_CSS_Status cs = context_store(	      if (0 && member != deciding) {\n        const GTEXT_CSS_Status cs = context_store(	scope
+scope-removal-does-not-invalidate-the-index	cssom_scope.c	  core->structure_version++;\n  emit(core, GTEXT_CSSOM_EVENT_SHEET_REMOVED	  emit(core, GTEXT_CSSOM_EVENT_SHEET_REMOVED	scopefuzz
+scope-insertion-keeps-the-old-order	cssom_scope.c	  memmove(&scope->sheets[index + 1], &scope->sheets[index], (scope->nsheets - index) * sizeof *scope->sheets);\n  scope->sheets[index] = sheet;	  scope->sheets[scope->nsheets] = sheet;	scopefuzz
