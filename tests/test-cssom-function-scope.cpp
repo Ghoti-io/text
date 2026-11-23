@@ -32,11 +32,15 @@
  * `css/css-mixins/mixins/mixin-shadow-dom.html`, built on a tree made in memory (tests/css_synth_tree.h), since the Markup library has no shadow roots.
  */
 
+#include <cstdint>
+#include <initializer_list>
+#include <map>
 #include <memory>
 #include <string>
 
 #include <gtest/gtest.h>
 
+#include "css_registry_test_support.h"
 #include "css_synth_tree.h"
 #include "cssom_computed_test_support.h"
 #include "cssom_document_test_support.h"
@@ -567,6 +571,142 @@ TEST(CssomFunctionScope, EveryAllocationFailureOfADocumentWithShadowTreesIsAnOut
   }
   EXPECT_GT(failed, 200u);
   EXPECT_GT(answered, 0u);
+}
+
+// "A tree-scoped reference ... captures the root of the element hosting the stylesheet that the property is declared in ... This root reference stays with the tree-scoped reference as it is
+// inherited" (CSS Shadow Module 1): the computed style says, for each property, the tree scope whose names the value refers to, which is where `font-family` finds its `@font-face`,
+// `list-style-type` its `@counter-style`, `font-palette` its `@font-palette-values` and a `color()` its `@color-profile`.
+struct Ctx {
+  GTEXT_CSS_Status status = GTEXT_CSS_OK;
+  std::map<std::string, uint32_t> of;   ///< the property name -> the context
+  GTEXT_CSS_Computed_Style * style = nullptr;
+  ~Ctx() {
+    gtext_css_computed_free(style);
+  }
+};
+
+static void read_contexts(Sw & w, int element, Ctx & out, std::initializer_list<const char *> names) {
+  out.status = gtext_cssom_document_after_change_style(w.doc->d, synth::Tree::H(element), nullptr, 0, &out.style);
+  if (out.status != GTEXT_CSS_OK || !out.style) {
+    return;
+  }
+  for (const char * n : names) {
+    out.of[n] = gtext_css_computed_declaration_context(out.style, reg::find(R(), n));
+  }
+}
+
+TEST(CssomDeclarationContext, AValueKeepsTheTreeScopeOfTheDeclarationThatGaveItAndInheritsItWithTheValue) {
+  Sw w;
+  const int host = w.t.add(0, "div", "host");
+  const int outer = w.shadow(host);
+  const int inner_host = w.t.add_in_shadow(outer, "div", "inner-host");
+  const int other = w.t.add_in_shadow(outer, "div", "other");
+  const int inner = w.shadow(inner_host);
+  const int target = w.t.add_in_shadow(inner, "p", "target");
+  const int sibling = w.t.add_in_shadow(inner, "p", "sibling");
+  const int part = w.t.add_in_shadow(inner, "span", "part");
+  w.t.e[part].parts.insert({inner_host, "label"});
+  w.sheet(0, "#host { font-family: docfont; list-style-type: square } ::part(label) { }");
+  w.sheet(outer, "#inner-host { font-family: outerfont; font-palette: --outer } #inner-host::part(label) { font-family: partfont; color: color(--prof 1 0 0) }");
+  w.sheet(inner, "#target { font-family: innerfont; font-palette: --inner } #sibling { font-family: inherit }");
+  const std::initializer_list<const char *> names = {"font-family", "list-style-type", "font-palette", "color", "font-size"};
+  Ctx c_host, c_inner_host, c_other, c_target, c_sibling, c_part;
+  read_contexts(w, host, c_host, names);
+  read_contexts(w, inner_host, c_inner_host, names);
+  read_contexts(w, other, c_other, names);
+  read_contexts(w, target, c_target, names);
+  read_contexts(w, sibling, c_sibling, names);
+  read_contexts(w, part, c_part, names);
+  for (const Ctx * c : {&c_host, &c_inner_host, &c_other, &c_target, &c_sibling, &c_part}) {
+    ASSERT_EQ(c->status, GTEXT_CSS_OK);
+    ASSERT_NE(c->style, nullptr);
+  }
+  EXPECT_EQ(c_host.of["font-family"], 0u) << "declared in the document's tree";
+  EXPECT_EQ(c_host.of["list-style-type"], 0u);
+  const uint32_t outer_ctx = c_inner_host.of["font-family"];
+  const uint32_t inner_ctx = c_target.of["font-family"];
+  EXPECT_NE(outer_ctx, 0u) << "declared in the outer shadow tree's sheet";
+  EXPECT_NE(inner_ctx, 0u);
+  EXPECT_NE(outer_ctx, inner_ctx) << "two trees, two roots";
+  EXPECT_EQ(c_inner_host.of["font-palette"], outer_ctx);
+  EXPECT_EQ(c_target.of["font-palette"], inner_ctx);
+  EXPECT_EQ(c_other.of["font-family"], 0u) << "an element of the outer tree that inherits the document's font-family keeps the document's root";
+  EXPECT_EQ(c_other.of["list-style-type"], 0u) << "list-style-type is inherited, from the document's host";
+  EXPECT_EQ(c_inner_host.of["list-style-type"], 0u);
+  EXPECT_EQ(c_target.of["list-style-type"], 0u) << "inherited through two shadow roots from the document's tree, with the root of the declaration";
+  EXPECT_EQ(c_sibling.of["font-family"], outer_ctx) << "`inherit` takes the parent's value and the root that stays with it: the top of the inner tree inherits from its host, whose value is the outer tree's";
+  EXPECT_EQ(c_part.of["font-family"], outer_ctx) << "a ::part() rule of the outer tree gives its tree's root to an element of the inner one";
+  EXPECT_EQ(c_part.of["color"], outer_ctx);
+  EXPECT_EQ(c_host.of["color"], 0u);
+  EXPECT_EQ(c_target.of["color"], 0u) << "a value that no declaration gave is the initial or the inherited one";
+  EXPECT_EQ(c_target.of["font-size"], 0u);
+  EXPECT_EQ(gtext_css_computed_declaration_context(nullptr, reg::find(R(), "font-family")), 0u);
+  EXPECT_EQ(gtext_css_computed_declaration_context(c_target.style, 0), 0u);
+  EXPECT_EQ(gtext_css_computed_declaration_context(c_target.style, (GTEXT_CSS_Property_Id)100000), 0u);
+}
+
+TEST(CssomDeclarationContext, ADocumentWithNoShadowTreeKeepsNoTable) {
+  Sw w;
+  const int e = w.t.add(0, "div", "e");
+  w.sheet(0, "#e { font-family: foo; color: red }");
+  Ctx c;
+  read_contexts(w, e, c, {"font-family", "color"});
+  ASSERT_EQ(c.status, GTEXT_CSS_OK);
+  EXPECT_EQ(c.of["font-family"], 0u);
+  EXPECT_EQ(c.of["color"], 0u);
+}
+
+TEST(CssomDeclarationContext, EveryAllocationFailureOfAStyleThatKeepsTheTableIsAnOutOfMemoryOrTheRightAnswer) {
+  auto run = [](const GTEXT_Allocator * alloc, uint32_t * outer_ctx, uint32_t * inner_ctx) {
+    Sw w(alloc);
+    if (w.doc->status != GTEXT_CSS_OK) {
+      return false;
+    }
+    const int host = w.t.add(0, "div", "host");
+    const int outer = w.shadow(host);
+    const int target = w.t.add_in_shadow(outer, "p", "target");
+    w.sheets.reserve(4);
+    w.sheets.push_back(std::make_unique<Sheet>(*w.doc, "#target { font-family: foo; list-style-type: square; margin-inline-start: 3px } #host { color: red }"));
+    GTEXT_CSSOM_Scope * scope = w.scope_of(outer);
+    if (w.sheets.back()->status != GTEXT_CSS_OK || !scope || gtext_cssom_scope_insert_sheet(scope, w.sheets.back()->s, gtext_cssom_scope_sheet_count(scope), nullptr) != GTEXT_CSS_OK) {
+      return false;
+    }
+    GTEXT_CSS_Computed_Style * style = nullptr;
+    if (gtext_cssom_document_after_change_style(w.doc->d, synth::Tree::H(target), nullptr, 0, &style) != GTEXT_CSS_OK || !style) {
+      return false;
+    }
+    *outer_ctx = gtext_css_computed_declaration_context(style, reg::find(R(), "font-family"));
+    *inner_ctx = gtext_css_computed_declaration_context(style, reg::find(R(), "margin-left"));
+    gtext_css_computed_free(style);
+    return true;
+  };
+  FaultAllocator fa;
+  uint32_t want_a = 0, want_b = 0;
+  fa.arm(0);
+  ASSERT_TRUE(run(&fa.alloc, &want_a, &want_b));
+  const size_t total = fa.calls;
+  fa.disarm();
+  EXPECT_TRUE(fa.live.empty());
+  EXPECT_NE(want_a, 0u);
+  EXPECT_EQ(want_b, want_a) << "a flow-relative property takes the context of the declaration of its group";
+  ASSERT_GT(total, 100u);
+  size_t failed = 0, answered = 0;
+  const size_t stride = total > 500 ? total / 500 : 1;
+  for (size_t n = 1; n <= total; n += stride) {
+    fa.arm(n);
+    uint32_t a = 0, b = 0;
+    const bool ok = run(&fa.alloc, &a, &b);
+    failed += fa.failed;
+    if (ok) {
+      answered++;
+      EXPECT_EQ(a, want_a) << "allocation " << n;
+      EXPECT_EQ(b, want_b) << "allocation " << n;
+    }
+    fa.disarm();
+    EXPECT_TRUE(fa.live.empty()) << "allocation " << n << " left something held";
+  }
+  EXPECT_GT(failed, 100u);
+  (void)answered;   /* most failures end the read: each is on the path of an allocation its result needs */
 }
 
 }  // namespace

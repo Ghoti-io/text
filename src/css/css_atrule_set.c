@@ -579,7 +579,7 @@ static bool push_ref(GTEXT_CSS_Atrule_Set * s, name_ref ** arr, size_t * n, size
 
 /// Follow one successor edge of every style (extends in pass 0, fallback in pass 1) as a functional graph: find the cycles, flag their members, and (pass 0) resolve the system and
 /// the base from the end of each path backwards, so the work is linear in the number of styles however long the chains.
-static GTEXT_CSS_Status walk_counters(GTEXT_CSS_Atrule_Set * s, GTEXT_CSS_Counter_Style ** st, long * succ, int pass) {
+static GTEXT_CSS_Status walk_counters(GTEXT_CSS_Atrule_Set * s, GTEXT_CSS_Counter_Style ** st, long * succ, const GTEXT_CSS_Counter_Style * const * ext, int pass) {
   const size_t n = s->ncounters;
   unsigned char * state = gtext_allocator_calloc(&s->alloc, n, 1);
   size_t * path = gtext_allocator_malloc(&s->alloc, n * sizeof *path);
@@ -630,6 +630,11 @@ static GTEXT_CSS_Status walk_counters(GTEXT_CSS_Atrule_Set * s, GTEXT_CSS_Counte
           c->resolved_system = c->system;
           c->base = NULL;
         }
+        else if (!c->extends_cycle && succ[path[k]] < 0 && ext[path[k]]) {
+          /* `extends` names a style of a tree scope above (the reference is tree-scoped: the search went on to the host's tree), which was resolved when its own set was */
+          c->resolved_system = ext[path[k]]->resolved_system;
+          c->base = ext[path[k]]->system != GTEXT_CSS_COUNTER_EXTENDS ? ext[path[k]] : ext[path[k]]->base;
+        }
         else if (c->extends_cycle || succ[path[k]] < 0) {
           c->resolved_system = GTEXT_CSS_COUNTER_NUMERIC;
           c->base = NULL;
@@ -643,6 +648,9 @@ static GTEXT_CSS_Status walk_counters(GTEXT_CSS_Atrule_Set * s, GTEXT_CSS_Counte
       else if (!c->fallback_cycle && succ[path[k]] >= 0) {
         c->fallback_style = st[(size_t)succ[path[k]]];
       }
+      else if (!c->fallback_cycle && ext[path[k]]) {
+        c->fallback_style = ext[path[k]];
+      }
       state[path[k]] = 2;
     }
   }
@@ -652,6 +660,24 @@ static GTEXT_CSS_Status walk_counters(GTEXT_CSS_Atrule_Set * s, GTEXT_CSS_Counte
   return GTEXT_CSS_OK;
 }
 
+/// The style of `name` in the nearest tree scope above `s` that has one: "if no relevant tree-scoped name is found, and the root is a shadow root, then repeat this search in the root's host's
+/// node tree (recursively)" (CSS Shadow Module 1). Only a frozen set has any.
+static const GTEXT_CSS_Counter_Style * counter_above(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length) {
+  size_t guard = 0;
+  for (const GTEXT_CSS_Atrule_Set * p = s->parent; p && guard <= 4096; p = p->parent, guard++) {
+    if (!p->frozen) {
+      continue;
+    }
+    const long i = ref_last(p->counters, p->ncounters, name, length, "", 0);
+    if (i >= 0) {
+      return p->ents[p->counters[i].entry].typed;
+    }
+  }
+  return NULL;
+}
+
+/// Resolve the `extends` and `fallback` chains of the set's styles: within the set, and for a name the set does not define, in the sets above it. It may be run again (the parent of the set is
+/// given or changed after the freeze), so the fields it writes are cleared first.
 static GTEXT_CSS_Status resolve_counters(GTEXT_CSS_Atrule_Set * s) {
   const size_t n = s->ncounters;
   if (!n) {
@@ -659,10 +685,19 @@ static GTEXT_CSS_Status resolve_counters(GTEXT_CSS_Atrule_Set * s) {
   }
   GTEXT_CSS_Counter_Style ** st = gtext_allocator_malloc(&s->alloc, n * sizeof *st);
   long * succ = gtext_allocator_malloc(&s->alloc, n * sizeof *succ);
-  if (!st || !succ) {
+  const GTEXT_CSS_Counter_Style ** ext = gtext_allocator_malloc(&s->alloc, n * sizeof *ext);
+  if (!st || !succ || !ext) {
     gtext_allocator_free(&s->alloc, st);
     gtext_allocator_free(&s->alloc, succ);
+    gtext_allocator_free(&s->alloc, ext);
     return GTEXT_CSS_E_OOM;
+  }
+  for (size_t i = 0; i < n; i++) {
+    GTEXT_CSS_Counter_Style * c = s->ents[s->counters[i].entry].typed;
+    c->extends_cycle = false;
+    c->fallback_cycle = false;
+    c->base = NULL;
+    c->fallback_style = NULL;
   }
   GTEXT_CSS_Status status = GTEXT_CSS_OK;
   for (int pass = 0; pass < 2 && status == GTEXT_CSS_OK; pass++) {
@@ -670,11 +705,13 @@ static GTEXT_CSS_Status resolve_counters(GTEXT_CSS_Atrule_Set * s) {
       st[i] = s->ents[s->counters[i].entry].typed;
       const GTEXT_CSS_String * nm = pass == 0 ? (st[i]->system == GTEXT_CSS_COUNTER_EXTENDS ? &st[i]->extends_name : NULL) : &st[i]->fallback;
       succ[i] = nm && nm->data ? ref_last(s->counters, n, nm->data, nm->length, "", 0) : -1;
+      ext[i] = nm && nm->data && succ[i] < 0 ? counter_above(s, nm->data, nm->length) : NULL;
     }
-    status = walk_counters(s, st, succ, pass);
+    status = walk_counters(s, st, succ, ext, pass);
   }
   gtext_allocator_free(&s->alloc, st);
   gtext_allocator_free(&s->alloc, succ);
+  gtext_allocator_free(&s->alloc, ext);
   return status;
 }
 
@@ -1024,79 +1061,142 @@ size_t gtext_css_atrule_set_family_key(const char * family, size_t length, char 
   return n;
 }
 
+/* Each find below is a lookup of a global tree-scoped name: the set's own names first and then, for a name it does not have, those of the tree scope above it, recursively (CSS Shadow Module 1,
+   "Tree-Scoped Names and References": "first search only the tree-scoped names associated with the same root as the tree-scoped reference ... repeat this search in the root's host's node
+   tree"). A name that the nearer tree has hides the one above whatever it holds: a family a shadow tree defines is not completed by the faces of the document's family of that name. The `*_in`
+   forms say the context of the set that had the name, the tree scope that declared the rules and so whose names they refer to. A set that is not frozen has none and the search goes on. */
+
+#define GTEXT_ATRULE_CHAIN(set, var) for (size_t guard_ = 0; (var) && guard_ <= 4096; (var) = (var)->parent, guard_++) if ((var)->frozen)
+
+size_t gtext_css_atrule_set_font_faces_in(const GTEXT_CSS_Atrule_Set * s, const char * key, size_t kl, const GTEXT_CSS_Font_Face ** out, size_t capacity, uint32_t * context) {
+  if (!key) {
+    return 0;
+  }
+  GTEXT_ATRULE_CHAIN(s, s) {
+    const long last = ref_last(s->faces, s->nfaces, key, kl, "", 0);
+    if (last < 0) {
+      continue;
+    }
+    size_t first = (size_t)last;
+    while (first > 0 && !name_cmp_raw(s->faces[first - 1].key, s->faces[first - 1].key_len, key, kl)) {
+      first--;
+    }
+    const size_t total = (size_t)last - first + 1;
+    for (size_t i = 0; out && i < total && i < capacity; i++) {
+      out[i] = s->ents[s->faces[first + i].entry].typed;
+    }
+    if (context) {
+      *context = s->opt.context;
+    }
+    return total;
+  }
+  return 0;
+}
+
 size_t gtext_css_atrule_set_font_faces(const GTEXT_CSS_Atrule_Set * s, const char * key, size_t kl, const GTEXT_CSS_Font_Face ** out, size_t capacity) {
-  if (!s || !s->frozen || !key) {
-    return 0;
+  return gtext_css_atrule_set_font_faces_in(s, key, kl, out, capacity, NULL);
+}
+
+const GTEXT_CSS_Feature_Values * gtext_css_atrule_set_feature_values_in(const GTEXT_CSS_Atrule_Set * s, const char * key, size_t kl, uint32_t * context) {
+  if (!key) {
+    return NULL;
   }
-  const long last = ref_last(s->faces, s->nfaces, key, kl, "", 0);
-  if (last < 0) {
-    return 0;
+  GTEXT_ATRULE_CHAIN(s, s) {
+    const long last = ref_last(s->features, s->nfeatures, key, kl, "", 0);
+    if (last < 0) {
+      continue;
+    }
+    if (context) {
+      *context = s->opt.context;
+    }
+    size_t first = (size_t)last;
+    while (first > 0 && !name_cmp_raw(s->features[first - 1].key, s->features[first - 1].key_len, key, kl)) {
+      first--;
+    }
+    if (first == (size_t)last) {
+      return s->ents[s->features[last].entry].typed;
+    }
+    for (size_t lo = 0, hi = s->nmerged; lo < hi;) {
+      const size_t mid = lo + (hi - lo) / 2;
+      const GTEXT_CSS_Feature_Values * f = s->merged[mid];
+      const int c = name_cmp_raw(f->family_keys[0].data, f->family_keys[0].length, key, kl);
+      if (!c) {
+        return f;
+      }
+      if (c < 0) {
+        lo = mid + 1;
+      }
+      else {
+        hi = mid;
+      }
+    }
+    return NULL;
   }
-  size_t first = (size_t)last;
-  while (first > 0 && !name_cmp_raw(s->faces[first - 1].key, s->faces[first - 1].key_len, key, kl)) {
-    first--;
-  }
-  const size_t total = (size_t)last - first + 1;
-  for (size_t i = 0; out && i < total && i < capacity; i++) {
-    out[i] = s->ents[s->faces[first + i].entry].typed;
-  }
-  return total;
+  return NULL;
 }
 
 const GTEXT_CSS_Feature_Values * gtext_css_atrule_set_feature_values(const GTEXT_CSS_Atrule_Set * s, const char * key, size_t kl) {
-  if (!s || !s->frozen || !key) {
+  return gtext_css_atrule_set_feature_values_in(s, key, kl, NULL);
+}
+
+const GTEXT_CSS_Palette_Values * gtext_css_atrule_set_palette_values_in(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t nl, const char * key, size_t kl, uint32_t * context) {
+  if (!name || !key) {
     return NULL;
   }
-  const long last = ref_last(s->features, s->nfeatures, key, kl, "", 0);
-  if (last < 0) {
-    return NULL;
-  }
-  size_t first = (size_t)last;
-  while (first > 0 && !name_cmp_raw(s->features[first - 1].key, s->features[first - 1].key_len, key, kl)) {
-    first--;
-  }
-  if (first == (size_t)last) {
-    return s->ents[s->features[last].entry].typed;
-  }
-  for (size_t lo = 0, hi = s->nmerged; lo < hi;) {
-    const size_t mid = lo + (hi - lo) / 2;
-    const GTEXT_CSS_Feature_Values * f = s->merged[mid];
-    const int c = name_cmp_raw(f->family_keys[0].data, f->family_keys[0].length, key, kl);
-    if (!c) {
-      return f;
-    }
-    if (c < 0) {
-      lo = mid + 1;
-    }
-    else {
-      hi = mid;
+  GTEXT_ATRULE_CHAIN(s, s) {
+    const long i = ref_last(s->palettes, s->npalettes, name, nl, key, kl);
+    if (i >= 0) {
+      if (context) {
+        *context = s->opt.context;
+      }
+      return s->ents[s->palettes[i].entry].typed;
     }
   }
   return NULL;
 }
 
 const GTEXT_CSS_Palette_Values * gtext_css_atrule_set_palette_values(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t nl, const char * key, size_t kl) {
-  if (!s || !s->frozen || !name || !key) {
+  return gtext_css_atrule_set_palette_values_in(s, name, nl, key, kl, NULL);
+}
+
+const GTEXT_CSS_Color_Profile * gtext_css_atrule_set_color_profile_in(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length, uint32_t * context) {
+  if (!name) {
     return NULL;
   }
-  const long i = ref_last(s->palettes, s->npalettes, name, nl, key, kl);
-  return i < 0 ? NULL : s->ents[s->palettes[i].entry].typed;
+  GTEXT_ATRULE_CHAIN(s, s) {
+    const long i = ref_last(s->profiles, s->nprofiles, name, length, "", 0);
+    if (i >= 0) {
+      if (context) {
+        *context = s->opt.context;
+      }
+      return s->ents[s->profiles[i].entry].typed;
+    }
+  }
+  return NULL;
 }
 
 const GTEXT_CSS_Color_Profile * gtext_css_atrule_set_color_profile(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length) {
-  if (!s || !s->frozen || !name) {
+  return gtext_css_atrule_set_color_profile_in(s, name, length, NULL);
+}
+
+const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style_in(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length, uint32_t * context) {
+  if (!name) {
     return NULL;
   }
-  const long i = ref_last(s->profiles, s->nprofiles, name, length, "", 0);
-  return i < 0 ? NULL : s->ents[s->profiles[i].entry].typed;
+  GTEXT_ATRULE_CHAIN(s, s) {
+    const long i = ref_last(s->counters, s->ncounters, name, length, "", 0);
+    if (i >= 0) {
+      if (context) {
+        *context = s->opt.context;
+      }
+      return s->ents[s->counters[i].entry].typed;
+    }
+  }
+  return NULL;
 }
 
 const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style(const GTEXT_CSS_Atrule_Set * s, const char * name, size_t length) {
-  if (!s || !s->frozen || !name) {
-    return NULL;
-  }
-  const long i = ref_last(s->counters, s->ncounters, name, length, "", 0);
-  return i < 0 ? NULL : s->ents[s->counters[i].entry].typed;
+  return gtext_css_atrule_set_counter_style_in(s, name, length, NULL);
 }
 
 GTEXT_CSS_Status gtext_css_atrule_set_set_parent(GTEXT_CSS_Atrule_Set * s, const GTEXT_CSS_Atrule_Set * parent) {
@@ -1110,7 +1210,9 @@ GTEXT_CSS_Status gtext_css_atrule_set_set_parent(GTEXT_CSS_Atrule_Set * s, const
     }
   }
   s->parent = parent;
-  return GTEXT_CSS_OK;
+  /* the `extends` and `fallback` names of a counter style that its own set does not define are looked up above it, so a set that is frozen already is resolved again (a parent that is itself given its
+     parent later is not followed: link a set to its parent before the sets below it, from the outside in) */
+  return s->frozen ? resolve_counters(s) : GTEXT_CSS_OK;
 }
 
 uint32_t gtext_css_atrule_set_context(const GTEXT_CSS_Atrule_Set * s) {

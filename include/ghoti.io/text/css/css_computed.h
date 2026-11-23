@@ -344,6 +344,17 @@ GTEXT_API const GTEXT_CSS_Value * gtext_css_computed_root(const GTEXT_CSS_Comput
  *   animations whatever tree the element is in. */
 GTEXT_API uint32_t gtext_css_computed_animation_context(const GTEXT_CSS_Computed_Style * style);
 
+/** @brief The context of the tree scope whose tree-scoped names the computed value of a property refers to (the names `@font-face`, `@font-feature-values`, `@counter-style`, `@color-profile`,
+ *   `@font-palette-values` and `@keyframes` define: the value of `font-family`, `font-palette`, `list-style-type` and `animation-name`, a `color()` in any color property, and so on).
+ *
+ * "A tree-scoped reference ... captures the root of the element hosting the stylesheet that the property is declared in ... This root reference stays with the tree-scoped reference as it is
+ * inherited" (CSS Shadow Module 1): it is the context of the declaration that gave the value (GTEXT_CSS_Cascade_Entry::names_context), and an inherited value keeps the context its parent's has,
+ * so an element of a shadow tree that inherits `font-family` from the document's `body` refers to the document's `@font-face`, and one that a `::part()` rule of the outer tree styles refers to
+ * the outer tree's. The context of the document's own tree, of an initial value and of a value with no declaration behind it is 0. Pass it to the finds of a set made for that context
+ * (gtext_css_atrule_set_font_faces_in() and the others, which search that set and then the ones above it). 0 for a NULL style or a property the style has none for.
+ */
+GTEXT_API uint32_t gtext_css_computed_declaration_context(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id property);
+
 /** @brief The element's flow: its computed `writing-mode`, `direction` and `text-orientation`. */
 GTEXT_API GTEXT_CSS_Flow gtext_css_computed_flow(const GTEXT_CSS_Computed_Style * style);
 

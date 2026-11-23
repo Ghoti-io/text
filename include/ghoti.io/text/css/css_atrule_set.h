@@ -120,6 +120,11 @@ GTEXT_API const GTEXT_CSS_Layer_Registry * gtext_css_atrule_set_layers(const GTE
  */
 GTEXT_API size_t gtext_css_atrule_set_font_faces(const GTEXT_CSS_Atrule_Set * set, const char * family_key, size_t key_length, const GTEXT_CSS_Font_Face ** out, size_t capacity);
 
+/** @brief As gtext_css_atrule_set_font_faces(), for a reference of a nested tree scope (gtext_css_atrule_set_set_parent()): the faces of the nearest tree scope, this set's or one above it, that defines
+ *   the family; `*context` (if not NULL) is that set's context. 0 is returned, and `*context` is not written, when none does. */
+GTEXT_API size_t gtext_css_atrule_set_font_faces_in(const GTEXT_CSS_Atrule_Set * set, const char * family_key, size_t key_length, const GTEXT_CSS_Font_Face ** out, size_t capacity,
+    uint32_t * context);
+
 /** @brief The folded key of a family name for the finds (written into `buffer`; the return is the length, 0 on a failure). */
 GTEXT_API size_t gtext_css_atrule_set_family_key(const char * family, size_t length, char * buffer, size_t capacity);
 
@@ -128,27 +133,44 @@ GTEXT_API size_t gtext_css_atrule_set_family_key(const char * family, size_t len
  */
 GTEXT_API const GTEXT_CSS_Feature_Values * gtext_css_atrule_set_feature_values(const GTEXT_CSS_Atrule_Set * set, const char * family_key, size_t key_length);
 
+/** @brief As gtext_css_atrule_set_feature_values(), from the nearest tree scope that has the family (gtext_css_atrule_set_font_faces_in()); the values of two trees are not merged. */
+GTEXT_API const GTEXT_CSS_Feature_Values * gtext_css_atrule_set_feature_values_in(const GTEXT_CSS_Atrule_Set * set, const char * family_key, size_t key_length, uint32_t * context);
+
 /** @brief The `@font-palette-values` with this dashed name for this family (the last in the highest layer wins). NULL: none. */
 GTEXT_API const GTEXT_CSS_Palette_Values * gtext_css_atrule_set_palette_values(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t name_length, const char * family_key,
     size_t key_length);
 
+/** @brief As gtext_css_atrule_set_palette_values(), from the nearest tree scope that has the name for the family (gtext_css_atrule_set_font_faces_in()). */
+GTEXT_API const GTEXT_CSS_Palette_Values * gtext_css_atrule_set_palette_values_in(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t name_length, const char * family_key,
+    size_t key_length, uint32_t * context);
+
 /** @brief The `@color-profile` of this name (the last wins). NULL: none. */
 GTEXT_API const GTEXT_CSS_Color_Profile * gtext_css_atrule_set_color_profile(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length);
 
+/** @brief As gtext_css_atrule_set_color_profile(), from the nearest tree scope that has the name (gtext_css_atrule_set_font_faces_in()). */
+GTEXT_API const GTEXT_CSS_Color_Profile * gtext_css_atrule_set_color_profile_in(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length, uint32_t * context);
+
 /** @brief The `@counter-style` of this name (the last in the highest layer wins), its `extends` and `fallback` chains resolved. NULL: none. */
 GTEXT_API const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length);
+
+/** @brief As gtext_css_atrule_set_counter_style(), from the nearest tree scope that has the name (gtext_css_atrule_set_font_faces_in()). The `extends` and `fallback` chains of the style it returns
+ *   were resolved in its own tree scope and the ones above it. */
+GTEXT_API const GTEXT_CSS_Counter_Style * gtext_css_atrule_set_counter_style_in(const GTEXT_CSS_Atrule_Set * set, const char * name, size_t length, uint32_t * context);
 
 /**
  * @brief Say that the tree scope of this set is nested in the tree scope of `parent`: its root is a shadow root whose host is in `parent`'s tree.
  *
  * "If a tree-scoped name is global (such as @font-face names), then when a tree-scoped reference is dereferenced to find it, first search only the tree-scoped names associated with the same
  * root as the tree-scoped reference. If no relevant tree-scoped name is found, and the root is a shadow root, then repeat this search in the root's host's node tree (recursively)" (CSS Shadow
- * Module 1, "Tree-Scoped Names and References"). The functions that look a name up for a tree scope that is nested (so far gtext_css_atrule_set_keyframes()) look in this set and then in
- * the parent's, and the parent's own parent. The parent is borrowed: it must outlive the set, and must not be changed. A set has one parent; no parent (the default) is the end of the search.
+ * Module 1, "Tree-Scoped Names and References"). The functions that look a global name up for a tree scope that is nested (the `@keyframes`, `@font-face`, `@font-feature-values`,
+ * `@font-palette-values`, `@color-profile` and `@counter-style` finds) look in this set and then in the parent's, and the parent's own parent; a name the nearer tree has hides the one above.
+ * The `extends` and `fallback` names of a counter style that the set does not define are looked up in the same way. The parent is borrowed: it must outlive the set, and must not be changed.
+ * A set has one parent; no parent (the default) is the end of the search. Link the sets from the outside in (a set to its parent before the sets below it): the counter styles of a frozen set
+ * are resolved against its parent when it is given one, and a parent that is given its own parent later is not followed.
  *
  * @param set The set. Not NULL.
  * @param parent The set of the tree scope above, or NULL. It must not be `set` or have `set` among its own ancestors.
- * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a NULL set, or a parent that would make a cycle).
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a NULL set, or a parent that would make a cycle); GTEXT_CSS_E_OOM (a frozen set could not resolve its counter styles again: the parent is kept).
  */
 GTEXT_API GTEXT_CSS_Status gtext_css_atrule_set_set_parent(GTEXT_CSS_Atrule_Set * set, const GTEXT_CSS_Atrule_Set * parent);
 

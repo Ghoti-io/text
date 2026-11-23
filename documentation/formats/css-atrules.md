@@ -59,6 +59,17 @@ with a cycle cut at its first repeat (`fallback_cycle`). Both walks are linear i
 
 Names are scoped to the set's `context` (one set for the document and one for each shadow tree). Container names are not.
 
+**Tree scopes.** `@font-face`, `@font-feature-values`, `@keyframes`, `@counter-style`, `@color-profile` and `@font-palette-values` define global tree-scoped names (CSS Shadow Module 1,
+"Tree-Scoped Names and References"): a reference finds the name in the tree scope of the declaration that holds it and, if that tree has none, in the tree of the host, and so on up. Make a set for
+each tree scope with the `context` of that scope, and link each set to the one above it with `gtext_css_atrule_set_set_parent()` (from the outside in: the counter styles of a frozen set are
+resolved against its parent at that call). The finds that take a reference of a nested tree scope are `gtext_css_atrule_set_font_faces_in()`, `_feature_values_in()`, `_palette_values_in()`,
+`_color_profile_in()`, `_counter_style_in()` and `gtext_css_atrule_set_keyframes_in()`: each searches the set and then its parents, stops at the first tree that has the name (a family that a shadow
+tree defines is not completed by the faces or the feature values of the document's family of the same name), and says the context of the set it was found in. The `extends` and `fallback` names of
+a counter style are references of the tree the rule is in and are resolved the same way. The tree scope whose names a computed value refers to is
+`gtext_css_computed_declaration_context(style, property)`: the context of the declaration that gave the value (`font-family`, `list-style-type`, `font-palette`, a `color()`'s profile), which an inherited
+value keeps, so that an element of a shadow tree that inherits `font-family` from the document's `body` finds the document's `@font-face` and one that an outer tree's `::part()` rule styles finds
+the outer tree's. `@position-try` names are not searched up the trees: the pinned drafts do not say they are tree-scoped.
+
 ## Limits
 
 `max_descriptors` and `max_children` bound a rule, `max_list` the lists it unfolds; the set has `max_rules` and `max_rule_depth`. A limit is a status with no partial result.

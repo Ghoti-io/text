@@ -38,4 +38,12 @@ keyframes-scope-parent-sets-not-linked	cssom_index.c	        st = gtext_css_atru
 keyframes-scope-declarations-in-the-callers-tree	css_anim_sample.c	    css_block_set_context_since(b, mark, e->kf_context);	    css_block_set_context_since(b, mark, 0);	scope
 keyframes-scope-animation-name-tree-not-recorded	css_compute.c	    st->style->animation_context = it.context;	    st->style->animation_context = 0;	scope
 keyframes-scope-one-set-for-every-tree	cssom_index.c	    if (c->v[i].context == scope->context) {\n      slot = &c->v[i];	    if (1) {\n      slot = &c->v[i];	scope
-keyframes-scope-found-in-the-wrong-tree	css_atrule_set.c	        *context = s->opt.context;	        *context = 0;	atruleset
+keyframes-scope-found-in-the-wrong-tree	css_atrule_set.c	        *context = s->opt.context;\n      }\n      return s->ents[s->frames[i].entry].typed;	        *context = 0;\n      }\n      return s->ents[s->frames[i].entry].typed;	atruleset
+fontface-scope-search-stops-at-the-own-tree	css_atrule_set.c	    const long last = ref_last(s->faces, s->nfaces, key, kl, "", 0);\n    if (last < 0) {\n      continue;	    const long last = ref_last(s->faces, s->nfaces, key, kl, "", 0);\n    if (last < 0) {\n      return 0;	atruleset
+fontface-scope-found-in-the-wrong-tree	css_atrule_set.c	      *context = s->opt.context;\n    }\n    return total;	      *context = 0;\n    }\n    return total;	atruleset
+counter-style-extends-not-searched-above	css_atrule_set.c	      ext[i] = nm && nm->data && succ[i] < 0 ? counter_above(s, nm->data, nm->length) : NULL;	      ext[i] = NULL;	atruleset
+counter-style-set-parent-does-not-resolve-again	css_atrule_set.c	  return s->frozen ? resolve_counters(s) : GTEXT_CSS_OK;	  return GTEXT_CSS_OK;	atruleset
+counter-style-resolve-keeps-what-it-wrote-before	css_atrule_set.c	    c->extends_cycle = false;\n    c->fallback_cycle = false;\n    c->base = NULL;\n    c->fallback_style = NULL;\n		atruleset
+computed-context-not-inherited	css_compute.c	  if (*set && st->parent && st->parent->vals[id - 1] == *set) {\n    context = gtext_css_computed_declaration_context(st->parent, id);\n  }\n		scope
+computed-context-of-a-declaration-not-recorded	css_compute.c	  return status == GTEXT_CSS_OK ? context_record(st, id, out, it.context) : status;	  return status == GTEXT_CSS_OK ? context_record(st, id, out, 0) : status;	scope
+computed-context-of-a-logical-member-not-recorded	css_compute.c	      if (member != deciding) {\n        const GTEXT_CSS_Status cs = context_store(	      if (0 && member != deciding) {\n        const GTEXT_CSS_Status cs = context_store(	scope

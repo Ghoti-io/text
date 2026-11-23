@@ -303,6 +303,7 @@ void gtext_css_computed_free(GTEXT_CSS_Computed_Style * style) {
   gtext_css_value_set_free(style->root.family);
   gtext_css_value_set_free(style->root.line_height);
   gtext_allocator_free(&a, style->vals);
+  gtext_allocator_free(&a, style->decl_context);
   gtext_allocator_free(&a, style);
 }
 
@@ -400,6 +401,14 @@ const GTEXT_CSS_Value * gtext_css_computed_root(const GTEXT_CSS_Computed_Style *
 
 uint32_t gtext_css_computed_animation_context(const GTEXT_CSS_Computed_Style * style) {
   return style ? style->animation_context : 0;
+}
+
+uint32_t gtext_css_computed_declaration_context(const GTEXT_CSS_Computed_Style * style, GTEXT_CSS_Property_Id property) {
+  if (!style || !style->decl_context) {
+    return 0;
+  }
+  const size_t i = prop_index(style, property);
+  return i < style->n ? style->decl_context[i] : 0;
 }
 
 GTEXT_CSS_Flow gtext_css_computed_flow(const GTEXT_CSS_Computed_Style * style) {
@@ -1663,12 +1672,45 @@ static GTEXT_CSS_Status compute_pending(css_state * st, GTEXT_CSS_Property_Id id
   return status;
 }
 
+/// Keep the context of the tree scope whose tree-scoped names the value of `id` refers to: "A tree-scoped reference ... captures the root of the element hosting the stylesheet that the property is
+/// declared in ... This root reference stays with the tree-scoped reference as it is inherited" (CSS Shadow Module 1). The table is made when the first context that is not 0 is kept, so a document
+/// with no shadow tree allocates nothing.
+static GTEXT_CSS_Status context_store(css_state * st, GTEXT_CSS_Property_Id id, uint32_t context) {
+  GTEXT_CSS_Computed_Style * style = st->style;
+  if (!style->decl_context) {
+    if (context == 0) {
+      return GTEXT_CSS_OK;
+    }
+    style->decl_context = gtext_allocator_calloc(&style->alloc, style->n ? style->n : 1, sizeof *style->decl_context);
+    if (!style->decl_context) {
+      return css_st_fail(st, GTEXT_CSS_E_OOM, st->cc->meta[id - 1].name, "the table of the tree scopes of the values could not be allocated");
+    }
+  }
+  style->decl_context[id - 1] = context;
+  return GTEXT_CSS_OK;
+}
+
+/// The value `set` was made for `id` from a declaration of the context `declared` (0 when from none): a value that is the parent's own, retained, keeps the context the parent's has.
+static GTEXT_CSS_Status context_record(css_state * st, GTEXT_CSS_Property_Id id, GTEXT_CSS_Value_Set ** set, uint32_t declared) {
+  uint32_t context = declared;
+  if (*set && st->parent && st->parent->vals[id - 1] == *set) {
+    context = gtext_css_computed_declaration_context(st->parent, id);
+  }
+  const GTEXT_CSS_Status status = context_store(st, id, context);
+  if (status != GTEXT_CSS_OK) {
+    gtext_css_value_set_free(*set);
+    *set = NULL;
+  }
+  return status;
+}
+
 /// Compute the value of `id` from the declaration `src` (or from nothing), into `*out`.
 static GTEXT_CSS_Status compute_from_source(css_state * st, GTEXT_CSS_Property_Id id, css_source src, GTEXT_CSS_Value_Set ** out) {
   const css_pmeta * m = &st->cc->meta[id - 1];
   *out = NULL;
   if (src.kind == SRC_NONE) {
-    return m->inherited ? inherit_value(st, id, out) : initial_value(st, id, out);
+    const GTEXT_CSS_Status none = m->inherited ? inherit_value(st, id, out) : initial_value(st, id, out);
+    return none == GTEXT_CSS_OK ? context_record(st, id, out, 0) : none;
   }
   GTEXT_CSS_Declaration_Item it;
   if (!gtext_css_block_item(st->block, src.index, &it)) {
@@ -1693,7 +1735,7 @@ static GTEXT_CSS_Status compute_from_source(css_state * st, GTEXT_CSS_Property_I
     break;
   }
   st->decl_context = outer;
-  return status;
+  return status == GTEXT_CSS_OK ? context_record(st, id, out, it.context) : status;
 }
 
 static void set_entry(css_state * st, GTEXT_CSS_Property_Id id, GTEXT_CSS_Value_Set * set) {
@@ -1769,6 +1811,13 @@ static GTEXT_CSS_Status compute_group(css_state * st, GTEXT_CSS_Property_Id id) 
     gtext_css_registry_property_info(st->cc->registry, member, &mi);
     css_logical_describe(g->name, mi.name, mi.name_length, &ml);
     if (css_logical_slot_of(&ml, &st->style->flow) == slot && !st->done[member - 1]) {
+      if (member != deciding) {
+        const GTEXT_CSS_Status cs = context_store(st, member, gtext_css_computed_declaration_context(st->style, deciding));
+        if (cs != GTEXT_CSS_OK) {
+          gtext_css_value_set_free(set);
+          return cs;
+        }
+      }
       if (member != deciding && st->cc->meta[member - 1].algo == GTEXT_CSS_ALGO_POSITION_AXIS && st->cc->meta[deciding - 1].algo == GTEXT_CSS_ALGO_POSITION_AXIS &&
           dl.logical != ml.logical) {
         /* the members write the origin keyword in their own words (`left` / `start`): the same physical side, said in the member's */

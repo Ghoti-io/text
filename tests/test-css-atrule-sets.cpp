@@ -441,3 +441,147 @@ TEST(CssAtruleSetScoped, AnAnimationNameIsLookedUpInTheSetOfItsTreeAndThenThoseA
     delete p;
   }
 }
+
+// The other global names of CSS Shadow Module 1's list ("@font-face, @font-feature-values, @counter-style, @color-profile, @font-palette-values") are looked up the same way as `@keyframes`:
+// the tree scope's own names first, then those of the scopes above it; a name the nearer tree has hides the one above whatever it holds.
+namespace {
+
+struct Scopes {
+  Conds cd;
+  std::vector<css_test::Parsed *> keep;
+  std::vector<GTEXT_CSS_Atrule_Set *> sets;
+  GTEXT_CSS_Atrule_Set * make(const char * css, uint32_t context, bool freeze = true) {
+    GTEXT_CSS_Atrule_Set_Options o = gtext_css_atrule_set_options_default();
+    o.conditions = cd.c;
+    o.context = context;
+    GTEXT_CSS_Atrule_Set * set = nullptr;
+    EXPECT_EQ(gtext_css_atrule_set_new(R(), &o, &set), GTEXT_CSS_OK);
+    auto * p = new css_test::Parsed();
+    css_test::parse_into(*p, gtext_css_parse_stylesheet, css);
+    keep.push_back(p);
+    EXPECT_EQ(gtext_css_atrule_set_add_tree(set, p->tree), GTEXT_CSS_OK);
+    if (freeze) {
+      EXPECT_EQ(gtext_css_atrule_set_freeze(set), GTEXT_CSS_OK);
+    }
+    sets.push_back(set);
+    return set;
+  }
+  ~Scopes() {
+    for (auto * s : sets) {
+      gtext_css_atrule_set_free(s);
+    }
+    for (auto * p : keep) {
+      delete p;
+    }
+  }
+};
+
+}  // namespace
+
+TEST(CssAtruleSetScoped, AFontFamilyIsLookedUpInTheNearestTreeThatDefinesItAndTheFacesAreNotMerged) {
+  Scopes sc;
+  GTEXT_CSS_Atrule_Set * doc = sc.make("@font-face { font-family: foo; src: local(doc); font-weight: 400 } @font-face { font-family: only-doc; src: local(d) }", 0);
+  GTEXT_CSS_Atrule_Set * mid = sc.make("@font-face { font-family: foo; src: local(mid); font-weight: 700 } @font-face { font-family: only-mid; src: local(m) }", 3);
+  GTEXT_CSS_Atrule_Set * low = sc.make("@font-face { font-family: only-low; src: local(l) }", 7);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, doc), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(low, mid), GTEXT_CSS_OK);
+  char key[32];
+  const GTEXT_CSS_Font_Face * faces[4];
+  uint32_t context = 99;
+  size_t kn = gtext_css_atrule_set_family_key("foo", 3, key, sizeof key);
+  ASSERT_EQ(gtext_css_atrule_set_font_faces_in(low, key, kn, faces, 4, &context), 1u);
+  EXPECT_EQ(faces[0]->weight_min, 700) << "the nearest tree that has the family: the middle one's face, not the document's";
+  EXPECT_EQ(context, 3u);
+  ASSERT_EQ(gtext_css_atrule_set_font_faces_in(doc, key, kn, faces, 4, &context), 1u);
+  EXPECT_EQ(faces[0]->weight_min, 400);
+  EXPECT_EQ(context, 0u);
+  kn = gtext_css_atrule_set_family_key("only-doc", 8, key, sizeof key);
+  ASSERT_EQ(gtext_css_atrule_set_font_faces_in(low, key, kn, faces, 4, &context), 1u);
+  EXPECT_EQ(context, 0u) << "two trees up";
+  EXPECT_EQ(gtext_css_atrule_set_font_faces(low, key, kn, nullptr, 0), 1u) << "the plain find searches the same way, and a NULL buffer only counts";
+  kn = gtext_css_atrule_set_family_key("only-low", 8, key, sizeof key);
+  EXPECT_EQ(gtext_css_atrule_set_font_faces(doc, key, kn, faces, 4), 0u) << "not downwards";
+  context = 99;
+  EXPECT_EQ(gtext_css_atrule_set_font_faces_in(low, "nope", 4, faces, 4, &context), 0u);
+  EXPECT_EQ(context, 99u) << "the context is written when something is found";
+}
+
+TEST(CssAtruleSetScoped, FeatureValuesPalettesAndProfilesAreLookedUpInTheNearestTree) {
+  Scopes sc;
+  GTEXT_CSS_Atrule_Set * doc = sc.make("@font-feature-values A { @styleset { nice: 1; doc: 9 } } @font-palette-values --p { font-family: A; base-palette: 1 } "
+                                       "@color-profile --c { src: url(a.icc) } @color-profile --d { src: url(d.icc) } @font-feature-values Z { @swash { z: 1 } }", 0);
+  GTEXT_CSS_Atrule_Set * mid = sc.make("@font-feature-values A { @styleset { nice: 2 } } @font-palette-values --p { font-family: A; base-palette: 2 } @color-profile --c { src: url(b.icc) }", 3);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, doc), GTEXT_CSS_OK);
+  uint32_t context = 99;
+  const GTEXT_CSS_Feature_Values * v = gtext_css_atrule_set_feature_values_in(mid, "a", 1, &context);
+  ASSERT_NE(v, nullptr);
+  EXPECT_EQ(context, 3u);
+  ASSERT_EQ(v->value_count[GTEXT_CSS_FEATURE_STYLESET], 1u) << "the document's `doc` is not merged into the nearer tree's values";
+  EXPECT_EQ(v->values[GTEXT_CSS_FEATURE_STYLESET][0].values[0], 2u);
+  v = gtext_css_atrule_set_feature_values_in(mid, "z", 1, &context);
+  ASSERT_NE(v, nullptr);
+  EXPECT_EQ(context, 0u);
+  const GTEXT_CSS_Palette_Values * p = gtext_css_atrule_set_palette_values_in(mid, "--p", 3, "a", 1, &context);
+  ASSERT_NE(p, nullptr);
+  EXPECT_EQ(p->base_index, 2u);
+  EXPECT_EQ(context, 3u);
+  EXPECT_EQ(gtext_css_atrule_set_palette_values(doc, "--p", 3, "a", 1)->base_index, 1u);
+  EXPECT_EQ(gtext_css_atrule_set_palette_values_in(mid, "--p", 3, "b", 1, &context), nullptr) << "the family is part of the key";
+  const GTEXT_CSS_Color_Profile * c = gtext_css_atrule_set_color_profile_in(mid, "--c", 3, &context);
+  ASSERT_NE(c, nullptr);
+  EXPECT_EQ(context, 3u);
+  EXPECT_NE(c, gtext_css_atrule_set_color_profile(doc, "--c", 3));
+  ASSERT_NE(gtext_css_atrule_set_color_profile_in(mid, "--d", 3, &context), nullptr);
+  EXPECT_EQ(context, 0u);
+  EXPECT_EQ(gtext_css_atrule_set_color_profile(doc, "--nope", 6), nullptr);
+}
+
+TEST(CssAtruleSetScoped, ACounterStyleAndTheNamesItExtendsAreLookedUpInTheTreeAndThoseAbove) {
+  Scopes sc;
+  GTEXT_CSS_Atrule_Set * doc = sc.make("@counter-style base { system: alphabetic; symbols: x y } @counter-style hop { system: extends base } @counter-style loop-a { system: extends loop-b } "
+                                       "@counter-style loop-b { system: extends loop-a } @counter-style plain { system: cyclic; symbols: o; fallback: base }", 0);
+  /* a shadow tree's `extends` and `fallback` name styles it does not define: those of the document, as a reference is searched up the trees */
+  GTEXT_CSS_Atrule_Set * mid = sc.make("@counter-style up { system: extends hop; suffix: \"!\" } @counter-style fb { system: cyclic; symbols: a; fallback: plain } "
+                                       "@counter-style local { system: extends mine } @counter-style mine { system: numeric; symbols: 0 1 } @counter-style base { system: fixed; symbols: q }"
+                                       " @counter-style shadows { system: extends base } @counter-style nowhere { system: extends not-defined-anywhere }", 3);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, doc), GTEXT_CSS_OK);
+  uint32_t context = 99;
+  const GTEXT_CSS_Counter_Style * up = gtext_css_atrule_set_counter_style_in(mid, "up", 2, &context);
+  ASSERT_NE(up, nullptr);
+  EXPECT_EQ(context, 3u);
+  EXPECT_EQ(up->resolved_system, GTEXT_CSS_COUNTER_ALPHABETIC) << "extends hop, a style of the document, which extends the document's base";
+  ASSERT_NE(up->base, nullptr);
+  EXPECT_EQ(S(up->base->name), "base");
+  EXPECT_EQ(up->base, gtext_css_atrule_set_counter_style(doc, "base", 4)) << "the document's base: `hop` was resolved in the document's tree";
+  const GTEXT_CSS_Counter_Style * fb = gtext_css_atrule_set_counter_style(mid, "fb", 2);
+  ASSERT_NE(fb, nullptr);
+  EXPECT_EQ(fb->fallback_style, gtext_css_atrule_set_counter_style(doc, "plain", 5));
+  const GTEXT_CSS_Counter_Style * local = gtext_css_atrule_set_counter_style(mid, "local", 5);
+  ASSERT_NE(local, nullptr);
+  EXPECT_EQ(local->resolved_system, GTEXT_CSS_COUNTER_NUMERIC);
+  EXPECT_EQ(local->base, gtext_css_atrule_set_counter_style(mid, "mine", 4));
+  const GTEXT_CSS_Counter_Style * shadows = gtext_css_atrule_set_counter_style(mid, "shadows", 7);
+  ASSERT_NE(shadows, nullptr);
+  EXPECT_EQ(shadows->resolved_system, GTEXT_CSS_COUNTER_FIXED) << "a name the nearer tree defines hides the document's";
+  EXPECT_EQ(shadows->base, gtext_css_atrule_set_counter_style(mid, "base", 4));
+  const GTEXT_CSS_Counter_Style * nowhere = gtext_css_atrule_set_counter_style(mid, "nowhere", 7);
+  ASSERT_NE(nowhere, nullptr);
+  EXPECT_EQ(nowhere->resolved_system, GTEXT_CSS_COUNTER_NUMERIC);
+  EXPECT_EQ(nowhere->base, nullptr);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style_in(mid, "loop-a", 6, &context), gtext_css_atrule_set_counter_style(doc, "loop-a", 6));
+  EXPECT_EQ(context, 0u);
+  EXPECT_TRUE(gtext_css_atrule_set_counter_style(doc, "loop-a", 6)->extends_cycle);
+  /* the parent given after the freeze resolves what the set names above it; giving none again takes it back */
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, nullptr), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(mid, "up", 2)->resolved_system, GTEXT_CSS_COUNTER_NUMERIC) << "no parent: `hop` is not defined";
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(mid, "up", 2)->base, nullptr);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(mid, "fb", 2)->fallback_style, nullptr);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(mid, "shadows", 7)->resolved_system, GTEXT_CSS_COUNTER_FIXED);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(mid, doc), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(mid, "up", 2)->resolved_system, GTEXT_CSS_COUNTER_ALPHABETIC);
+  /* a set that is not frozen has no names and the search goes on to its parent */
+  GTEXT_CSS_Atrule_Set * raw = sc.make("@counter-style hidden { system: cyclic; symbols: z }", 9, false);
+  ASSERT_EQ(gtext_css_atrule_set_set_parent(raw, mid), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(raw, "hidden", 6), nullptr);
+  EXPECT_EQ(gtext_css_atrule_set_counter_style(raw, "up", 2), gtext_css_atrule_set_counter_style(mid, "up", 2));
+}
