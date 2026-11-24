@@ -8,3 +8,4 @@ typed	test-css-typed-numeric.cpp
 typed-reify	test-css-typed-reify.cpp
 typed-parse	test-css-typed-parse.cpp
 typed-transform	test-css-typed-transform.cpp
+typed-color	test-css-typed-color.cpp

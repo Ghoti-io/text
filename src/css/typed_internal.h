@@ -54,6 +54,9 @@ GTEXT_INTERNAL_API GTEXT_CSS_Status typed_rectify(const GTEXT_Allocator * alloca
 /// The serialization of a transform value or component (typed_transform.c); the text is allocated with the value's allocator.
 GTEXT_INTERNAL_API GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * value, char ** out, size_t * length);
 
+/// The serialization of a color value (typed_color.c); the text is allocated with the value's allocator.
+GTEXT_INTERNAL_API GTEXT_CSS_Status typed_color_serialize(const GTEXT_Typed_Value * value, char ** out, size_t * length);
+
 /// A new value of `kind` with one reference (typed_numeric.c).
 GTEXT_INTERNAL_API GTEXT_Typed_Value * typed_node_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind);
 

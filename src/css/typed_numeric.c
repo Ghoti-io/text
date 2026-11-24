@@ -1371,6 +1371,9 @@ GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** 
   if (value->kind >= GTEXT_TYPED_TRANSFORM && value->kind <= GTEXT_TYPED_MATRIX) {
     return typed_transform_serialize(value, out, length);
   }
+  if (value->kind >= GTEXT_TYPED_RGB && value->kind <= GTEXT_TYPED_COLOR) {
+    return typed_color_serialize(value, out, length);
+  }
   sbuf b = {&value->alloc, NULL, 0, 0, false};
   if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE || value->kind == GTEXT_TYPED_IMAGE) {
     sb_put(&b, value->text, value->text_length);

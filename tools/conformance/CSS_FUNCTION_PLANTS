@@ -116,3 +116,15 @@ typed-transform-empty-list-allowed	typed_transform.c	  if (count == 0) {\n    re
 typed-matches-percent-hint-ignored	typed_numeric.c	    hint = t.percent_hint == -1 || (percentages && t.percent_hint == (int32_t)base);	    hint = true;	typed-transform
 typed-reify-scale-one-argument-not-repeated	typed_reify.c	      ny = (GTEXT_Typed_Numberish){0, n > 1 ? v[1] : v[0]};	      ny = (GTEXT_Typed_Numberish){0, n > 1 ? v[1] : one};	typed-transform
 typed-reify-transform-as-style-value	typed_reify.c	memcmp(property, "transform", 9) == 0) {	0 && memcmp(property, "transform", 9) == 0) {	typed-transform
+typed-color-number-channel-not-a-percentage	typed_color.c	    case R_PERCENT: return gtext_typed_unit_new(a, c->number * 100, "percent", 7, out);	    case R_PERCENT: return gtext_typed_unit_new(a, c->number, "percent", 7, out);	typed-color
+typed-color-any-keyword-is-none	typed_color.c	    if (!is_none_text(c->text, c->length)) {\n      return GTEXT_CSS_E_SYNTAX;	    if (0) {\n      return GTEXT_CSS_E_SYNTAX;	typed-color
+typed-color-hwb-hue-takes-a-number	typed_color.c	  return !c || c->kind != GTEXT_TYPED_CHANNEL_VALUE || !c->value || !gtext_typed_is_numeric(c->value) ? GTEXT_CSS_E_TYPE_ERROR : GTEXT_CSS_OK;	  return c ? GTEXT_CSS_OK : GTEXT_CSS_E_TYPE_ERROR;	typed-color
+typed-color-default-alpha-is-zero	typed_color.c	gtext_typed_unit_new(allocator, 100, "percent", 7, &items[3]);	gtext_typed_unit_new(allocator, 0, "percent", 7, &items[3]);	typed-color
+typed-color-percent-channel-takes-a-number	typed_color.c	kind == R_PERCENT ? percent :	kind == R_PERCENT ? percent || number :	typed-color
+typed-color-channel-set-past-end-is-a-type-error	typed_color.c	  if (index > n) {\n    return GTEXT_CSS_E_RANGE_ERROR;	  if (index > n) {\n    return GTEXT_CSS_E_TYPE_ERROR;	typed-color
+typed-color-parse-alpha-not-a-percentage	typed_color.c	return gtext_typed_unit_new(a, c->alpha.value * 100, "percent", 7, out);	return gtext_typed_unit_new(a, c->alpha.value, "percent", 7, out);	typed-color
+typed-color-parse-hue-number-without-unit	typed_color.c	case GTEXT_CSS_COMP_NUMBER: return hue ? 	case GTEXT_CSS_COMP_NUMBER: return false ? 	typed-color
+typed-color-parse-system-color-as-style-value	typed_color.c	      return gtext_typed_keyword_new(a, c->name.data, c->name.length, out);	      return style_of_color(a, c, out);	typed-color
+typed-color-parse-not-a-color-is-invalid	typed_color.c	  if (st == GTEXT_CSS_OK && !valid) {\n    st = GTEXT_CSS_E_SYNTAX;	  if (st == GTEXT_CSS_OK && !valid) {\n    st = GTEXT_CSS_E_INVALID;	typed-color
+typed-color-serialization-alpha-always	typed_color.c	  if (!(alpha->kind == GTEXT_TYPED_UNIT	  if (0 && !(alpha->kind == GTEXT_TYPED_UNIT	typed-color
+typed-color-serialization-drops-the-space	typed_color.c	    put(&t, v->items[0]->text, v->items[0]->text_length);\n	    (void)v->items[0];\n	typed-color

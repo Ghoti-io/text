@@ -31,6 +31,7 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_reify_all()`, `gtext_typed_list_free()` | The iterations of a list-valued longhand, one value for each item of its top-level comma list (`getAll()`). |
 | `gtext_typed_parse()` | `CSSStyleValue.parse()` and `parseAll()`: "parse a CSSStyleValue". |
 | `gtext_typed_translate_new()`, `_rotate_new()`, `_rotate3d_new()`, `_scale_new()`, `_skew_new()`, `_perspective_new()`, `_matrix_new()`, `gtext_typed_transform_new()` and their accessors, `gtext_typed_to_matrix()` | `CSSTransformValue` and the `CSSTransformComponent`s with the draft's constructors and checks, `is2D`, `toMatrix()` and the serialization. |
+| `gtext_typed_color_new()`, `gtext_typed_color_function_new()`, `gtext_typed_color_parse()` and their accessors | `CSSColorValue` and its subclasses (`CSSRGB`, `CSSHSL`, `CSSHWB`, `CSSLab`, `CSSLCH`, `CSSOKLab`, `CSSOKLCH`, `CSSColor`): the draft's rectification of the channels, `CSSColorValue.parse()`. |
 | `gtext_typed_numeric_matches()` | "`CSSNumericValue` match": whether a value matches `<length>`, `<angle>`, `<percentage>`, `<number>`... |
 | `gtext_typed_image_new()` | A `CSSImageValue`: opaque, the serialization of the `<image>` ("reify an image" and "reify a url"). |
 
@@ -69,6 +70,17 @@ true; a length that is not in a unit compatible with `px` is a `TypeError`. A ze
 draft's, except that `rotate3d()` has a space before the angle as in every other list (the draft's text has none; the pinned `cssTransformValue.tentative.html` has one). A calculation that the math objects
 have no class for (`sibling-index()`) makes the whole value a plain `CSSStyleValue`.
 
+# Colors
+
+The properties' own values of type `<color>` are plain `CSSStyleValue`s in this level (the draft's rules for `color` and `background-color` say so, and the pinned pages `color.html` and
+`background-color.html` mark `<color>` unsupported), `currentcolor` excepted. The color classes are what a script builds, and what `CSSColorValue.parse()` returns. A channel is rectified as the draft says
+(a number is 100 times its value as a percentage for a `CSSColorRGBComp` and a `CSSColorPercent`, a number for a `CSSColorNumber`, degrees for a `CSSColorAngle`; `none` is the one keyword, in any case);
+a channel of the wrong type is a `SyntaxError`, also for an angle, where the draft's last step says `TypeError` and the pinned pages say `SyntaxError`, and the hue of a `CSSHWB` is a `CSSNumericValue` by
+its IDL, so a number or a string there is a `TypeError`. The draft has no stringifiers for the classes ("Issue: TODO add stringifiers"): they are written as the function with the channels separated by
+spaces and the alpha after a slash, left out at 100%. Parsing reifies `rgb()`, a hex color, a named color and `transparent` as `CSSRGB` (the channels as written, the alpha as a percentage), `hsl()`, `hwb()`,
+`lab()`, `lch()`, `oklab()` and `oklch()` as their class (a hue written as a number is degrees), `color()` as `CSSColor`, the other keywords as a keyword value in lower case, and a color with no class
+(`color-mix()`, a relative color, a custom color space) as a plain `CSSStyleValue`.
+
 # What is not here yet
 
-The color classes, the property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.
+The property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.

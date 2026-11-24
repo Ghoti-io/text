@@ -79,7 +79,15 @@ typedef enum {
   GTEXT_TYPED_SKEWX,       ///< `CSSSkewX`.
   GTEXT_TYPED_SKEWY,       ///< `CSSSkewY`.
   GTEXT_TYPED_PERSPECTIVE, ///< `CSSPerspective`.
-  GTEXT_TYPED_MATRIX       ///< `CSSMatrixComponent`.
+  GTEXT_TYPED_MATRIX,      ///< `CSSMatrixComponent`.
+  GTEXT_TYPED_RGB,         ///< `CSSRGB` (kinds _RGB to _COLOR are the `CSSColorValue`s).
+  GTEXT_TYPED_HSL,         ///< `CSSHSL`.
+  GTEXT_TYPED_HWB,         ///< `CSSHWB`.
+  GTEXT_TYPED_LAB,         ///< `CSSLab`.
+  GTEXT_TYPED_LCH,         ///< `CSSLCH`.
+  GTEXT_TYPED_OKLAB,       ///< `CSSOKLab`.
+  GTEXT_TYPED_OKLCH,       ///< `CSSOKLCH`.
+  GTEXT_TYPED_COLOR        ///< `CSSColor`: the `color()` function.
 } GTEXT_Typed_Kind;
 
 /** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
@@ -279,6 +287,57 @@ GTEXT_API GTEXT_CSS_Status gtext_typed_matrix_set(GTEXT_Typed_Value * component,
  * compatible with `px` (`em`, a percentage), as the draft says.
  */
 GTEXT_API GTEXT_CSS_Status gtext_typed_to_matrix(const GTEXT_Typed_Value * value, double m[16], bool * is_2d);
+
+/* ---- CSSColorValue and its subclasses ------------------------------------------------------------------------------------------------------------ */
+
+/** @brief The kinds of a color value are GTEXT_TYPED_RGB (`CSSRGB`), _HSL, _HWB, _LAB, _LCH, _OKLAB, _OKLCH and _COLOR (`CSSColor`, the `color()` function). */
+GTEXT_API bool gtext_typed_is_color(const GTEXT_Typed_Value * value);
+
+/** @brief What a color channel argument is: a number, a string (a `CSSKeywordish`) or a value (a numeric or keyword value); the unions of the draft's `CSSColorRGBComp`, `CSSColorPercent`, `CSSColorNumber` and `CSSColorAngle`. */
+typedef enum { GTEXT_TYPED_CHANNEL_NUMBER = 0, GTEXT_TYPED_CHANNEL_STRING, GTEXT_TYPED_CHANNEL_VALUE } GTEXT_Typed_Channel_Kind;
+
+typedef struct {
+  GTEXT_Typed_Channel_Kind kind;
+  double number;          ///< NUMBER.
+  const char * text;      ///< STRING: not terminated.
+  size_t length;
+  GTEXT_Typed_Value * value; ///< VALUE: retained when the color is made.
+} GTEXT_Typed_Channel;
+
+/**
+ * @brief The constructors of the color classes: `new CSSRGB(r, g, b, alpha)`, `CSSHSL(h, s, l, alpha)`, `CSSHWB(h, w, b, alpha)`, `CSSLab(l, a, b, alpha)`, `CSSLCH(l, c, h, alpha)`,
+ * `CSSOKLab(l, a, b, alpha)` and `CSSOKLCH(l, c, h, alpha)` (`kind` _RGB to _OKLCH). Each channel is "rectified" as the draft says (a number is a percentage of 100 times its value for a
+ * `CSSColorRGBComp`, `CSSColorPercent`; a number for a `CSSColorNumber`; degrees for a `CSSColorAngle`; `none` is the one keyword). `alpha` NULL is 1 (100%).
+ *
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_SYNTAX for a channel of the wrong type (a missing one, a keyword that is not `none`, a numeric value of another type: the pinned pages expect it for an angle too,
+ * where the draft's last step says TypeError); GTEXT_CSS_E_TYPE_ERROR for a `CSSHWB` hue that is not a numeric value (its IDL type is `CSSNumericValue`).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind, const GTEXT_Typed_Channel * c0, const GTEXT_Typed_Channel * c1, const GTEXT_Typed_Channel * c2,
+    const GTEXT_Typed_Channel * alpha, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSColor(colorSpace, channels, alpha)`: the space a keyword (string or keyword value), the channels `CSSColorPercent`s. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_function_new(const GTEXT_Allocator * allocator, const GTEXT_Typed_Channel * color_space, const GTEXT_Typed_Channel * channels, size_t count,
+    const GTEXT_Typed_Channel * alpha, GTEXT_Typed_Value ** out);
+
+/** @brief The channel at a slot (0 to 2; 3 is the alpha) of a color (borrowed), or NULL: for a `CSSColor` the slots are its channels from 0 and 3 is still the alpha. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_color_get(const GTEXT_Typed_Value * color, size_t slot);
+
+/** @brief The setter of a channel: rectified as by the constructor; the same errors. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_set(GTEXT_Typed_Value * color, size_t slot, const GTEXT_Typed_Channel * value);
+
+/** @brief `CSSColor.colorSpace` (a keyword value, borrowed) and its setter; `channels.length`; set at an index (appending at the length) and delete at an index. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_color_space(const GTEXT_Typed_Value * color);
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_set_space(GTEXT_Typed_Value * color, const GTEXT_Typed_Channel * color_space);
+GTEXT_API size_t gtext_typed_color_channel_count(const GTEXT_Typed_Value * color);
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_channel_set(GTEXT_Typed_Value * color, size_t index, const GTEXT_Typed_Channel * value);
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_channel_delete(GTEXT_Typed_Value * color, size_t index);
+
+/**
+ * @brief `CSSColorValue.parse(cssText)`: the text read as a `<color>` and reified ("reify a color value"): `rgb()`, `rgba()`, a hex color, a named color and `transparent` are a `CSSRGB` (the channels as written, the
+ * alpha as a percentage), `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()` and `oklch()` the class of the function, `color()` a `CSSColor`, `currentcolor` and the system colors a keyword value (lower case),
+ * and a color that has no class (`color-mix()`, a relative color) a plain `CSSStyleValue`. GTEXT_CSS_E_SYNTAX for text that is not a color.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_color_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
 
 /**
  * @brief "Reify" the value a declaration has (css_property.h: the result of parsing it, or the value of a computed style) as the Typed OM object the draft says its property gets
