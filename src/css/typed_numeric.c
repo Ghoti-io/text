@@ -29,6 +29,8 @@
 #include <string.h>
 
 #include <ghoti.io/math/decimal.h>
+#include <ghoti.io/text/css/css_math.h>
+#include <ghoti.io/text/css/css_parse.h>
 #include <ghoti.io/text/css/css_typed.h>
 #include <ghoti.io/text/css/css_value.h>
 
@@ -1293,6 +1295,110 @@ static bool is_ws(char c) {
   return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f';
 }
 
+/// A node of the simplified calculation tree as a Typed OM value ("reify a math expression"); anything the draft has no class for (`sin()`, `round()`, `sign()`...) is a SyntaxError.
+static GTEXT_CSS_Status reify_math_node(const GTEXT_Allocator * a, const GTEXT_CSS_Math_Node * n, size_t depth, GTEXT_Typed_Value ** out) {
+  if (depth > TYPED_MAX_DEPTH) {
+    return GTEXT_CSS_E_LIMIT_MATH_NODES;
+  }
+  GTEXT_Typed_Kind kind;
+  switch (n->op) {
+  case GTEXT_CSS_MATH_NUMBER:
+    return gtext_typed_unit_new(a, n->value, "number", 6, out);
+  case GTEXT_CSS_MATH_PERCENT:
+    return gtext_typed_unit_new(a, n->value, "percent", 7, out);
+  case GTEXT_CSS_MATH_DIMENSION: {
+    const char * name = gtext_css_unit_name(n->unit);
+    return name ? gtext_typed_unit_new(a, n->value, name, strlen(name), out) : GTEXT_CSS_E_SYNTAX;
+  }
+  case GTEXT_CSS_MATH_SUM: kind = GTEXT_TYPED_SUM; break;
+  case GTEXT_CSS_MATH_PRODUCT: kind = GTEXT_TYPED_PRODUCT; break;
+  case GTEXT_CSS_MATH_NEGATE: kind = GTEXT_TYPED_NEGATE; break;
+  case GTEXT_CSS_MATH_INVERT: kind = GTEXT_TYPED_INVERT; break;
+  case GTEXT_CSS_MATH_MIN: kind = GTEXT_TYPED_MIN; break;
+  case GTEXT_CSS_MATH_MAX: kind = GTEXT_TYPED_MAX; break;
+  case GTEXT_CSS_MATH_CLAMP: kind = GTEXT_TYPED_CLAMP; break;
+  default:
+    return GTEXT_CSS_E_SYNTAX;
+  }
+  if (n->kid_count == 0 || n->kid_count > TYPED_MAX_TERMS) {
+    return GTEXT_CSS_E_SYNTAX;
+  }
+  GTEXT_Typed_Value ** kids = gtext_allocator_calloc(a, n->kid_count + 1, sizeof *kids);
+  if (!kids) {
+    return GTEXT_CSS_E_OOM;
+  }
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  for (size_t i = 0; i < n->kid_count && st == GTEXT_CSS_OK; i++) {
+    st = reify_math_node(a, n->kids[i], depth + 1, &kids[i]);
+    /* "Treat subtraction as instead being addition, with the RHS argument instead wrapped in a special negate node": the library's simplified tree folds the sign of a subtracted leaf
+       into its value, so a negative leaf after the first term of a sum is read as the subtraction it nearly always was (`calc(9em - 8px + 1vh)`: the pinned parse.tentative.html), which
+       reads `calc(1em + -8px)` the same way: the two are one tree after simplification. */
+    if (st == GTEXT_CSS_OK && kind == GTEXT_TYPED_SUM && i > 0 && kids[i]->kind == GTEXT_TYPED_UNIT && kids[i]->number < 0) {
+      GTEXT_Typed_Value * positive = kids[i];
+      positive->number = -positive->number;
+      GTEXT_Typed_Value * items[1] = {positive};
+      GTEXT_Typed_Value * wrapped = NULL;
+      st = math_make(a, GTEXT_TYPED_NEGATE, items, 1, false, &wrapped);
+      gtext_typed_release(positive);
+      kids[i] = st == GTEXT_CSS_OK ? wrapped : NULL;
+    }
+  }
+  if (st == GTEXT_CSS_OK) {
+    return math_make(a, kind, kids, n->kid_count, true, out);
+  }
+  free_array(a, kids, n->kid_count);
+  return st;
+}
+
+/// "reify a math expression" from the text of a math function (`calc()`, `min()`, `max()`, `clamp()`): the library's simplified calculation, which is what the pinned page parse.tentative.html reads
+/// (`calc(1px + 1in)` is `CSSMathSum(CSS.px(97))`), as objects; a calculation with a single value is a sum of that one value.
+static GTEXT_CSS_Status parse_math_function(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {
+  if (length == 0) {
+    return GTEXT_CSS_E_SYNTAX;
+  }
+  GTEXT_CSS_Parse_Options po = gtext_css_parse_options_default();
+  po.allocator = allocator;
+  GTEXT_CSS_Tree * tree = NULL;
+  GTEXT_CSS_Status st = gtext_css_parse_component_value(text, length, &po, &tree, NULL);
+  if (st == GTEXT_CSS_E_OOM || st == GTEXT_CSS_E_INVALID) {
+    return st;
+  }
+  if (st != GTEXT_CSS_OK || !tree || tree->value_count != 1 || tree->values[0].kind != GTEXT_CSS_VALUE_FUNCTION) {
+    gtext_css_tree_free(tree);
+    return st == GTEXT_CSS_OK || st == GTEXT_CSS_E_SYNTAX ? GTEXT_CSS_E_SYNTAX : st;
+  }
+  GTEXT_CSS_Math_Options mo = gtext_css_math_options_default();
+  mo.allocator = allocator;
+  GTEXT_CSS_Math * math = NULL;
+  bool valid = false;
+  st = gtext_css_math_parse(&tree->values[0], NULL, &mo, &valid, &math, NULL);
+  if (st != GTEXT_CSS_OK || !valid || !math || math->has_symbols) {
+    gtext_css_math_free(math);
+    gtext_css_tree_free(tree);
+    return st == GTEXT_CSS_OK ? GTEXT_CSS_E_SYNTAX : st;
+  }
+  GTEXT_Typed_Value * root = NULL;
+  st = reify_math_node(allocator ? allocator : gtext_allocator_default(), math->root, 1, &root);
+  const bool leaf = math->root->op == GTEXT_CSS_MATH_NUMBER || math->root->op == GTEXT_CSS_MATH_DIMENSION || math->root->op == GTEXT_CSS_MATH_PERCENT;
+  gtext_css_math_free(math);
+  gtext_css_tree_free(tree);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (leaf) {
+    const GTEXT_Allocator * al = allocator ? allocator : gtext_allocator_default();
+    GTEXT_Typed_Value ** items = gtext_allocator_malloc(al, sizeof *items);
+    if (!items) {
+      gtext_typed_release(root);
+      return GTEXT_CSS_E_OOM;
+    }
+    items[0] = root;
+    return math_make(allocator, GTEXT_TYPED_SUM, items, 1, true, out);
+  }
+  *out = root;
+  return GTEXT_CSS_OK;
+}
+
 GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {
   if (!out || (!text && length)) {
     return GTEXT_CSS_E_INVALID;
@@ -1306,6 +1412,7 @@ GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, co
   }
   /* <number-token>: [+-]? digits? (. digits)? ([eE] [+-]? digits)? with at least one digit before the exponent */
   const size_t start = i;
+  const size_t start0 = i;
   if (i < end && (text[i] == '+' || text[i] == '-')) {
     i++;
   }
@@ -1322,7 +1429,7 @@ GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, co
     }
   }
   if (digits == 0) {
-    return GTEXT_CSS_E_SYNTAX;
+    return parse_math_function(allocator, text + start0, end - start0, out);
   }
   if (i < end && (text[i] == 'e' || text[i] == 'E')) {
     size_t k = i + 1;

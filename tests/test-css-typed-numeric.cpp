@@ -408,12 +408,59 @@ TEST(TypedParse, ANumberAPercentageAndADimensionAreUnitValues) {
     V keep(v);
     EXPECT_EQ(str(keep), r.out) << r.text;
   }
-  const char * bad[] = {"", "px", "1px 2px", "1 + 2", "10lemon", "auto", "1dB", "calc(1px + 2px)", "1e", "--1"};
+  const char * bad[] = {"", "px", "1px 2px", "1 + 2", "10lemon", "auto", "1dB", "1e", "--1"};
   for (const char * t : bad) {
     GTEXT_Typed_Value * v = nullptr;
     const GTEXT_CSS_Status st = gtext_typed_numeric_parse(nullptr, t, strlen(t), &v);
     EXPECT_TRUE(st == GTEXT_CSS_E_SYNTAX) << t << " " << st;
     EXPECT_EQ(v, nullptr);
+  }
+}
+
+// parse.tentative.html: a calc() is read as the library simplifies it and reified ("reify a math expression"): a single value is a sum of one, compatible units are added (`calc(1px + 1in)` is
+// 97px), min(), max() and clamp() are their classes, a subtraction is a negate and a division an invert.
+TEST(TypedParse, ACalcIsTheSimplifiedCalculationAsObjects) {
+  struct Row {
+    const char * text;
+    const char * out;
+    const char * op;
+  };
+  const Row rows[] = {
+      {"calc(10px)", "calc(10px)", "sum"},
+      {"calc(1px + 1in)", "calc(97px)", "sum"},
+      {"calc(1px + 2em)", "calc(1px + 2em)", "sum"},
+      {"calc(9em - 8px + 1vh)", "calc(9em - 8px + 1vh)", "sum"},
+      {"calc(1 + 4)", "calc(5)", "sum"},
+      {"calc(2 * min(10px, 20%))", "calc(2 * min(10px, 20%))", "product"},
+      {"calc(9em - 8px + 1vh + (2 * min(10px, 20%)))", "calc(9em - 8px + 1vh + (2 * min(10px, 20%)))", "sum"},
+      {"min(10px, 10%)", "min(10px, 10%)", "min"},
+      {"max(10px, 10%)", "max(10px, 10%)", "max"},
+      {"clamp(10px, 10%, 20px)", "clamp(10px, 10%, 20px)", "clamp"},
+      {"calc(1px - 2 * 3em)", "calc(1px - 6em)", "sum"},
+      // recorded from Chromium 156 (Firefox 158 has no Typed OM): a negative leaf after the first term is a CSSMathNegate whether it was written `- 8px` or `+ -8px`, a subtracted negative leaf is positive
+      {"calc(1em + -8px)", "calc(1em - 8px)", "sum"},
+      {"calc(1em - -8px)", "calc(1em + 8px)", "sum"},
+      {"calc(-8px + 1em)", "calc(-8px + 1em)", "sum"},
+      {"calc(1em + 2px - 3px)", "calc(1em - 1px)", "sum"},
+      {"calc(1em - (2px + 3px))", "calc(1em - 5px)", "sum"},
+      {"calc(1em / 2)", "calc(0.5em)", "sum"},
+      {"calc(2 / 4)", "calc(0.5)", "sum"},
+      {"calc(1px + 2px)", "calc(3px)", "sum"},
+      {"calc((1em))", "calc(1em)", "sum"},
+      {"calc(-1 * 8px + 1em)", "calc(-8px + 1em)", "sum"},
+  };
+  for (const Row & r : rows) {
+    GTEXT_Typed_Value * v = nullptr;
+    ASSERT_EQ(gtext_typed_numeric_parse(nullptr, r.text, strlen(r.text), &v), GTEXT_CSS_OK) << r.text;
+    V keep(v);
+    EXPECT_STREQ(gtext_typed_math_operator(v), r.op) << r.text;
+    EXPECT_EQ(str(keep), r.out) << r.text;
+  }
+  const char * bad[] = {"%#(", "calc(calc(1px * 2s) + 3%)", "calc(1 / sign(10em - 10rem))", "calc(sign(10em - 10rem))", "calc(sign(10rem - 1px) / 0)", "calc(", "foo(1)", "calc(1px +)", "calc(-(1px))", "calc(1em + -(8px))"};
+  for (const char * t : bad) {
+    GTEXT_Typed_Value * v = nullptr;
+    EXPECT_EQ(gtext_typed_numeric_parse(nullptr, t, strlen(t), &v), GTEXT_CSS_E_SYNTAX) << t;
+    EXPECT_EQ(v, nullptr) << t;
   }
 }
 
