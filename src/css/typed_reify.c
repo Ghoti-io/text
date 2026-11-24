@@ -285,7 +285,7 @@ GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char
         return gtext_typed_keyword_new(a, root->text.data, root->text.length, out);
       }
       if (step->test == TYPED_TEST_SINGLE_OR_REPEATED_KEYWORD && root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 2 && is_keyword(&root->children[0])) {
-        return gtext_typed_keyword_new(a, root->children[0].text.data, root->children[0].text.length, out);   /* "reify an identifier from the keyword": the keyword repeated twice */
+        return gtext_typed_keyword_new(a, root->children[0].text.data, root->children[0].text.length, out);   /* the draft: "the same keyword repeated twice" reifies an identifier from the keyword */
       }
       return style_value(a, property, property_length, root, out);   /* what an identifier cannot be: "reified as a CSSStyleValue" */
     case TYPED_ACTION_IDENT_LITERAL:
@@ -293,10 +293,6 @@ GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char
     case TYPED_ACTION_NUMERIC:
       if (is_numeric(root)) {
         return numeric_value(a, root, computed, out);
-      }
-      if (is_keyword(root)) {
-        /* the rules that name a few keywords and send the rest to "a numeric value" (`vertical-align: middle`, `baseline-shift`...): a keyword is an identifier, as Chromium 156 answers */
-        return gtext_typed_keyword_new(a, root->text.data, root->text.length, out);
       }
       return style_value(a, property, property_length, root, out);
     case TYPED_ACTION_STYLE_VALUE:

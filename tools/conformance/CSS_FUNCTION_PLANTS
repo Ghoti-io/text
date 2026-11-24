@@ -79,5 +79,4 @@ typed-parse-unsupported-function-accepted	typed_numeric.c	  default:\n    return
 typed-reify-percentage-as-number	typed_reify.c	    return gtext_typed_unit_new(a, v->number, "percent", 7, out);	    return gtext_typed_unit_new(a, v->number, "number", 6, out);	typed-reify
 typed-reify-computed-length-not-canonicalized	typed_reify.c	    if (computed && gtext_css_unit_is_absolute(unit)) {	    if (0 && gtext_css_unit_is_absolute(unit)) {	typed-reify
 typed-reify-wide-keyword-dropped	typed_reify.c	  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	  if (0 && value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	typed-reify
-typed-reify-numeric-keyword-falls-to-style	typed_reify.c	      if (is_keyword(root)) {\n        /* the rules that name	      if (0 && is_keyword(root)) {\n        /* the rules that name	typed-reify
 typed-reify-repeated-keyword-kept-as-list	typed_reify.c	root->child_count == 2 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	root->child_count == 2 && 0 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	typed-reify

@@ -33,8 +33,7 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 draft's own sentences, read by `tools/css/gen-typed-reify.py` into the table `src/css/typed_reify_rules.h` (419 properties); the table is checked against the pinned draft, so a sentence the
 reader does not understand stops the build of the table rather than being skipped. A CSS-wide keyword is a keyword value for every property, a numeric value is a unit value (or a math value for a
 calculation), a property with no rule, or a value whose rule says "otherwise a CSSStyleValue", is a plain `CSSStyleValue`, and `currentcolor` is a keyword. For a computed value an absolute
-length is in the canonical unit of its type. Two places follow Chromium 156 over the draft: a rule that sends every keyword it does not name to "a numeric value" (`vertical-align: middle`)
-answers the keyword, and the repeated keyword of `background-repeat: repeat repeat` is the keyword. A comma-separated list, and the kinds of object that are not here yet, answer
+length is in the canonical unit of its type. A rule's "otherwise reify a numeric value" gives a plain `CSSStyleValue` for a keyword (`vertical-align: middle`, as the pinned `vertical-align.html` expects), and `background-repeat: repeat repeat` is the keyword `repeat`, the draft's "the same keyword repeated twice". A comma-separated list, and the kinds of object that are not here yet, answer
 `GTEXT_CSS_E_UNSUPPORTED`.
 
 # What is not here yet

@@ -90,7 +90,9 @@ TEST(TypedReify, NumericAndKeywordProperties) {
   EXPECT_EQ(reify("margin-top", "3px"), "CSSUnitValue(3px)");
   EXPECT_EQ(reify("line-height", "normal"), "CSSKeywordValue(normal)");
   EXPECT_EQ(reify("line-height", "1.5"), "CSSUnitValue(1.5)");
-  EXPECT_EQ(reify("vertical-align", "middle"), "CSSKeywordValue(middle)");
+  // the draft: baseline is an identifier, "otherwise reify a numeric value", which a keyword is not (the pinned WPT page vertical-align.html expects a plain CSSStyleValue for middle)
+  EXPECT_EQ(reify("vertical-align", "baseline"), "CSSKeywordValue(baseline)");
+  EXPECT_EQ(reify("vertical-align", "middle"), "CSSStyleValue(middle)");
   EXPECT_EQ(reify("vertical-align", "5px"), "CSSUnitValue(5px)");
   EXPECT_EQ(reify("font-weight", "bold"), "CSSKeywordValue(bold)");
   EXPECT_EQ(reify("font-weight", "700"), "CSSUnitValue(700)");
