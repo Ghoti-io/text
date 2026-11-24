@@ -23,9 +23,20 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_numeric_type()` | `type()`: the power of each base type and the percent hint. |
 | `gtext_typed_numeric_to()`, `gtext_typed_numeric_to_sum()` | `to()` and `toSum()`, through the sum value of the draft; a conversion is made through the canonical unit. |
 | `gtext_typed_to_string()` | The serialization: `42px`, `50%`, `calc(1px + 2em)`, `min(1px, 2em)`; a negate in a sum is a subtraction and an invert in a product a division. |
-| `gtext_typed_numeric_parse()` | `CSSNumericValue.parse()` for a number, a percentage or a dimension; a `calc()` is not read yet. |
+| `gtext_typed_numeric_parse()` | `CSSNumericValue.parse()` for a number, a percentage or a dimension, and for `calc()`, `min()`, `max()` and `clamp()` (the simplified calculation of the math parser, as objects). |
+| `gtext_typed_reify()` | "Reify a value" for a declaration (see below). |
+| `gtext_typed_style_new()`, `gtext_typed_style_property()` | A plain `CSSStyleValue`: the serialization of a value and its associated property. |
+
+# Reifying a declaration
+
+`gtext_typed_reify()` takes a property and the value the library parsed for it (a `GTEXT_CSS_Property_Value`) and makes the object the draft's "Property-specific Rules" name. The rules are the
+draft's own sentences, read by `tools/css/gen-typed-reify.py` into the table `src/css/typed_reify_rules.h` (419 properties); the table is checked against the pinned draft, so a sentence the
+reader does not understand stops the build of the table rather than being skipped. A CSS-wide keyword is a keyword value for every property, a numeric value is a unit value (or a math value for a
+calculation), a property with no rule, or a value whose rule says "otherwise a CSSStyleValue", is a plain `CSSStyleValue`, and `currentcolor` is a keyword. For a computed value an absolute
+length is in the canonical unit of its type. Two places follow Chromium 156 over the draft: a rule that sends every keyword it does not name to "a numeric value" (`vertical-align: middle`)
+answers the keyword, and the repeated keyword of `background-repeat: repeat repeat` is the keyword. A comma-separated list, and the kinds of object that are not here yet, answer
+`GTEXT_CSS_E_UNSUPPORTED`.
 
 # What is not here yet
 
-The reification of the values of a declaration (`CSSStyleValue.parse()`, the property maps, `computedStyleMap()`), the transform, color, image and unparsed values, and the scoring of the pinned
-pages are the later stages of the Typed OM work.
+`CSSStyleValue.parse()`, the property maps, `computedStyleMap()`, the transform, color, image and unparsed values, and the scoring of the pinned pages are the later stages of the Typed OM work.

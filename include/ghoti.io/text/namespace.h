@@ -2096,5 +2096,8 @@
 #define gtext_typed_to_string GHOTIIO_TEXT(gtext_typed_to_string)
 #define gtext_typed_string_free GHOTIIO_TEXT(gtext_typed_string_free)
 #define gtext_typed_numeric_parse GHOTIIO_TEXT(gtext_typed_numeric_parse)
+#define gtext_typed_style_new GHOTIIO_TEXT(gtext_typed_style_new)
+#define gtext_typed_style_property GHOTIIO_TEXT(gtext_typed_style_property)
+#define gtext_typed_reify GHOTIIO_TEXT(gtext_typed_reify)
 
 #endif // GHOTI_IO_GTEXT_NAMESPACE_H

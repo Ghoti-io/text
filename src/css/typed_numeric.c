@@ -36,6 +36,7 @@
 
 #include "css_internal.h"
 #include "css_shorthand_internal.h"
+#include "typed_internal.h"
 
 /// The deepest tree of math values (a value made of values made of values...): the algorithms below recurse on it, so a value deeper than this is refused when it is made.
 #define TYPED_MAX_DEPTH 256
@@ -51,7 +52,8 @@ struct GTEXT_Typed_Value {
   size_t depth;                      ///< 1 for a leaf; 1 + the deepest operand for a math value.
   double number;                     ///< `CSSUnitValue.value`.
   char unit[TYPED_UNIT_BYTES];       ///< `CSSUnitValue.unit`, in lower case.
-  char * text;                       ///< `CSSKeywordValue.value`.
+  char * text;                       ///< `CSSKeywordValue.value`; the serialization of a plain CSSStyleValue.
+  char * property;                   ///< A plain CSSStyleValue: its associated property.
   size_t text_length;
   GTEXT_Typed_Value ** items;        ///< The operands of a math value.
   size_t count;
@@ -69,6 +71,10 @@ const char * gtext_typed_error_name(GTEXT_CSS_Status status) {
 }
 
 static const char * const kind_operators[] = {NULL, NULL, "sum", "product", "negate", "invert", "min", "max", "clamp"};
+
+static bool is_math_kind(GTEXT_Typed_Kind k) {
+  return k >= GTEXT_TYPED_SUM && k <= GTEXT_TYPED_CLAMP;
+}
 
 /* ---- objects -------------------------------------------------------------------------------------------------------------------------------------- */
 
@@ -102,6 +108,7 @@ void gtext_typed_release(GTEXT_Typed_Value * value) {
   GTEXT_Allocator a = value->alloc;
   gtext_allocator_free(&a, value->items);
   gtext_allocator_free(&a, value->text);
+  gtext_allocator_free(&a, value->property);
   gtext_allocator_free(&a, value);
 }
 
@@ -110,7 +117,7 @@ GTEXT_Typed_Kind gtext_typed_kind(const GTEXT_Typed_Value * value) {
 }
 
 bool gtext_typed_is_numeric(const GTEXT_Typed_Value * value) {
-  return value && value->kind != GTEXT_TYPED_KEYWORD;
+  return value && (value->kind == GTEXT_TYPED_UNIT || is_math_kind(value->kind));
 }
 
 GTEXT_CSS_Status gtext_typed_keyword_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {
@@ -163,6 +170,33 @@ GTEXT_CSS_Status gtext_typed_keyword_set_value(GTEXT_Typed_Value * value, const 
   value->text = copy;
   value->text_length = length;
   return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status gtext_typed_style_new(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const char * text, size_t length, GTEXT_Typed_Value ** out) {
+  if (!out || (!property && property_length) || (!text && length)) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  GTEXT_Typed_Value * v = node_new(allocator, GTEXT_TYPED_STYLE);
+  if (!v) {
+    return GTEXT_CSS_E_OOM;
+  }
+  v->text = gtext_allocator_malloc(&v->alloc, length + 1);
+  v->property = gtext_allocator_malloc(&v->alloc, property_length + 1);
+  if (!v->text || !v->property) {
+    gtext_typed_release(v);
+    return GTEXT_CSS_E_OOM;
+  }
+  memcpy(v->text, text, length);
+  v->text[length] = '\0';
+  v->text_length = length;
+  memcpy(v->property, property, property_length);
+  v->property[property_length] = '\0';
+  *out = v;
+  return GTEXT_CSS_OK;
+}
+
+const char * gtext_typed_style_property(const GTEXT_Typed_Value * value) {
+  return value && value->kind == GTEXT_TYPED_STYLE ? value->property : NULL;
 }
 
 /* ---- units and types ------------------------------------------------------------------------------------------------------------------------------ */
@@ -394,15 +428,15 @@ const char * gtext_typed_unit_name(const GTEXT_Typed_Value * value) {
 }
 
 const char * gtext_typed_math_operator(const GTEXT_Typed_Value * value) {
-  return value && value->kind >= GTEXT_TYPED_SUM ? kind_operators[value->kind] : NULL;
+  return value && is_math_kind(value->kind) ? kind_operators[value->kind] : NULL;
 }
 
 size_t gtext_typed_math_count(const GTEXT_Typed_Value * value) {
-  return value && value->kind >= GTEXT_TYPED_SUM ? value->count : 0;
+  return value && is_math_kind(value->kind) ? value->count : 0;
 }
 
 GTEXT_Typed_Value * gtext_typed_math_at(const GTEXT_Typed_Value * value, size_t index) {
-  return value && value->kind >= GTEXT_TYPED_SUM && index < value->count ? value->items[index] : NULL;
+  return value && is_math_kind(value->kind) && index < value->count ? value->items[index] : NULL;
 }
 
 /// A math value of `kind` over the operands (retained, not copied from `items` unless `take` is false: with `take`, the array is the new value's own and its counts are taken over).
@@ -1262,7 +1296,7 @@ GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** 
     return GTEXT_CSS_E_INVALID;
   }
   sbuf b = {&value->alloc, NULL, 0, 0, false};
-  if (value->kind == GTEXT_TYPED_KEYWORD) {
+  if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE) {
     sb_put(&b, value->text, value->text_length);
   }
   else {
@@ -1350,6 +1384,27 @@ static GTEXT_CSS_Status reify_math_node(const GTEXT_Allocator * a, const GTEXT_C
   return st;
 }
 
+/// "reify a math expression": a calculation of the library (simplified) as objects; a calculation of one value is a sum of that one value.
+GTEXT_CSS_Status typed_reify_math(const GTEXT_Allocator * allocator, const GTEXT_CSS_Math * math, GTEXT_Typed_Value ** out) {
+  GTEXT_Typed_Value * root = NULL;
+  const GTEXT_CSS_Status st = reify_math_node(allocator ? allocator : gtext_allocator_default(), math->root, 1, &root);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  if (math->root->op == GTEXT_CSS_MATH_NUMBER || math->root->op == GTEXT_CSS_MATH_DIMENSION || math->root->op == GTEXT_CSS_MATH_PERCENT) {
+    const GTEXT_Allocator * al = allocator ? allocator : gtext_allocator_default();
+    GTEXT_Typed_Value ** items = gtext_allocator_malloc(al, sizeof *items);
+    if (!items) {
+      gtext_typed_release(root);
+      return GTEXT_CSS_E_OOM;
+    }
+    items[0] = root;
+    return math_make(allocator, GTEXT_TYPED_SUM, items, 1, true, out);
+  }
+  *out = root;
+  return GTEXT_CSS_OK;
+}
+
 /// "reify a math expression" from the text of a math function (`calc()`, `min()`, `max()`, `clamp()`): the library's simplified calculation, which is what the pinned page parse.tentative.html reads
 /// (`calc(1px + 1in)` is `CSSMathSum(CSS.px(97))`), as objects; a calculation with a single value is a sum of that one value.
 static GTEXT_CSS_Status parse_math_function(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {
@@ -1377,26 +1432,10 @@ static GTEXT_CSS_Status parse_math_function(const GTEXT_Allocator * allocator, c
     gtext_css_tree_free(tree);
     return st == GTEXT_CSS_OK ? GTEXT_CSS_E_SYNTAX : st;
   }
-  GTEXT_Typed_Value * root = NULL;
-  st = reify_math_node(allocator ? allocator : gtext_allocator_default(), math->root, 1, &root);
-  const bool leaf = math->root->op == GTEXT_CSS_MATH_NUMBER || math->root->op == GTEXT_CSS_MATH_DIMENSION || math->root->op == GTEXT_CSS_MATH_PERCENT;
+  st = typed_reify_math(allocator, math, out);
   gtext_css_math_free(math);
   gtext_css_tree_free(tree);
-  if (st != GTEXT_CSS_OK) {
-    return st;
-  }
-  if (leaf) {
-    const GTEXT_Allocator * al = allocator ? allocator : gtext_allocator_default();
-    GTEXT_Typed_Value ** items = gtext_allocator_malloc(al, sizeof *items);
-    if (!items) {
-      gtext_typed_release(root);
-      return GTEXT_CSS_E_OOM;
-    }
-    items[0] = root;
-    return math_make(allocator, GTEXT_TYPED_SUM, items, 1, true, out);
-  }
-  *out = root;
-  return GTEXT_CSS_OK;
+  return st;
 }
 
 GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {

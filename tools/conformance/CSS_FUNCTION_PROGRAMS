@@ -5,3 +5,4 @@ declset	test-cssom-decl.cpp
 cssstyle	test-css-style.cpp
 compute	test-css-compute.cpp
 typed	test-css-typed-numeric.cpp
+typed-reify	test-css-typed-reify.cpp

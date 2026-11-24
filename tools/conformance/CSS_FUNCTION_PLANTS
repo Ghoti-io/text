@@ -73,6 +73,11 @@ typed-to-sum-not-sorted	typed_numeric.c	    qsort(values, n, sizeof *values, uni
 typed-equals-ignores-the-operands	typed_numeric.c	    if (!numeric_equal(a->items[i], b->items[i])) {	    if (0 && !numeric_equal(a->items[i], b->items[i])) {	typed
 typed-unit-types-multiplied-as-added	typed_numeric.c	      if (!(v->kind == GTEXT_TYPED_PRODUCT ? type_multiply(&acc, &next, &combined) : type_add(&acc, &next, &combined))) {	      if (!type_add(&acc, &next, &combined)) {	typed
 typed-parse-negative-term-not-a-negate	typed_numeric.c	kind == GTEXT_TYPED_SUM && i > 0 && kids[i]->kind == GTEXT_TYPED_UNIT && kids[i]->number < 0) {	kind == GTEXT_TYPED_SUM && i > 100000 && kids[i]->kind == GTEXT_TYPED_UNIT && kids[i]->number < 0) {	typed
-typed-parse-single-value-not-a-sum	typed_numeric.c	  if (leaf) {\n    const GTEXT_Allocator * al	  if (leaf && 0) {\n    const GTEXT_Allocator * al	typed
+typed-parse-single-value-not-a-sum	typed_numeric.c	    items[0] = root;\n    return math_make(allocator, GTEXT_TYPED_SUM, items, 1, true, out);	    gtext_allocator_free(al, items);\n    *out = root;\n    return GTEXT_CSS_OK;	typed
 typed-parse-min-read-as-max	typed_numeric.c	  case GTEXT_CSS_MATH_MIN: kind = GTEXT_TYPED_MIN; break;	  case GTEXT_CSS_MATH_MIN: kind = GTEXT_TYPED_MAX; break;	typed
 typed-parse-unsupported-function-accepted	typed_numeric.c	  default:\n    return GTEXT_CSS_E_SYNTAX;\n  }\n  if (n->kid_count == 0	  default:\n    return gtext_typed_unit_new(a, 0, "number", 6, out);\n  }\n  if (n->kid_count == 0	typed
+typed-reify-percentage-as-number	typed_reify.c	    return gtext_typed_unit_new(a, v->number, "percent", 7, out);	    return gtext_typed_unit_new(a, v->number, "number", 6, out);	typed-reify
+typed-reify-computed-length-not-canonicalized	typed_reify.c	    if (computed && gtext_css_unit_is_absolute(unit)) {	    if (0 && gtext_css_unit_is_absolute(unit)) {	typed-reify
+typed-reify-wide-keyword-dropped	typed_reify.c	  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	  if (0 && value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	typed-reify
+typed-reify-numeric-keyword-falls-to-style	typed_reify.c	      if (is_keyword(root)) {\n        /* the rules that name	      if (0 && is_keyword(root)) {\n        /* the rules that name	typed-reify
+typed-reify-repeated-keyword-kept-as-list	typed_reify.c	root->child_count == 2 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	root->child_count == 2 && 0 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	typed-reify

@@ -42,6 +42,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/css/css_core.h>
+#include <ghoti.io/text/css/css_property.h>
 #include <ghoti.io/text/macros.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -64,7 +65,8 @@ typedef enum {
   GTEXT_TYPED_INVERT,      ///< `CSSMathInvert`.
   GTEXT_TYPED_MIN,         ///< `CSSMathMin`.
   GTEXT_TYPED_MAX,         ///< `CSSMathMax`.
-  GTEXT_TYPED_CLAMP        ///< `CSSMathClamp`.
+  GTEXT_TYPED_CLAMP,       ///< `CSSMathClamp`.
+  GTEXT_TYPED_STYLE        ///< A plain `CSSStyleValue`: a value the draft has no class for ("reify as a CSSStyleValue"): its text, and the property it is a value of.
 } GTEXT_Typed_Kind;
 
 /** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
@@ -175,6 +177,30 @@ GTEXT_API GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value
 
 /** @brief Free text from gtext_typed_to_string() (through the allocator of the value it came from, which the caller passes: NULL for the default). */
 GTEXT_API void gtext_typed_string_free(const GTEXT_Allocator * allocator, char * text);
+
+/** @brief A plain `CSSStyleValue` ("reify as a CSSStyleValue"): its serialization and the property it is a value of (`[[associatedProperty]]`, the empty text for none). Both are copied. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_style_new(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/** @brief The associated property of a plain `CSSStyleValue`, NUL-terminated and valid while the value lives; NULL for another kind. */
+GTEXT_API const char * gtext_typed_style_property(const GTEXT_Typed_Value * value);
+
+/**
+ * @brief "Reify" the value a declaration has (css_property.h: the result of parsing it, or the value of a computed style) as the Typed OM object the draft says its property gets
+ * (the section "Property-specific Rules", read by tools/css/gen-typed-reify.py into the rules of the library): a keyword value, a unit or math value, or a plain `CSSStyleValue`.
+ *
+ * A CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`...) is a keyword value for every property. A value no rule of the property takes is "reified as a CSSStyleValue" ("Unrepresentable
+ * Values"). A *computed* value is reified with the canonical unit of its type, which the computed value already has.
+ *
+ * Not yet reified (GTEXT_CSS_E_UNSUPPORTED; the later parts of the work): `<image>`, `<url>`, `<position>`, the transform and color classes, lists (one iteration is the caller's), a value
+ * with a `var()` reference, and a custom property.
+ *
+ * @param property The property name, lower case, not NUL-terminated.
+ * @param value The parsed value: outcome VALID or WIDE (PENDING is not yet reified).
+ * @param computed Whether the value is a computed one.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_UNSUPPORTED (see above, and a property the draft has no rule for); GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
+    GTEXT_Typed_Value ** out);
 
 /**
  * @brief `CSSNumericValue.parse(cssText)`: a number, a percentage or a dimension token as a unit value ("reify a numeric value"). GTEXT_CSS_E_SYNTAX for anything else, a dimension with a unit that
