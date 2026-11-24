@@ -88,6 +88,7 @@ void gtext_typed_release(GTEXT_Typed_Value * value) {
   gtext_allocator_free(&a, value->items);
   gtext_allocator_free(&a, value->text);
   gtext_allocator_free(&a, value->property);
+  gtext_allocator_free(&a, value->matrix);
   gtext_allocator_free(&a, value);
 }
 
@@ -392,6 +393,36 @@ GTEXT_CSS_Status gtext_typed_numeric_type(const GTEXT_Typed_Value * self, GTEXT_
   return GTEXT_CSS_OK;
 }
 
+GTEXT_CSS_Status gtext_typed_numeric_matches(const GTEXT_Typed_Value * value, GTEXT_Typed_Base base, bool percentages, bool * out) {
+  if (!value || !out || !gtext_typed_is_numeric(value) || (base > GTEXT_TYPED_BASE_COUNT)) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  GTEXT_Typed_Type t;
+  if (!type_of(value, &t)) {
+    return GTEXT_CSS_E_TYPE_ERROR;
+  }
+  /* "A type matches <length> if its only non-zero entry is length: 1", likewise for the other bases and `<percentage>`; `<number>` has none */
+  bool only = true;
+  for (int i = 0; i < GTEXT_TYPED_BASE_COUNT; i++) {
+    const int want = (int)base == i ? 1 : 0;
+    if (t.power[i] != want) {
+      only = false;
+    }
+  }
+  bool hint;
+  if (base == GTEXT_TYPED_BASE_PERCENT) {
+    hint = t.percent_hint == -1 || t.percent_hint == GTEXT_TYPED_BASE_PERCENT;
+  }
+  else if (base == GTEXT_TYPED_BASE_COUNT) {
+    hint = t.percent_hint == -1 || (percentages && t.percent_hint == GTEXT_TYPED_BASE_PERCENT);
+  }
+  else {
+    hint = t.percent_hint == -1 || (percentages && t.percent_hint == (int32_t)base);
+  }
+  *out = only && hint;
+  return GTEXT_CSS_OK;
+}
+
 /* ---- unit values and math values ------------------------------------------------------------------------------------------------------------------ */
 
 GTEXT_CSS_Status gtext_typed_unit_new(const GTEXT_Allocator * allocator, double number, const char * unit, size_t length, GTEXT_Typed_Value ** out) {
@@ -486,7 +517,7 @@ static GTEXT_CSS_Status math_make(const GTEXT_Allocator * allocator, GTEXT_Typed
 }
 
 /// "rectify a numberish value": a retained numeric value (a number is a unit value `number`).
-static GTEXT_CSS_Status rectify(const GTEXT_Allocator * allocator, const GTEXT_Typed_Numberish * n, GTEXT_Typed_Value ** out) {
+GTEXT_CSS_Status typed_rectify(const GTEXT_Allocator * allocator, const GTEXT_Typed_Numberish * n, GTEXT_Typed_Value ** out) {
   if (n->value) {
     if (!gtext_typed_is_numeric(n->value)) {
       return GTEXT_CSS_E_TYPE_ERROR;
@@ -508,7 +539,7 @@ static GTEXT_CSS_Status rectify_all(const GTEXT_Allocator * allocator, const GTE
     return GTEXT_CSS_E_OOM;
   }
   for (size_t i = 0; i < count; i++) {
-    const GTEXT_CSS_Status st = rectify(a, &args[i], &arr[extra + i]);
+    const GTEXT_CSS_Status st = typed_rectify(a, &args[i], &arr[extra + i]);
     if (st != GTEXT_CSS_OK) {
       for (size_t k = 0; k < extra + count; k++) {
         gtext_typed_release(arr[k]);
@@ -1165,7 +1196,7 @@ GTEXT_CSS_Status gtext_typed_numeric_equals(const GTEXT_Typed_Value * self, cons
   bool equal = true;
   for (size_t i = 0; i < count && equal; i++) {
     GTEXT_Typed_Value * v = NULL;
-    const GTEXT_CSS_Status st = rectify(&self->alloc, &args[i], &v);
+    const GTEXT_CSS_Status st = typed_rectify(&self->alloc, &args[i], &v);
     if (st != GTEXT_CSS_OK) {
       return st;
     }
@@ -1336,6 +1367,9 @@ static void serialize_node(const GTEXT_Typed_Value * v, bool nested, bool parenl
 GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** out, size_t * length) {
   if (!value || !out) {
     return GTEXT_CSS_E_INVALID;
+  }
+  if (value->kind >= GTEXT_TYPED_TRANSFORM && value->kind <= GTEXT_TYPED_MATRIX) {
+    return typed_transform_serialize(value, out, length);
   }
   sbuf b = {&value->alloc, NULL, 0, 0, false};
   if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE || value->kind == GTEXT_TYPED_IMAGE) {

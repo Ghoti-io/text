@@ -28,6 +28,7 @@
 #include <string.h>
 
 #include <ghoti.io/text/css/css_color.h>
+#include <ghoti.io/text/css/css_function.h>
 #include <ghoti.io/text/css/css_math.h>
 #include <ghoti.io/text/css/css_property.h>
 #include <ghoti.io/text/css/css_typed.h>
@@ -254,6 +255,250 @@ static const char * wide_name(GTEXT_CSS_Wide_Keyword w) {
   return gtext_css_wide_keyword_name(w);
 }
 
+/* ---- transforms ----------------------------------------------------------------------------------------------------------------------------------- */
+
+/// The reification of the numeric argument `i` of a transform function: its source value, keeping its unit; a bare zero is a zero of the unit the slot takes.
+static GTEXT_CSS_Status transform_arg(const GTEXT_Allocator * a, const GTEXT_CSS_Transform_Function * f, size_t i, bool computed, GTEXT_Typed_Value ** out) {
+  const GTEXT_CSS_Transform_Arg * arg = &f->args[i];
+  if (arg->kind == GTEXT_CSS_TARG_NONE) {
+    return gtext_typed_keyword_new(a, "none", 4, out);
+  }
+  if (arg->source && arg->source->kind == GTEXT_CSS_VAL_ZERO) {
+    if (arg->kind == GTEXT_CSS_TARG_ANGLE) {
+      return gtext_typed_unit_new(a, 0, "deg", 3, out);
+    }
+    if (arg->kind == GTEXT_CSS_TARG_LENGTH) {
+      return gtext_typed_unit_new(a, 0, "px", 2, out);
+    }
+  }
+  if (arg->source) {
+    return numeric_value(a, arg->source, computed, out);
+  }
+  return GTEXT_CSS_E_INVALID;
+}
+
+/// "reify a <transform-function>": the component of one function; GTEXT_CSS_E_TYPE_ERROR when the draft's constructor would refuse what the function holds.
+static GTEXT_CSS_Status transform_function(const GTEXT_Allocator * a, const GTEXT_CSS_Transform_Function * f, bool computed, GTEXT_Typed_Value ** out) {
+  GTEXT_Typed_Value * v[16];
+  size_t n = 0;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  for (size_t i = 0; i < f->arg_count && st == GTEXT_CSS_OK; i++) {
+    st = transform_arg(a, f, i, computed, &v[n]);
+    if (st == GTEXT_CSS_OK) {
+      n++;
+    }
+  }
+  /* the defaults of an argument left out: 0px, 0deg, 1 */
+  GTEXT_Typed_Value * px0 = NULL;
+  GTEXT_Typed_Value * deg0 = NULL;
+  GTEXT_Typed_Value * one = NULL;
+  GTEXT_Typed_Value * px0b = NULL;
+  GTEXT_Typed_Value * one2 = NULL;
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_unit_new(a, 0, "px", 2, &px0);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_unit_new(a, 0, "px", 2, &px0b);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_unit_new(a, 0, "deg", 3, &deg0);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_unit_new(a, 1, "number", 6, &one);
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_unit_new(a, 1, "number", 6, &one2);
+  }
+  GTEXT_Typed_Value * made = NULL;
+  if (st == GTEXT_CSS_OK) {
+    GTEXT_Typed_Numberish nx, ny, nz;
+    switch (f->op) {
+    case GTEXT_CSS_TRANSFORM_MATRIX:
+    case GTEXT_CSS_TRANSFORM_MATRIX_3D: {
+      double m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+      bool ok = true;
+      for (size_t i = 0; i < n; i++) {
+        ok = ok && v[i]->kind == GTEXT_TYPED_UNIT;
+      }
+      if (!ok || (f->op == GTEXT_CSS_TRANSFORM_MATRIX && n != 6) || (f->op == GTEXT_CSS_TRANSFORM_MATRIX_3D && n != 16)) {
+        st = GTEXT_CSS_E_TYPE_ERROR;
+        break;
+      }
+      if (f->op == GTEXT_CSS_TRANSFORM_MATRIX) {
+        const int at[6] = {0, 1, 4, 5, 12, 13};   /* a b c d e f */
+        for (int i = 0; i < 6; i++) {
+          m[at[i]] = v[i]->number;
+        }
+      }
+      else {
+        for (size_t i = 0; i < 16; i++) {
+          m[i] = v[i]->number;
+        }
+      }
+      st = gtext_typed_matrix_new(a, m, f->op == GTEXT_CSS_TRANSFORM_MATRIX, NULL, &made);
+      break;
+    }
+    case GTEXT_CSS_TRANSFORM_TRANSLATE:
+      st = n >= 1 ? gtext_typed_translate_new(a, v[0], n > 1 ? v[1] : px0, NULL, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_TRANSLATE_X:
+      st = n >= 1 ? gtext_typed_translate_new(a, v[0], px0, NULL, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_TRANSLATE_Y:
+      st = n >= 1 ? gtext_typed_translate_new(a, px0, v[0], NULL, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_TRANSLATE_Z:
+      st = n >= 1 ? gtext_typed_translate_new(a, px0, px0b, v[0], &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_TRANSLATE_3D:
+      st = n >= 3 ? gtext_typed_translate_new(a, v[0], v[1], v[2], &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_SCALE:
+      if (n < 1) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, v[0]};
+      ny = (GTEXT_Typed_Numberish){0, n > 1 ? v[1] : v[0]};
+      st = gtext_typed_scale_new(a, &nx, &ny, NULL, &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_SCALE_X:
+      if (n < 1) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, v[0]};
+      ny = (GTEXT_Typed_Numberish){0, one};
+      st = gtext_typed_scale_new(a, &nx, &ny, NULL, &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_SCALE_Y:
+      if (n < 1) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, one};
+      ny = (GTEXT_Typed_Numberish){0, v[0]};
+      st = gtext_typed_scale_new(a, &nx, &ny, NULL, &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_SCALE_Z:
+      if (n < 1) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, one};
+      ny = (GTEXT_Typed_Numberish){0, one2};
+      nz = (GTEXT_Typed_Numberish){0, v[0]};
+      st = gtext_typed_scale_new(a, &nx, &ny, &nz, &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_SCALE_3D:
+      if (n < 3) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, v[0]};
+      ny = (GTEXT_Typed_Numberish){0, v[1]};
+      nz = (GTEXT_Typed_Numberish){0, v[2]};
+      st = gtext_typed_scale_new(a, &nx, &ny, &nz, &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_ROTATE:
+      st = n >= 1 ? gtext_typed_rotate_new(a, v[0], &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_ROTATE_3D:
+      if (n < 4) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      nx = (GTEXT_Typed_Numberish){0, v[0]};
+      ny = (GTEXT_Typed_Numberish){0, v[1]};
+      nz = (GTEXT_Typed_Numberish){0, v[2]};
+      st = gtext_typed_rotate3d_new(a, &nx, &ny, &nz, v[3], &made);
+      break;
+    case GTEXT_CSS_TRANSFORM_ROTATE_X:
+    case GTEXT_CSS_TRANSFORM_ROTATE_Y:
+    case GTEXT_CSS_TRANSFORM_ROTATE_Z: {
+      if (n < 1) {
+        st = GTEXT_CSS_E_INVALID;
+        break;
+      }
+      /* the axis of rotateX(), rotateY() and rotateZ() are the implicit ones; the function is 3D */
+      nx = (GTEXT_Typed_Numberish){f->op == GTEXT_CSS_TRANSFORM_ROTATE_X ? 1.0 : 0.0, NULL};
+      ny = (GTEXT_Typed_Numberish){f->op == GTEXT_CSS_TRANSFORM_ROTATE_Y ? 1.0 : 0.0, NULL};
+      nz = (GTEXT_Typed_Numberish){f->op == GTEXT_CSS_TRANSFORM_ROTATE_Z ? 1.0 : 0.0, NULL};
+      st = gtext_typed_rotate3d_new(a, &nx, &ny, &nz, v[0], &made);
+      break;
+    }
+    case GTEXT_CSS_TRANSFORM_SKEW:
+      st = n >= 1 ? gtext_typed_skew_new(a, GTEXT_TYPED_SKEW, v[0], n > 1 ? v[1] : deg0, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_SKEW_X:
+      st = n >= 1 ? gtext_typed_skew_new(a, GTEXT_TYPED_SKEWX, v[0], NULL, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_SKEW_Y:
+      st = n >= 1 ? gtext_typed_skew_new(a, GTEXT_TYPED_SKEWY, v[0], NULL, &made) : GTEXT_CSS_E_INVALID;
+      break;
+    case GTEXT_CSS_TRANSFORM_PERSPECTIVE:
+      st = n >= 1 ? gtext_typed_perspective_new(a, v[0], &made) : GTEXT_CSS_E_INVALID;
+      break;
+    default:
+      st = GTEXT_CSS_E_INVALID;
+      break;
+    }
+  }
+  for (size_t i = 0; i < n; i++) {
+    gtext_typed_release(v[i]);
+  }
+  gtext_typed_release(px0);
+  gtext_typed_release(px0b);
+  gtext_typed_release(deg0);
+  gtext_typed_release(one);
+  gtext_typed_release(one2);
+  if (st == GTEXT_CSS_OK) {
+    *out = made;
+  }
+  return st;
+}
+
+/// "reify a <transform-list>": a transform value of the components of the functions; GTEXT_CSS_E_INVALID (not reified: the caller takes the value as a plain CSSStyleValue) for a value that is not a list
+/// of transform functions the readers understand, such as one with a calculation that needs the element.
+static GTEXT_CSS_Status transform_list(const GTEXT_Allocator * a, const GTEXT_CSS_Value * root, bool computed, GTEXT_Typed_Value ** out) {
+  if (is_keyword(root)) {
+    return gtext_typed_keyword_new(a, root->text.data, root->text.length, out);   /* `none`: "reify an identifier" */
+  }
+  const GTEXT_CSS_Value * items = root;
+  size_t count = 1;
+  if (root->kind == GTEXT_CSS_VAL_LIST) {
+    items = root->children;
+    count = root->child_count;
+  }
+  if (count == 0) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  GTEXT_Typed_Value ** parts = gtext_allocator_calloc(a, count, sizeof *parts);
+  if (!parts) {
+    return GTEXT_CSS_E_OOM;
+  }
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  for (size_t i = 0; i < count && st == GTEXT_CSS_OK; i++) {
+    GTEXT_CSS_Transform_Function f;
+    bool valid = false;
+    st = gtext_css_transform_function_from_value(&items[i], a, &valid, &f);
+    if (st == GTEXT_CSS_OK && !valid) {
+      st = GTEXT_CSS_E_INVALID;
+    }
+    if (st == GTEXT_CSS_OK) {
+      st = transform_function(a, &f, computed, &parts[i]);
+    }
+  }
+  if (st == GTEXT_CSS_OK) {
+    st = gtext_typed_transform_new(a, parts, count, out);
+  }
+  for (size_t i = 0; i < count; i++) {
+    gtext_typed_release(parts[i]);
+  }
+  gtext_allocator_free(a, parts);
+  return st;
+}
+
 /// One iteration of a value (a list of one item is the item): the first rule of the property that takes it.
 static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * property, size_t property_length, const GTEXT_CSS_Value * root, bool computed, GTEXT_Typed_Value ** out) {
   while (root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 1) {
@@ -271,6 +516,14 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
       gtext_css_serialize_buffer_free(&so, text);
     }
     return st;
+  }
+  if (property_length == 9 && memcmp(property, "transform", 9) == 0) {
+    /* the draft's rule for the property is the general one: "reify a <transform-list>" (the pinned transformvalue-normalization.tentative.html); a list it cannot reify is a CSSStyleValue */
+    const GTEXT_CSS_Status st = transform_list(a, root, computed, out);
+    if (st != GTEXT_CSS_E_INVALID && st != GTEXT_CSS_E_TYPE_ERROR && st != GTEXT_CSS_E_SYNTAX) {
+      return st;
+    }
+    return style_value(a, property, property_length, root, out);
   }
   /* `currentcolor` is a keyword (an identifier), not a color, as the rules of the color properties read it */
   GTEXT_CSS_Value current;
@@ -302,7 +555,11 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
       return gtext_typed_keyword_new(a, step->action_arg, strlen(step->action_arg), out);
     case TYPED_ACTION_NUMERIC:
       if (is_numeric(root)) {
-        return numeric_value(a, root, computed, out);
+        const GTEXT_CSS_Status st = numeric_value(a, root, computed, out);
+        if (st != GTEXT_CSS_E_SYNTAX) {
+          return st;
+        }
+        /* a calculation the objects cannot hold (a function the math values have no class for): "reified as a CSSStyleValue" */
       }
       return style_value(a, property, property_length, root, out);
     case TYPED_ACTION_STYLE_VALUE:

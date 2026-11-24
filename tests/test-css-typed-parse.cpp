@@ -44,6 +44,7 @@ const char * kind_name(GTEXT_Typed_Value * v) {
   case GTEXT_TYPED_STYLE: return "CSSStyleValue";
   case GTEXT_TYPED_UNPARSED: return "CSSUnparsedValue";
   case GTEXT_TYPED_IMAGE: return "CSSImageValue";
+  case GTEXT_TYPED_TRANSFORM: return "CSSTransformValue";
   case GTEXT_TYPED_VARREF: return "CSSVariableReferenceValue";
   case GTEXT_TYPED_STRING: return "string";
   default: return "CSSMathValue";
@@ -293,6 +294,15 @@ TEST(TypedParse, Images) {
   EXPECT_EQ(parse_one("background-image", "linear-gradient(red, orange)"), "CSSImageValue(linear-gradient(red, orange))");
   EXPECT_EQ(parse_all("background-image", "none, url(a)"), "CSSKeywordValue(none) | CSSImageValue(url(\"a\"))");
   EXPECT_EQ(parse_one("background-position", "10px 20px"), "CSSStyleValue(10px 20px)");
+}
+
+// stylevalue-normalization/transformvalue-normalization.tentative.html: parse() of a transform is a CSSTransformValue.
+TEST(TypedParse, Transforms) {
+  EXPECT_EQ(parse_one("transform", "translate(1px) rotate(2deg)"), "CSSTransformValue(translate(1px, 0px) rotate(2deg))");
+  EXPECT_EQ(parse_one("transform", "none"), "CSSKeywordValue(none)");
+  EXPECT_EQ(parse_one("transform", "matrix(1, 2, 3, 4, 5, 6)"), "CSSTransformValue(matrix(1, 2, 3, 4, 5, 6))");
+  EXPECT_EQ(parse_one("transform", "matrix(sibling-index(), 2, 3, 4, 5, 6)"), "CSSStyleValue(matrix(sibling-index(), 2, 3, 4, 5, 6))") << "a function the objects have no class for: a plain CSSStyleValue";
+  EXPECT_EQ(parse_one("width", "calc(sibling-index() * 1px)"), "CSSStyleValue(calc(1px * sibling-index()))") << "in the order the library writes it";
 }
 
 TEST(TypedParse, ReifiesTheIterationsWithTheRules) {

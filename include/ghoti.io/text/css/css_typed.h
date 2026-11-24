@@ -70,7 +70,16 @@ typedef enum {
   GTEXT_TYPED_UNPARSED,    ///< `CSSUnparsedValue`: a list of string fragments and variable references.
   GTEXT_TYPED_VARREF,      ///< `CSSVariableReferenceValue` (not a `CSSStyleValue`): a variable name and an optional fallback `CSSUnparsedValue`.
   GTEXT_TYPED_STRING,      ///< A `USVString` fragment of a `CSSUnparsedValue` (not a Typed OM object of its own).
-  GTEXT_TYPED_IMAGE        ///< `CSSImageValue`: an `<image>` (a `url()`, a gradient, `image-set()`...), opaque: its serialization.
+  GTEXT_TYPED_IMAGE,       ///< `CSSImageValue`: an `<image>` (a `url()`, a gradient, `image-set()`...), opaque: its serialization.
+  GTEXT_TYPED_TRANSFORM,   ///< `CSSTransformValue`: a list of transform components.
+  GTEXT_TYPED_TRANSLATE,   ///< `CSSTranslate` (kinds _TRANSLATE to _MATRIX are the `CSSTransformComponent`s).
+  GTEXT_TYPED_ROTATE,      ///< `CSSRotate`.
+  GTEXT_TYPED_SCALE,       ///< `CSSScale`.
+  GTEXT_TYPED_SKEW,        ///< `CSSSkew`.
+  GTEXT_TYPED_SKEWX,       ///< `CSSSkewX`.
+  GTEXT_TYPED_SKEWY,       ///< `CSSSkewY`.
+  GTEXT_TYPED_PERSPECTIVE, ///< `CSSPerspective`.
+  GTEXT_TYPED_MATRIX       ///< `CSSMatrixComponent`.
 } GTEXT_Typed_Kind;
 
 /** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
@@ -190,6 +199,86 @@ GTEXT_API const char * gtext_typed_style_property(const GTEXT_Typed_Value * valu
 
 /** @brief A `CSSImageValue` ("reify an image", "reify a url"): an opaque object that holds the serialization of the `<image>`, copied. A relative url is not resolved: that is for computation. */
 GTEXT_API GTEXT_CSS_Status gtext_typed_image_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/* ---- CSSTransformValue and the CSSTransformComponents -------------------------------------------------------------------------------------------- */
+
+/**
+ * @brief Whether a numeric value matches a production ("CSSNumericValue/match"): `base` is a GTEXT_Typed_Base for `<length>`, `<angle>`, `<time>`, `<frequency>`, `<resolution>` or `<flex>`,
+ * GTEXT_TYPED_BASE_PERCENT for `<percentage>`, or GTEXT_TYPED_BASE_COUNT for `<number>`. With `percentages` the context allows percentages that resolve against that base (`<length-percentage>`
+ * is a length with them, or a percentage): the percent hint may then be that base as well (for `<percentage>` and `<number>`, "percent"); without, it must be null.
+ * @return GTEXT_CSS_OK, GTEXT_CSS_E_INVALID (not a numeric value), or GTEXT_CSS_E_TYPE_ERROR (a math value whose operands cannot be combined; not reachable through the constructors).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_matches(const GTEXT_Typed_Value * value, GTEXT_Typed_Base base, bool percentages, bool * out);
+
+/** @brief Which operand of a transform component: the slot index of gtext_typed_component_get() and _set(). translate: X, Y, Z; rotate: X, Y, Z, ANGLE; scale: X, Y, Z; skew: AX, AY; skewX: AX; skewY: AY; perspective: LENGTH. */
+typedef enum {
+  GTEXT_TYPED_SLOT_X = 0, GTEXT_TYPED_SLOT_Y = 1, GTEXT_TYPED_SLOT_Z = 2, GTEXT_TYPED_SLOT_ANGLE = 3,
+  GTEXT_TYPED_SLOT_AX = 0, GTEXT_TYPED_SLOT_AY = 1,
+  GTEXT_TYPED_SLOT_LENGTH = 0
+} GTEXT_Typed_Slot;
+
+/** @brief Whether a value is a `CSSTransformComponent` (kind _TRANSLATE to _MATRIX). */
+GTEXT_API bool gtext_typed_is_transform_component(const GTEXT_Typed_Value * value);
+
+/** @brief `new CSSTranslate(x, y[, z])`: GTEXT_CSS_E_TYPE_ERROR when x or y does not match `<length-percentage>` or z (NULL: not passed, so 2D, z `0px`) does not match `<length>`. The operands are retained. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_translate_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Value * x, GTEXT_Typed_Value * y, GTEXT_Typed_Value * z, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSRotate(angle)`: 2D, the axis (0, 0, 1). GTEXT_CSS_E_TYPE_ERROR when the angle does not match `<angle>`. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_rotate_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Value * angle, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSRotate(x, y, z, angle)`: 3D; the axis are numberish and must match `<number>`. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_rotate3d_new(const GTEXT_Allocator * allocator, const GTEXT_Typed_Numberish * x, const GTEXT_Typed_Numberish * y, const GTEXT_Typed_Numberish * z, GTEXT_Typed_Value * angle,
+    GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSScale(x, y[, z])`: numberish, matching `<number>`; with `z` NULL it is 2D and z is 1. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_scale_new(const GTEXT_Allocator * allocator, const GTEXT_Typed_Numberish * x, const GTEXT_Typed_Numberish * y, const GTEXT_Typed_Numberish * z, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSSkew(ax, ay)`, `new CSSSkewX(ax)`, `new CSSSkewY(ay)` (`kind` _SKEW, _SKEWX, _SKEWY; `a` is the second angle of a _SKEW, else ignored): angles. Always 2D. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_skew_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind, GTEXT_Typed_Value * first, GTEXT_Typed_Value * second, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSPerspective(length)`: a numeric value matching `<length>`, or a keyword value that is `none` (ASCII case-insensitive). Always 3D. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_perspective_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Value * length, GTEXT_Typed_Value ** out);
+
+/**
+ * @brief `new CSSMatrixComponent(matrix, options)`: `m` is a `DOMMatrixReadOnly`'s sixteen numbers in its order (m11, m12, m13, m14, m21 ... m44) and `matrix_is_2d` its `is2D`; `is2d_option` is the
+ * `is2D` field of the options when there is one (NULL: the matrix's).
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_matrix_new(const GTEXT_Allocator * allocator, const double m[16], bool matrix_is_2d, const bool * is2d_option, GTEXT_Typed_Value ** out);
+
+/** @brief `new CSSTransformValue(transforms)`: GTEXT_CSS_E_TYPE_ERROR for none, or a member that is not a component. Retained. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_transform_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Value * const * components, size_t count, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSTransformValue.length`; 0 for another kind. */
+GTEXT_API size_t gtext_typed_transform_length(const GTEXT_Typed_Value * value);
+
+/** @brief The component at an index (borrowed), or NULL. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_transform_at(const GTEXT_Typed_Value * value, size_t index);
+
+/** @brief The indexed setter: replace, or append at the length. GTEXT_CSS_E_RANGE_ERROR past the length, GTEXT_CSS_E_TYPE_ERROR for a non-component. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_transform_set(GTEXT_Typed_Value * value, size_t index, GTEXT_Typed_Value * component);
+
+/** @brief `CSSTransformValue.is2D` (every component's) and `CSSTransformComponent.is2D`; a component's setter does nothing for a skew and a perspective ("always 2D", "always 3D"). */
+GTEXT_API bool gtext_typed_transform_is_2d(const GTEXT_Typed_Value * value);
+GTEXT_API bool gtext_typed_component_is_2d(const GTEXT_Typed_Value * component);
+GTEXT_API GTEXT_CSS_Status gtext_typed_component_set_is_2d(GTEXT_Typed_Value * component, bool is_2d);
+
+/** @brief An operand of a component (borrowed), or NULL for a slot the kind has not. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_component_get(const GTEXT_Typed_Value * component, GTEXT_Typed_Slot slot);
+
+/**
+ * @brief The setter of an operand (a numberish is rectified): the same checks as the constructor. For a perspective's length pass a numeric or keyword value in `value`. Retained.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_component_set(GTEXT_Typed_Value * component, GTEXT_Typed_Slot slot, const GTEXT_Typed_Numberish * value);
+
+/** @brief The matrix of a `CSSMatrixComponent` (`m` receives its sixteen numbers) and its setter (`is2D` of the component kept). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_matrix_get(const GTEXT_Typed_Value * component, double m[16]);
+GTEXT_API GTEXT_CSS_Status gtext_typed_matrix_set(GTEXT_Typed_Value * component, const double m[16]);
+
+/**
+ * @brief `toMatrix()` of a component or a transform value: the equivalent 4x4 matrix of css-transforms-1 in `DOMMatrix` order, and its `is2D`. GTEXT_CSS_E_TYPE_ERROR when a length is not in a unit
+ * compatible with `px` (`em`, a percentage), as the draft says.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_to_matrix(const GTEXT_Typed_Value * value, double m[16], bool * is_2d);
 
 /**
  * @brief "Reify" the value a declaration has (css_property.h: the result of parsing it, or the value of a computed style) as the Typed OM object the draft says its property gets

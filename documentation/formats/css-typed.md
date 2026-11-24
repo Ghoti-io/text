@@ -30,6 +30,8 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_unparsed_from_text()` | "Reify a list of component values": every `var()` at any depth is a reference with its fallback reified the same way, the rest are strings. |
 | `gtext_typed_reify_all()`, `gtext_typed_list_free()` | The iterations of a list-valued longhand, one value for each item of its top-level comma list (`getAll()`). |
 | `gtext_typed_parse()` | `CSSStyleValue.parse()` and `parseAll()`: "parse a CSSStyleValue". |
+| `gtext_typed_translate_new()`, `_rotate_new()`, `_rotate3d_new()`, `_scale_new()`, `_skew_new()`, `_perspective_new()`, `_matrix_new()`, `gtext_typed_transform_new()` and their accessors, `gtext_typed_to_matrix()` | `CSSTransformValue` and the `CSSTransformComponent`s with the draft's constructors and checks, `is2D`, `toMatrix()` and the serialization. |
+| `gtext_typed_numeric_matches()` | "`CSSNumericValue` match": whether a value matches `<length>`, `<angle>`, `<percentage>`, `<number>`... |
 | `gtext_typed_image_new()` | A `CSSImageValue`: opaque, the serialization of the `<image>` ("reify an image" and "reify a url"). |
 
 # Reifying a declaration
@@ -58,6 +60,15 @@ reference writes `var(--a,fallback)` with no space after the comma (the fallback
 An `<image>` (a `url()`, a gradient, `image-set()`...) is a `CSSImageValue`, which the draft makes opaque; a relative url is not resolved ("at some currently-unspecified point during value
 computation"). A `<position>` is a plain `CSSStyleValue`: the draft's changes say "Dropped CSSPositionValue from this level".
 
+# Transforms
+
+The value of `transform` is a `CSSTransformValue` of components ("reify a `<transform-list>`"; the draft's property list has no rule for `transform`, which the pinned `transform.html` and
+`transformvalue-normalization.tentative.html` expect to be one). The components are the draft's constructors and checks (`translate()` takes `<length-percentage>`, `z` and `perspective()` a `<length>`,
+the rotation axis and the scale `<number>`s), with `is2D` as a switch that a skew and a perspective ignore. `toMatrix()` is the matrix of css-transforms-1 in `DOMMatrix` order, flattened when `is2D` is
+true; a length that is not in a unit compatible with `px` is a `TypeError`. A zero rotation axis is no rotation, and a perspective distance under 1px is 1px (css-transforms-2). The serialization is the
+draft's, except that `rotate3d()` has a space before the angle as in every other list (the draft's text has none; the pinned `cssTransformValue.tentative.html` has one). A calculation that the math objects
+have no class for (`sibling-index()`) makes the whole value a plain `CSSStyleValue`.
+
 # What is not here yet
 
-The transform and color classes, the property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.
+The color classes, the property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.

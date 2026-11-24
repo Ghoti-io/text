@@ -99,3 +99,20 @@ typed-reify-custom-property-as-style-value	typed_reify.c	if (property_length > 2
 typed-reify-image-as-style-value	typed_reify.c	    case TYPED_ACTION_URL:\n      return image_value(a, root, out);	    case TYPED_ACTION_URL:\n      return style_value(a, property, property_length, root, out);	typed-reify
 typed-reify-position-as-image	typed_reify.c	    case TYPED_ACTION_POSITION:\n      /* "Dropped CSSPositionValue from this level" (the draft's changes): a position is what no class holds, reified as a CSSStyleValue */\n      return style_value(a, property, property_length, root, out);	    case TYPED_ACTION_POSITION:\n      return image_value(a, root, out);	typed-reify
 typed-image-serialization-dropped	typed_numeric.c	|| value->kind == GTEXT_TYPED_IMAGE) {\n    sb_put(&b	|| value->kind == GTEXT_TYPED_IMAGE + 100) {\n    sb_put(&b	typed-reify
+typed-transform-rotate3d-angle-dropped	typed_transform.c	      puts_(t, "rotate3d(");\n      args(t, c, 0, 4);	      puts_(t, "rotate3d(");\n      args(t, c, 0, 3);	typed-transform
+typed-transform-skew-zero-y-written	typed_transform.c	args(t, c, 0, is_zero_unit(c->items[1]) ? 1 : 2);	args(t, c, 0, 2);	typed-transform
+typed-transform-scale-equal-not-collapsed	typed_transform.c	args(t, c, 0, c->is_2d ? (same ? 1 : 2) : 3);	args(t, c, 0, c->is_2d ? 2 : 3);	typed-transform
+typed-transform-perspective-minimum-dropped	typed_transform.c	    operand(t, c->items[0], true);	    operand(t, c->items[0], false);	typed-transform
+typed-transform-2d-matrix-written-as-3d	typed_transform.c	    if (c->is_2d) {\n      static const int idx	    if (0) {\n      static const int idx	typed-transform
+typed-transform-2d-translate-keeps-z	typed_transform.c	    if (st == GTEXT_CSS_OK && !c->is_2d) {\n      st = in_unit(c->items[2], "px", &z);	    if (st == GTEXT_CSS_OK) {\n      st = in_unit(c->items[2], "px", &z);	typed-transform
+typed-transform-multiplied-in-reverse	typed_transform.c	    multiply(acc, f, acc);	    multiply(f, acc, acc);	typed-transform
+typed-transform-perspective-not-clamped	typed_transform.c	m[11] = -1 / (a < 1 ? 1 : a);	m[11] = -1 / a;	typed-transform
+typed-transform-zero-axis-refused	typed_transform.c	    if (len == 0) {\n      return GTEXT_CSS_OK;	    if (len == 0) {\n      return GTEXT_CSS_E_INVALID;	typed-transform
+typed-transform-skew-angles-swapped	typed_transform.c	    m[4] = gmath_tan(a);\n    m[1] = gmath_tan(b);	    m[4] = gmath_tan(b);\n    m[1] = gmath_tan(a);	typed-transform
+typed-transform-translate-z-a-length-percentage	typed_transform.c	    st = need(z, GTEXT_TYPED_BASE_LENGTH, false);\n  }\n  if (st != GTEXT_CSS_OK) {\n    return st;\n  }\n  GTEXT_Typed_Value * zero	    st = need_length_percentage(z);\n  }\n  if (st != GTEXT_CSS_OK) {\n    return st;\n  }\n  GTEXT_Typed_Value * zero	typed-transform
+typed-transform-perspective-takes-any-keyword	typed_transform.c	    return is_none(v) ? GTEXT_CSS_OK : GTEXT_CSS_E_TYPE_ERROR;	    return GTEXT_CSS_OK;	typed-transform
+typed-transform-set-past-the-end-is-a-type-error	typed_transform.c	  if (index > value->count) {\n    return GTEXT_CSS_E_RANGE_ERROR;\n  }\n  if (!gtext_typed_is_transform_component(component)	  if (index > value->count) {\n    return GTEXT_CSS_E_TYPE_ERROR;\n  }\n  if (!gtext_typed_is_transform_component(component)	typed-transform
+typed-transform-empty-list-allowed	typed_transform.c	  if (count == 0) {\n    return GTEXT_CSS_E_TYPE_ERROR;\n  }\n  for (size_t i = 0; i < count; i++) {\n    if (!gtext_typed_is_transform_component	  if (0) {\n    return GTEXT_CSS_E_TYPE_ERROR;\n  }\n  for (size_t i = 0; i < count; i++) {\n    if (!gtext_typed_is_transform_component	typed-transform
+typed-matches-percent-hint-ignored	typed_numeric.c	    hint = t.percent_hint == -1 || (percentages && t.percent_hint == (int32_t)base);	    hint = true;	typed-transform
+typed-reify-scale-one-argument-not-repeated	typed_reify.c	      ny = (GTEXT_Typed_Numberish){0, n > 1 ? v[1] : v[0]};	      ny = (GTEXT_Typed_Numberish){0, n > 1 ? v[1] : one};	typed-transform
+typed-reify-transform-as-style-value	typed_reify.c	memcmp(property, "transform", 9) == 0) {	0 && memcmp(property, "transform", 9) == 0) {	typed-transform

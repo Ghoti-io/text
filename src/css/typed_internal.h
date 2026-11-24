@@ -41,10 +41,18 @@ struct GTEXT_Typed_Value {
   char unit[TYPED_UNIT_BYTES];       ///< `CSSUnitValue.unit`, in lower case.
   char * text;                       ///< `CSSKeywordValue.value`; the serialization of a plain CSSStyleValue.
   char * property;                   ///< A plain CSSStyleValue: its associated property.
+  bool is_2d;                        ///< A transform component: `is2D`.
+  double * matrix;                   ///< A `CSSMatrixComponent`: sixteen numbers in DOMMatrix order.
   size_t text_length;
   GTEXT_Typed_Value ** items;        ///< The operands of a math value.
   size_t count;
 };
+
+/// "Rectify a numberish value": a retained numeric value (a number is a unit value `number`); GTEXT_CSS_E_TYPE_ERROR for a value that is not numeric (typed_numeric.c).
+GTEXT_INTERNAL_API GTEXT_CSS_Status typed_rectify(const GTEXT_Allocator * allocator, const GTEXT_Typed_Numberish * n, GTEXT_Typed_Value ** out);
+
+/// The serialization of a transform value or component (typed_transform.c); the text is allocated with the value's allocator.
+GTEXT_INTERNAL_API GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * value, char ** out, size_t * length);
 
 /// A new value of `kind` with one reference (typed_numeric.c).
 GTEXT_INTERNAL_API GTEXT_Typed_Value * typed_node_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind);
