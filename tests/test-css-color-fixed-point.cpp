@@ -233,7 +233,7 @@ TEST(CssColorFixedPoint, RandomColorsComputeAndTheAnswerIsAFixedPoint) {
     const std::string t1 = compute_color(expr);
     ASSERT_EQ(t1.find('<'), std::string::npos) << "seed " << seed << ": " << expr << " -> " << t1;
     if (t1.find("color-mix(") != std::string::npos || t1.find("contrast-color(") != std::string::npos || t1.find("(from ") != std::string::npos ||
-        t1.find("alpha(") != std::string::npos || t1.find("calc(") != std::string::npos) {
+        t1.find("alpha(") != std::string::npos || t1.find("calc(") != std::string::npos || t1 == "canvastext") {
       unresolved++;
       ADD_FAILURE() << "seed " << seed << ": " << expr << " stays as written: " << t1;
       continue;

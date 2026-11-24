@@ -479,6 +479,12 @@ typedef struct {
    *  status is an answer of unknown. Appended after the fields above. */
   GTEXT_CSS_Status (*condition_status)(void * user, GTEXT_CSS_Condition_Kind kind, const GTEXT_CSS_String * text, GTEXT_CSS_Element_Handle element, GTEXT_CSS_Tristate * answer,
       const char ** detail);
+  /** Whether a system color that `resolve_color` did not resolve (there is none, or it returned false) is the color of the library's default light palette (CSS Color 4: "the computed and
+   *  used value is the corresponding color in its color space"; the palette is documented at css_color_system_default() in the sources: the values Chromium and Firefox answer alike, and
+   *  Firefox's for the seven they answer differently), in `rgb()`, in every place a color is computed (a system color alone, in a mix or a relative color, the initial `color`). `false`
+   *  (the default): the color stays as written, `CanvasText` for the initial `color`, and flagged GTEXT_CSS_VFLAG_COLOR_UNRESOLVED, which is what a caller that resolves system colors itself
+   *  (in the scheme and the forced-colors mode it knows) reads. The scheme is not read by the palette: it is the light one. Appended after the fields above. */
+  bool system_color_palette;
 } GTEXT_CSS_Environment;
 
 /** The size of GTEXT_CSS_Environment through its `resolve_url` field, which is the one a caller who sets that field has. */

@@ -59,7 +59,7 @@ custom-name-with-a-space-is-no-property	css_registry.c	n[1] == '-' && memchr(n, 
 custom-name-space-written-unescaped	css_shorthand_serialize.c	c == '-' || c == '_' || c >= 0x80) {\n      tb_put(out, name + i, 1);	c == '-' || c == '_' || c == ' ' || c >= 0x80) {\n      tb_put(out, name + i, 1);	declset
 named-color-computes-to-its-keyword	css_compute_value.c	(c->keyword == GTEXT_CSS_COLOR_KW_NAMED || c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM ||	((0 && c->keyword == GTEXT_CSS_COLOR_KW_NAMED) || c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM ||	compute,cssstyle
 transparent-computes-to-its-keyword	css_compute_value.c	c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM ||	c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM ||	compute
-system-color-without-a-callback-stays-as-written	css_compute_value.c	    if (system && !css_color_system_default(c->name.data, c->name.length, palette)) {	    if (system || !css_color_system_default(c->name.data, c->name.length, palette)) {	compute,cssstyle
+system-color-palette-asked-for-is-not-read	css_compute_value.c	(!env_system_palette(st->env) || !css_color_system_default(	(1 || !css_color_system_default(	compute
 system-color-palette-canvas-off-by-one	css_color_names.c	  {"canvas", 255, 255, 255},	  {"canvas", 254, 255, 255},	compute
 deprecated-system-color-not-the-color-it-computes-to	css_color_names.c	{"window", "canvas"}	{"window", "canvastext"}	compute
-system-color-in-a-mix-not-the-palettes	css_color_compute.c	  if (!*ok && c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM	  if (0 && !*ok && c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM	compute
+system-color-in-a-mix-not-the-palettes	css_color_compute.c	  if (!*ok && ctx->system_palette && c->kind	  if (0 && !*ok && ctx->system_palette && c->kind	compute

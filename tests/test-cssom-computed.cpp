@@ -601,7 +601,7 @@ TEST(CssomComputed, TheValuesFollowTheCascadeAndInheritance) {
   Cs m(kPage);
   EXPECT_EQ(m.value("#d", "color"), "rgb(10, 20, 30)");
   EXPECT_EQ(m.value("#a", "color"), "rgb(10, 20, 30)") << "inherited from the div";
-  EXPECT_EQ(m.value("#s1", "color"), "rgb(0, 0, 0)") << "the initial value is a system color, CanvasText; with no color callback it is the color of the default light palette";
+  EXPECT_EQ(m.value("#s1", "color"), "canvastext") << "the initial value is a system color; the environment of the default context has no color callback to resolve it, and nothing is guessed";
   EXPECT_EQ(m.value("#d", "margin-top"), "7px");
   EXPECT_EQ(m.value("#a", "margin-top"), "0px");
   EXPECT_EQ(m.value("#a", "COLOR"), "rgb(10, 20, 30)") << "a property name is ASCII case-insensitive";

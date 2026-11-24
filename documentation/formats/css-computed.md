@@ -207,6 +207,9 @@ is the used value ("The resolved value of a <color> is its used value"), is the 
 Firefox answer for `getComputedStyle()` (`drop-shadow(rgb(255, 0, 0) 1px 2px 0px)`), case by case. A caller that wants the used color from a style puts the element's color in place of
 `currentcolor` and converts the text, as above.
 
+**System colors.** A system color (`Canvas`, `AccentColor`, ...) or a deprecated one is the caller's: `resolve_color` of the environment is asked, and where there is none, or it returns false, the color stays as written and is flagged `GTEXT_CSS_VFLAG_COLOR_UNRESOLVED`, so a caller that resolves them in the scheme and the forced-colors mode it knows (a renderer with its own table) reads the keyword, the initial `color` (`canvastext`) included. With `system_color_palette` set in the environment the color is instead the one of a default light palette, written as `rgb()` in every place a color is computed (a system color alone, in a mix or a relative color, the initial `color`): Color 4 says the computed value of a system color is its color, and Chromium 156 and Firefox 158 both answer `rgb()`. The palette is the twelve values the two answer alike (`Canvas` 255 255 255, `CanvasText` 0 0 0, `LinkText`, `VisitedText`, `Field`, `FieldText`, `ButtonText`, `Mark`, `MarkText`, `HighlightText`, `SelectedItemText`, `AccentColorText`) and Firefox's for the seven they answer differently (`ButtonBorder`, `ButtonFace`, `ActiveText`, `GrayText`, `Highlight`, `SelectedItem`, `AccentColor`); a deprecated system color is the color of the modern one Color 4 names. The scheme is not read: a caller with a dark scheme gives `resolve_color`.
+
+
 ## How a value is computed
 
 Every property of the pin has a **class** (`gtext_css_compute_class()`), taken from the sentence the pin gives for its computed value and held by a

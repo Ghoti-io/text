@@ -39,6 +39,7 @@
  * every subtree it did not change.
  */
 
+#include <stddef.h>
 #include <string.h>
 
 #include <ghoti.io/math/math.h>
@@ -298,6 +299,11 @@ static bool color_tree_cb(void * user, bool index, double * value) {
 }
 
 /// A color only the caller can resolve (a system color, `device-cmyk()`, a custom color space): its callback's answer.
+/// Whether the environment asks for the default light palette of the system colors (the field is appended: an environment of a caller built before it has no such field).
+static bool env_system_palette(const GTEXT_CSS_Environment * env) {
+  return env && env->size >= offsetof(GTEXT_CSS_Environment, system_color_palette) + sizeof env->system_color_palette && env->system_color_palette;
+}
+
 static bool color_resolve_cb(void * user, const GTEXT_CSS_Color * c, double rgba[4]) {
   css_state * st = user;
   return st->env->resolve_color && st->env->resolve_color(st->env->user, c, css_st_used_scheme(st), rgba);
@@ -362,6 +368,7 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
     cx.scheme = scheme;
     cx.unit_size = color_unit_cb;
     cx.resolve = color_resolve_cb;
+    cx.system_palette = env_system_palette(st->env);
     cx.tree_count = color_tree_cb;
     cx.user = st;
     cx.current_anywhere = st->in_registered || st->current == st->cc->pid[CSS_P_COLOR];   /* Color 4, 15.5: in `color` it is "the resolved inherited value" */
@@ -442,7 +449,7 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
     size_t t = 0;
     int palette[3];
     const bool system = c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED;
-    if (system && !css_color_system_default(c->name.data, c->name.length, palette)) {
+    if (system && (!env_system_palette(st->env) || !css_color_system_default(c->name.data, c->name.length, palette))) {
       goto no_srgb_color;
     }
     if (c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || (!system && c->component_count != 3)) {

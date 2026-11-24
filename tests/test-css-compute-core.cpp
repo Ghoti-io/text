@@ -43,14 +43,14 @@ namespace {
 /* ---- defaulting -------------------------------------------------------------------------------------------- */
 
 TEST(CssComputeDefaulting, InitialInheritAndUnsetAreAppliedAtComputation) {
-  EXPECT_EQ(computed("color: red; width: 7px", "color: initial; width: initial", "color"), "rgb(0, 0, 0)");
+  EXPECT_EQ(computed("color: red; width: 7px", "color: initial; width: initial", "color"), "canvastext");
   EXPECT_EQ(computed("color: red; width: 7px", "color: initial; width: initial", "width"), "auto");
   EXPECT_EQ(computed("color: red; width: 7px", "color: inherit; width: inherit", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("color: red; width: 7px", "color: inherit; width: inherit", "width"), "7px") << "inherit works for a property that is not inherited";
   EXPECT_EQ(computed("color: red; width: 7px", "color: unset; width: unset", "color"), "rgb(255, 0, 0)");
   EXPECT_EQ(computed("color: red; width: 7px", "color: unset; width: unset", "width"), "auto");
   // the root has no parent: inherit is initial
-  EXPECT_EQ(root_computed("color: inherit", "color"), "rgb(0, 0, 0)");
+  EXPECT_EQ(root_computed("color: inherit", "color"), "canvastext");
   EXPECT_EQ(root_computed("width: inherit", "width"), "auto");
   // a property nobody declares: inherited or initial
   EXPECT_EQ(computed("color: red; margin-left: 9px", "", "color"), "rgb(255, 0, 0)");

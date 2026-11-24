@@ -252,7 +252,7 @@ TEST(CssCustom, InvalidAtComputedValueTimeIsUnsetNotTheEarlierDeclaration) {
 TEST(CssCustom, AWideKeywordAfterSubstitutionIsTheKeyword) {
   // "If a property value, after property replacement, contains only a single CSS-wide keyword (and possibly whitespace/comments), its value is determined as if
   // that keyword were its specified value all along."
-  EXPECT_EQ(prop_of("color: blue", "color: var(--x, initial)", "color"), "rgb(0, 0, 0)");
+  EXPECT_EQ(prop_of("color: blue", "color: var(--x, initial)", "color"), "canvastext");
   EXPECT_EQ(prop_of("width: 5px", "width: var(--x, inherit)", "width"), "5px");
   EXPECT_EQ(prop_of("color: blue", "--k: inherit; color: var(--k, red)", "color"), "rgb(255, 0, 0)") << "a custom property cannot hold a keyword: it is the property's own defaulting";
 }
