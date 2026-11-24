@@ -95,6 +95,8 @@ static const char * const status_names[GTEXT_CSS_STATUS_COUNT] = {
   [GTEXT_CSS_E_REENTRANT] = "a mutation from inside a callback",
   [GTEXT_CSS_E_LIMIT_CSSOM] = "a CSSOM limit (live objects or bytes, inline styles, observers, cached entries, generation) is exceeded",
   [GTEXT_CSS_E_INVALID_ACCESS] = "a value map was given more values than its block takes, or none",
+  [GTEXT_CSS_E_TYPE_ERROR] = "the numeric values cannot be combined or converted (a TypeError of Typed OM)",
+  [GTEXT_CSS_E_RANGE_ERROR] = "the inverse of a number that is 0 (a RangeError of Typed OM)",
 };
 
 const char * gtext_css_status_string(GTEXT_CSS_Status status) {

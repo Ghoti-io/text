@@ -1,0 +1,189 @@
+/*
+ * SPDX-License-Identifier: LGPL-3.0-only
+ *
+ * Copyright (C) 2026 Corey Pennycuff
+ *
+ * This file is part of Ghoti.io Text.
+ *
+ * Ghoti.io Text is free software: you can redistribute it and/or modify it
+ * under the terms of the GNU Lesser General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * Ghoti.io Text is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE.  See the GNU Lesser General Public License
+ * for more details.
+ *
+ * You should have received a copy of the GNU Lesser General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/**
+ * @file css_typed.h
+ * @brief CSS Typed OM, the numeric and keyword values: `CSSKeywordValue`, `CSSUnitValue` and the `CSSMathValue` family, with the arithmetic and the type algebra of `CSSNumericValue`.
+ *
+ * Normative text: CSS Typed OM Level 1 ("Numeric Values", "Numeric Value Typing", "CSSNumericValue Serialization" and the serialization of keyword values), as pinned in
+ * tools/css/DRAFTS_SHA256 (HOUDINI_SHA256); the pinned web-platform-tests of css/css-typed-om/stylevalue-subclasses/numeric-objects are the checks. The interfaces are a C object model with the shape of
+ * Web IDL, not a script binding: a method that throws in the specification returns a status (see "Exceptions").
+ *
+ * **Objects.** A value is a retained, immutable-but-for-`value` object (`CSSUnitValue.value` and `CSSKeywordValue.value` are attributes of the interface; the setters are here). An object holds
+ * the values it was made of (a math value holds its operands), so it needs no document and no style. Retain and release follow the other objects of the library; an object is not safe to use from
+ * two threads at once (its attributes can be set).
+ *
+ * **Exceptions.** `TypeError` is GTEXT_CSS_E_TYPE_ERROR, `RangeError` GTEXT_CSS_E_RANGE_ERROR and `SyntaxError` GTEXT_CSS_E_SYNTAX; gtext_typed_error_name() names them. GTEXT_CSS_E_INVALID is a
+ * misuse of the C API (a NULL output), never content.
+ *
+ * **Units.** A unit is one of the CSS units of Values 4 and 5 whose type is one of the base types of the draft (length, angle, time, frequency, resolution, flex), `number` and `percent`. It is
+ * kept in lower case, as the pinned page cssUnitValue.html expects (`new CSSUnitValue(1, 'Q').unit` is `q`, `CSS.Hz(1).unit` is `hz`; Chromium 156 answers the same, and Firefox 158 has no Typed OM).
+ */
+
+#ifndef GHOTI_IO_GTEXT_CSS_CSS_TYPED_H
+#define GHOTI_IO_GTEXT_CSS_CSS_TYPED_H
+
+#include <ghoti.io/text/allocator.h>
+#include <ghoti.io/text/css/css_core.h>
+#include <ghoti.io/text/macros.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** @brief A Typed OM value (numeric or keyword). */
+typedef struct GTEXT_Typed_Value GTEXT_Typed_Value;
+
+/** @brief The interface of a value. */
+typedef enum {
+  GTEXT_TYPED_KEYWORD = 0, ///< `CSSKeywordValue`.
+  GTEXT_TYPED_UNIT,        ///< `CSSUnitValue`.
+  GTEXT_TYPED_SUM,         ///< `CSSMathSum`.
+  GTEXT_TYPED_PRODUCT,     ///< `CSSMathProduct`.
+  GTEXT_TYPED_NEGATE,      ///< `CSSMathNegate`.
+  GTEXT_TYPED_INVERT,      ///< `CSSMathInvert`.
+  GTEXT_TYPED_MIN,         ///< `CSSMathMin`.
+  GTEXT_TYPED_MAX,         ///< `CSSMathMax`.
+  GTEXT_TYPED_CLAMP        ///< `CSSMathClamp`.
+} GTEXT_Typed_Kind;
+
+/** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
+typedef enum {
+  GTEXT_TYPED_BASE_LENGTH = 0,
+  GTEXT_TYPED_BASE_ANGLE,
+  GTEXT_TYPED_BASE_TIME,
+  GTEXT_TYPED_BASE_FREQUENCY,
+  GTEXT_TYPED_BASE_RESOLUTION,
+  GTEXT_TYPED_BASE_FLEX,
+  GTEXT_TYPED_BASE_PERCENT,
+  GTEXT_TYPED_BASE_COUNT ///< The number of base types; not a type.
+} GTEXT_Typed_Base;
+
+/** @brief `CSSNumericType`: the power of each base type, and the percent hint (-1 for none, else a GTEXT_Typed_Base). A power of 0 is not a member of `type()`'s dictionary. */
+typedef struct {
+  int32_t power[GTEXT_TYPED_BASE_COUNT];
+  int32_t percent_hint;
+} GTEXT_Typed_Type;
+
+/** @brief `CSSNumberish`: a number, or a numeric value (when `value` is not NULL, the number is not read). */
+typedef struct {
+  double number;
+  GTEXT_Typed_Value * value;
+} GTEXT_Typed_Numberish;
+
+/** @brief The name of a status as the JavaScript error or DOMException a binding throws: "TypeError", "RangeError", "SyntaxError"; NULL for any other status. */
+GTEXT_API const char * gtext_typed_error_name(GTEXT_CSS_Status status);
+
+/** @brief Retain a value (a count held by the caller). NULL gives NULL. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_retain(GTEXT_Typed_Value * value);
+
+/** @brief Release a count; the value (and the operands it holds) is freed with the last. NULL is ignored. */
+GTEXT_API void gtext_typed_release(GTEXT_Typed_Value * value);
+
+/** @brief The interface of a value. */
+GTEXT_API GTEXT_Typed_Kind gtext_typed_kind(const GTEXT_Typed_Value * value);
+
+/** @brief Whether a value is a `CSSNumericValue` (a unit value or a math value). */
+GTEXT_API bool gtext_typed_is_numeric(const GTEXT_Typed_Value * value);
+
+/** @brief `new CSSKeywordValue(value)`: "If |value| is the empty string, throw a TypeError" (GTEXT_CSS_E_TYPE_ERROR). The text is copied. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_keyword_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSKeywordValue.value`: the text, valid until the value changes or is freed (NUL-terminated); `*length` receives its length when not NULL. NULL for a value that is not a keyword. */
+GTEXT_API const char * gtext_typed_keyword_value(const GTEXT_Typed_Value * value, size_t * length);
+
+/** @brief Set `CSSKeywordValue.value`; the empty text is GTEXT_CSS_E_TYPE_ERROR as for the constructor. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_keyword_set_value(GTEXT_Typed_Value * value, const char * text, size_t length);
+
+/** @brief `new CSSUnitValue(value, unit)` (and the factory functions of `CSS`, `CSS.px(5)` being unit `px`): a unit the draft has no type for is GTEXT_CSS_E_TYPE_ERROR. The unit is kept in lower case. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_unit_new(const GTEXT_Allocator * allocator, double number, const char * unit, size_t length, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSUnitValue.value`. 0 for a value that is not a unit value. */
+GTEXT_API double gtext_typed_unit_value(const GTEXT_Typed_Value * value);
+
+/** @brief Set `CSSUnitValue.value`. GTEXT_CSS_E_INVALID for a value that is not a unit value. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_unit_set_value(GTEXT_Typed_Value * value, double number);
+
+/** @brief `CSSUnitValue.unit`: the unit in lower case (`number`, `percent`, `px`...), NUL-terminated, valid while the value lives. NULL for a value that is not a unit value. */
+GTEXT_API const char * gtext_typed_unit_name(const GTEXT_Typed_Value * value);
+
+/**
+ * @brief The constructors of the math values: `new CSSMathSum(...args)`, `CSSMathProduct`, `CSSMathMin`, `CSSMathMax` (kind GTEXT_TYPED_SUM, _PRODUCT, _MIN, _MAX) of `count` numberish values,
+ * `CSSMathNegate(arg)` and `CSSMathInvert(arg)` (kinds _NEGATE, _INVERT; `count` 1) and `CSSMathClamp(lower, value, upper)` (kind _CLAMP; `count` 3).
+ *
+ * "If |args| is empty, throw a SyntaxError" (no arguments to a sum, a product, a min or a max); "if the types cannot be added (or multiplied, for a product), throw a TypeError". The operands are
+ * retained.
+ *
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_SYNTAX; GTEXT_CSS_E_TYPE_ERROR; GTEXT_CSS_E_INVALID (a kind that is not a math value, a wrong count); GTEXT_CSS_E_OOM; GTEXT_CSS_E_LIMIT_MATH_NODES.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_math_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind, const GTEXT_Typed_Numberish * args, size_t count, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSMathValue.operator`: "sum", "product", "negate", "invert", "min", "max" or "clamp"; NULL for a value that is not a math value. */
+GTEXT_API const char * gtext_typed_math_operator(const GTEXT_Typed_Value * value);
+
+/** @brief The number of operands of a math value (`values.length`, 1 for `value` of a negate and an invert, 3 for a clamp: lower, value, upper); 0 for another value. */
+GTEXT_API size_t gtext_typed_math_count(const GTEXT_Typed_Value * value);
+
+/** @brief The operand at an index (borrowed: retain it to keep it past the value), or NULL past the end. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_math_at(const GTEXT_Typed_Value * value, size_t index);
+
+/**
+ * @brief `CSSNumericValue.add()`, `sub()`, `mul()`, `div()`, `min()` and `max()` (the `op`): a new value from `this` and the arguments. An invalid combination is GTEXT_CSS_E_TYPE_ERROR (types that
+ * cannot be added or multiplied), and the inversion of a number that is 0 or -0 GTEXT_CSS_E_RANGE_ERROR.
+ */
+typedef enum { GTEXT_TYPED_OP_ADD = 0, GTEXT_TYPED_OP_SUB, GTEXT_TYPED_OP_MUL, GTEXT_TYPED_OP_DIV, GTEXT_TYPED_OP_MIN, GTEXT_TYPED_OP_MAX } GTEXT_Typed_Op;
+
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_op(GTEXT_Typed_Value * self, GTEXT_Typed_Op op, const GTEXT_Typed_Numberish * args, size_t count, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSNumericValue.equals()`: whether every argument is an equal numeric value to `this` (exact structure: the order of the operands counts). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_equals(const GTEXT_Typed_Value * self, const GTEXT_Typed_Numberish * args, size_t count, bool * out);
+
+/** @brief `CSSNumericValue.type()`: the type of a numeric value. GTEXT_CSS_E_TYPE_ERROR for a math value whose operands cannot be combined (not reachable through the constructors, which check). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_type(const GTEXT_Typed_Value * self, GTEXT_Typed_Type * out);
+
+/** @brief `CSSNumericValue.to(unit)`: GTEXT_CSS_E_SYNTAX for a unit that has no type, GTEXT_CSS_E_TYPE_ERROR when the value has no sum value, has more than one term or is not compatible with the unit. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_to(const GTEXT_Typed_Value * self, const char * unit, size_t length, GTEXT_Typed_Value ** out);
+
+/**
+ * @brief `CSSNumericValue.toSum(...units)`: a `CSSMathSum` of unit values, the units of the sum value sorted by unit when none is asked for, else one value of each asked unit (0 when absent).
+ * GTEXT_CSS_E_SYNTAX for a unit that has no type, GTEXT_CSS_E_TYPE_ERROR for a value with no sum value or with a term that is in none of the units.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_to_sum(const GTEXT_Typed_Value * self, const char * const * units, const size_t * lengths, size_t count, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSStyleValue.toString()`: "serialize a CSSKeywordValue", "serialize a CSSNumericValue" (a unit value: the number then its unit; a math value: `calc(...)`, `min(...)`...). The text is allocated with the value's allocator; free it with gtext_typed_string_free(). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** out, size_t * length);
+
+/** @brief Free text from gtext_typed_to_string() (through the allocator of the value it came from, which the caller passes: NULL for the default). */
+GTEXT_API void gtext_typed_string_free(const GTEXT_Allocator * allocator, char * text);
+
+/**
+ * @brief `CSSNumericValue.parse(cssText)`: a number, a percentage or a dimension token as a unit value ("reify a numeric value"). GTEXT_CSS_E_SYNTAX for anything else, a dimension with a unit that
+ * has no type included.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif

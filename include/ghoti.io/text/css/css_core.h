@@ -173,6 +173,8 @@ typedef enum {
   GTEXT_CSS_E_REENTRANT,          ///< CSSOM: a mutation was attempted from inside a notification callback or a finalizer; a binding must queue it.
   GTEXT_CSS_E_LIMIT_CSSOM,        ///< CSSOM: more live objects, bytes, inline styles, observers, cached entries than the limit, or the generation counter is spent.
   GTEXT_CSS_E_INVALID_ACCESS,     ///< CSSOM: InvalidAccessError. A value map of `@font-feature-values` was given more values than its block takes, or none (CSS Fonts 4, 12.2).
+  GTEXT_CSS_E_TYPE_ERROR,         ///< Typed OM: TypeError. The values cannot be combined (types that cannot be added or multiplied, a unit with no type, a value that has no sum value).
+  GTEXT_CSS_E_RANGE_ERROR,        ///< Typed OM: RangeError. The inversion of a number that is 0 or -0.
   GTEXT_CSS_STATUS_COUNT          ///< The number of statuses; not a status.
 } GTEXT_CSS_Status;
 

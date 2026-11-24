@@ -63,3 +63,12 @@ system-color-palette-asked-for-is-not-read	css_compute_value.c	(!env_system_pale
 system-color-palette-canvas-off-by-one	css_color_names.c	  {"canvas", 255, 255, 255},	  {"canvas", 254, 255, 255},	compute
 deprecated-system-color-not-the-color-it-computes-to	css_color_names.c	{"window", "canvas"}	{"window", "canvastext"}	compute
 system-color-in-a-mix-not-the-palettes	css_color_compute.c	  if (!*ok && ctx->system_palette && c->kind	  if (0 && !*ok && ctx->system_palette && c->kind	compute
+typed-unit-kept-as-given	typed_numeric.c	    out[i] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;	    out[i] = c;	typed
+typed-percent-hint-never-tried	typed_numeric.c	  for (int hint = 0; hint < GTEXT_TYPED_BASE_PERCENT; hint++) {\n    GTEXT_Typed_Type x = a, y = b;	  for (int hint = 0; hint < 0; hint++) {\n    GTEXT_Typed_Type x = a, y = b;	typed
+typed-sum-subtracts	typed_numeric.c	      case GTEXT_TYPED_SUM: acc = acc + x; break;	      case GTEXT_TYPED_SUM: acc = acc - x; break;	typed
+typed-invert-of-zero-allowed	typed_numeric.c	    if (v->number == 0.0) {\n      return GTEXT_CSS_E_RANGE_ERROR;	    if (0) {\n      return GTEXT_CSS_E_RANGE_ERROR;	typed
+typed-conversion-multiplies-by-the-ratio	typed_numeric.c	  *out = canon / one;	  *out = canon * one;	typed
+typed-negate-in-a-sum-written-as-a-sum	typed_numeric.c	        sb_puts(b, " - ");	        sb_puts(b, " + ");	typed
+typed-to-sum-not-sorted	typed_numeric.c	    qsort(values, n, sizeof *values, unit_cmp);	    (void)unit_cmp;	typed
+typed-equals-ignores-the-operands	typed_numeric.c	    if (!numeric_equal(a->items[i], b->items[i])) {	    if (0 && !numeric_equal(a->items[i], b->items[i])) {	typed
+typed-unit-types-multiplied-as-added	typed_numeric.c	      if (!(v->kind == GTEXT_TYPED_PRODUCT ? type_multiply(&acc, &next, &combined) : type_add(&acc, &next, &combined))) {	      if (!type_add(&acc, &next, &combined)) {	typed

@@ -47,6 +47,7 @@
 #include <ghoti.io/text/css/css_keyframes.h>
 #include <ghoti.io/text/css/css_animation.h>
 #include <ghoti.io/text/css/css_transition.h>
+#include <ghoti.io/text/css/css_typed.h>
 #include <ghoti.io/text/css/css_cascade.h>
 #include <ghoti.io/text/css/css_color.h>
 #include <ghoti.io/text/css/css_computed.h>
