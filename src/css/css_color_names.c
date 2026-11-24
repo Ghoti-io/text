@@ -272,6 +272,71 @@ bool css_color_named_lookup(const char * name, size_t length, uint32_t * rgb, co
   return false;
 }
 
+/// The default light palette of the system colors, used when the caller gives no `resolve_color` callback or its callback declines (Color 4, 4.1: "For system colors, the computed and used
+/// value is the corresponding color in its color space"; which color that is is the user agent's, and "User agents may ... elect to return fixed values"). Chromium 156 and Firefox 158
+/// answer the same for twelve of them, which are these; for the seven that they answer differently (ButtonBorder, ButtonFace, ActiveText, GrayText, Highlight, SelectedItem and AccentColor)
+/// these are Firefox's, which are opaque. The scheme and forced colors are not read: a caller that has them gives a callback.
+static const struct {
+  const char * name;
+  uint8_t r, g, b;
+} SYSTEM_LIGHT[] = {
+  {"accentcolor", 0, 96, 223},
+  {"accentcolortext", 255, 255, 255},
+  {"activetext", 238, 0, 0},
+  {"buttonborder", 129, 127, 132},
+  {"buttonface", 233, 233, 237},
+  {"buttontext", 0, 0, 0},
+  {"canvas", 255, 255, 255},
+  {"canvastext", 0, 0, 0},
+  {"field", 255, 255, 255},
+  {"fieldtext", 0, 0, 0},
+  {"graytext", 109, 109, 109},
+  {"highlight", 51, 153, 255},
+  {"highlighttext", 255, 255, 255},
+  {"linktext", 0, 0, 238},
+  {"mark", 255, 255, 0},
+  {"marktext", 0, 0, 0},
+  {"selecteditem", 51, 153, 255},
+  {"selecteditemtext", 255, 255, 255},
+  {"visitedtext", 85, 26, 139},
+};
+
+/// What a deprecated system color computes to (Color 4, "Deprecated System Colors": "Computes to the color of ...").
+static const struct {
+  const char * name;
+  const char * same_as;
+} DEPRECATED_SAME_AS[] = {
+  {"activeborder", "buttonborder"},     {"activecaption", "canvas"},         {"appworkspace", "canvas"},        {"background", "canvas"},
+  {"buttonhighlight", "buttonface"},    {"buttonshadow", "buttonface"},      {"captiontext", "canvastext"},     {"inactiveborder", "buttonborder"},
+  {"inactivecaption", "canvas"},        {"inactivecaptiontext", "graytext"}, {"infobackground", "canvas"},      {"infotext", "canvastext"},
+  {"menu", "canvas"},                   {"menutext", "canvastext"},          {"scrollbar", "canvas"},           {"threeddarkshadow", "buttonborder"},
+  {"threedface", "buttonface"},         {"threedhighlight", "buttonborder"}, {"threedlightshadow", "buttonborder"}, {"threedshadow", "buttonborder"},
+  {"window", "canvas"},                 {"windowframe", "buttonborder"},     {"windowtext", "canvastext"},
+};
+
+bool css_color_system_default(const char * lower, size_t length, int rgb[3]) {
+  char word[32];
+  if (length == 0 || length >= sizeof word) {
+    return false;
+  }
+  memcpy(word, lower, length);
+  word[length] = '\0';
+  for (size_t i = 0; i < sizeof DEPRECATED_SAME_AS / sizeof DEPRECATED_SAME_AS[0]; i++) {
+    if (strcmp(word, DEPRECATED_SAME_AS[i].name) == 0) {
+      return css_color_system_default(DEPRECATED_SAME_AS[i].same_as, strlen(DEPRECATED_SAME_AS[i].same_as), rgb);
+    }
+  }
+  for (size_t i = 0; i < sizeof SYSTEM_LIGHT / sizeof SYSTEM_LIGHT[0]; i++) {
+    if (strcmp(word, SYSTEM_LIGHT[i].name) == 0) {
+      rgb[0] = SYSTEM_LIGHT[i].r;
+      rgb[1] = SYSTEM_LIGHT[i].g;
+      rgb[2] = SYSTEM_LIGHT[i].b;
+      return true;
+    }
+  }
+  return false;
+}
+
 /// 1 for a system color, 2 for a deprecated one, 0 for neither; `lower` receives the keyword in lower case.
 int css_color_system_lookup(const char * name, size_t length, char * lower, size_t cap) {
   for (size_t i = 0; i < sizeof SYSTEM / sizeof SYSTEM[0]; i++) {

@@ -333,23 +333,52 @@ TEST(CssCompute, AColorTheLibraryCannotComputeWithoutConversionIsFlaggedOrHanded
     return true;
   };
   EXPECT_EQ(computed("", "background-color: color-mix(in srgb, red, blue)", "background-color", &env), "color(srgb 0.5 0 0.5)");
-  // a system color is the callback's, and flagged without
+  // a color only the caller can resolve (device-cmyk()) is the callback's, and flagged without
   Style sys;
-  Block sb(R(), "background-color: Canvas");
+  Block sb(R(), "background-color: device-cmyk(0 0 0 0)");
   sys.compute(ctx, &sb);
   const GTEXT_CSS_Value * sv = gtext_css_computed_root(sys.s, find(R(), "background-color"));
   ASSERT_NE(sv, nullptr);
   EXPECT_NE(sv->flags & GTEXT_CSS_VFLAG_COLOR_UNRESOLVED, 0u);
-  EXPECT_EQ(computed("", "background-color: Canvas", "background-color", &env), "rgb(128, 0, 127)");
+  // a system color is the callback's, and the default light palette's without one or where it declines (Color 4: the computed value of a system color is its color)
+  EXPECT_EQ(computed("", "background-color: Canvas", "background-color", &env), "rgb(128, 0, 127)") << "the callback wins";
   // a color the callback refuses stays as written
   env.resolve_color = [](void *, const GTEXT_CSS_Color *, GTEXT_CSS_Color_Scheme, double[4]) { return false; };
+  EXPECT_EQ(computed("", "background-color: Canvas", "background-color", &env), "rgb(255, 255, 255)") << "a callback that declines leaves the palette";
   Context ctx2(R(), &env);
   Style s2;
-  Block sb2(R(), "background-color: Canvas");
+  Block sb2(R(), "background-color: device-cmyk(0 0 0 0)");
   s2.compute(ctx2, &sb2);
   const GTEXT_CSS_Value * v2 = gtext_css_computed_root(s2.s, find(R(), "background-color"));
   ASSERT_NE(v2, nullptr);
   EXPECT_NE(v2->flags & GTEXT_CSS_VFLAG_COLOR_UNRESOLVED, 0u);
+}
+
+// Color 4, 4.1: "For system colors, the computed and used value is the corresponding color in its color space", and a deprecated system color "computes to the color of" the modern one. With no
+// callback the color is the default light palette's: the twelve values that Chromium 156 and Firefox 158 answer alike, and Firefox's (opaque) for the seven they answer differently
+// (ButtonBorder, ButtonFace, ActiveText, GrayText, Highlight, SelectedItem, AccentColor).
+TEST(CssCompute, ASystemColorIsTheColorOfTheDefaultLightPaletteWhereNoCallbackResolvesIt) {
+  run_cases({
+    {"", "color: Canvas", "color", "rgb(255, 255, 255)"},
+    {"", "color: CanvasText", "color", "rgb(0, 0, 0)"},
+    {"", "color: LinkText", "color", "rgb(0, 0, 238)"},
+    {"", "color: VisitedText", "color", "rgb(85, 26, 139)"},
+    {"", "color: ActiveText", "color", "rgb(238, 0, 0)"},
+    {"", "color: ButtonFace", "color", "rgb(233, 233, 237)"},
+    {"", "color: ButtonBorder", "color", "rgb(129, 127, 132)"},
+    {"", "color: GrayText", "color", "rgb(109, 109, 109)"},
+    {"", "color: Highlight", "color", "rgb(51, 153, 255)"},
+    {"", "color: SelectedItem", "color", "rgb(51, 153, 255)"},
+    {"", "color: AccentColor", "color", "rgb(0, 96, 223)"},
+    {"", "color: AccentColorText", "color", "rgb(255, 255, 255)"},
+    {"", "color: MARK", "color", "rgb(255, 255, 0)"},
+    {"", "color: Window", "color", "rgb(255, 255, 255)"},
+    {"", "color: WindowText", "color", "rgb(0, 0, 0)"},
+    {"", "color: ThreeDFace", "color", "rgb(233, 233, 237)"},
+    {"", "color: ThreeDShadow", "color", "rgb(129, 127, 132)"},
+    {"", "color: InactiveCaptionText", "color", "rgb(109, 109, 109)"},
+    {"", "background-color: color-mix(in srgb, Canvas, CanvasText)", "background-color", "color(srgb 0.5 0.5 0.5)"},
+  });
 }
 
 TEST(CssCompute, ARelativeUrlIsResolvedAgainstTheBaseAndAFragmentIsNot) {
@@ -644,7 +673,7 @@ TEST(CssCompute, DisplayIsBlockifiedUnderFloatPositionTheRootAndAFlexOrGridParen
 TEST(CssCompute, ColorCurrentcolorIsInheritAndOpacityIsANumberClampedToZeroToOne) {
   run_cases({
     {"color: red", "color: currentcolor", "color", "rgb(255, 0, 0)"},
-    {"", "color: currentcolor", "color", "canvastext"},
+    {"", "color: currentcolor", "color", "rgb(0, 0, 0)"},
     {"", "opacity: 50%", "opacity", "0.5"},
     {"", "opacity: 2", "opacity", "1"},
     {"", "opacity: -1", "opacity", "0"},

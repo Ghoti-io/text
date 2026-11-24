@@ -405,6 +405,18 @@ static GTEXT_CSS_Status eval_leaf(walk * w, const color_t * c, bool inside_mix, 
       *ok = true;
     }
   }
+  /* a system color nobody resolved is the color of the default light palette (css_color_system_default()) */
+  int palette[3];
+  if (!*ok && c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED) &&
+      css_color_system_default(c->name.data, c->name.length, palette)) {
+    out->cs.space = GTEXT_CSS_SPACE_SRGB;
+    for (int k = 0; k < 3; k++) {
+      out->cs.c[k] = palette[k] / 255.0;
+    }
+    out->cs.alpha = 1.0;
+    out->legacy = true;
+    *ok = true;
+  }
   return GTEXT_CSS_OK;
 }
 

@@ -432,20 +432,27 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
       }
     }
   }
-  if (c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_NAMED || c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT) && !(src->flags & GTEXT_CSS_VFLAG_COLOR_UNRESOLVED)) {
+  if (c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_NAMED || c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM ||
+                                           c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED) && !(src->flags & GTEXT_CSS_VFLAG_COLOR_UNRESOLVED)) {
     /* Color 4, 4.1 "The computed and used value is the corresponding sRGB color", and for `transparent` "a fully transparent black": a name computes to the color it names, written as the
        legacy sRGB color CSSOM serializes (`rgb(255, 0, 0)`, `rgba(0, 0, 0, 0)`). Typed OM reifies a <named-color> or `transparent` as a CSSRGB ("reify a color value", step 9), so the computed layer
-       has no reason to keep the declared keyword. `currentcolor` computes to itself and a system color is the caller's. */
+       has no reason to keep the declared keyword. `currentcolor` computes to itself. A system color is the caller's (the callback above); with none, or when it declines, it is the color of the
+       default light palette (css_color_system_default()). */
     char text[64];
     size_t t = 0;
-    if (c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || c->component_count != 3) {
+    int palette[3];
+    const bool system = c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED;
+    if (system && !css_color_system_default(c->name.data, c->name.length, palette)) {
+      goto no_srgb_color;
+    }
+    if (c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || (!system && c->component_count != 3)) {
       memcpy(text, "rgba(0, 0, 0, 0)", 16);
       t = 16;
     }
     else {
       int channel[3];
       for (int k = 0; k < 3; k++) {
-        const double v = c->components[k].value;
+        const double v = system ? (double)palette[k] : c->components[k].value;
         channel[k] = v < 0.0 ? 0 : v > 255.0 ? 255 : (int)(v + 0.5);
       }
       memcpy(text, "rgb(", 4);
@@ -471,6 +478,7 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
       return ns;
     }
   }
+no_srgb_color:
   if (!resolved_light_dark && !needs) {
     return GTEXT_CSS_OK;
   }
