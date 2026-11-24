@@ -69,7 +69,8 @@ typedef enum {
   GTEXT_TYPED_STYLE,       ///< A plain `CSSStyleValue`: a value the draft has no class for ("reify as a CSSStyleValue"): its text, and the property it is a value of.
   GTEXT_TYPED_UNPARSED,    ///< `CSSUnparsedValue`: a list of string fragments and variable references.
   GTEXT_TYPED_VARREF,      ///< `CSSVariableReferenceValue` (not a `CSSStyleValue`): a variable name and an optional fallback `CSSUnparsedValue`.
-  GTEXT_TYPED_STRING       ///< A `USVString` fragment of a `CSSUnparsedValue` (not a Typed OM object of its own).
+  GTEXT_TYPED_STRING,      ///< A `USVString` fragment of a `CSSUnparsedValue` (not a Typed OM object of its own).
+  GTEXT_TYPED_IMAGE        ///< `CSSImageValue`: an `<image>` (a `url()`, a gradient, `image-set()`...), opaque: its serialization.
 } GTEXT_Typed_Kind;
 
 /** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
@@ -187,22 +188,23 @@ GTEXT_API GTEXT_CSS_Status gtext_typed_style_new(const GTEXT_Allocator * allocat
 /** @brief The associated property of a plain `CSSStyleValue`, NUL-terminated and valid while the value lives; NULL for another kind. */
 GTEXT_API const char * gtext_typed_style_property(const GTEXT_Typed_Value * value);
 
+/** @brief A `CSSImageValue` ("reify an image", "reify a url"): an opaque object that holds the serialization of the `<image>`, copied. A relative url is not resolved: that is for computation. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_image_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
 /**
  * @brief "Reify" the value a declaration has (css_property.h: the result of parsing it, or the value of a computed style) as the Typed OM object the draft says its property gets
  * (the section "Property-specific Rules", read by tools/css/gen-typed-reify.py into the rules of the library): a keyword value, a unit or math value, or a plain `CSSStyleValue`.
  *
- * A CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`...) is a keyword value for every property. A value no rule of the property takes is "reified as a CSSStyleValue" ("Unrepresentable
+ * A CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`...) is a keyword value for every property. An `<image>` or a `url()` is a `CSSImageValue`, a `<position>` a plain `CSSStyleValue` ("Dropped CSSPositionValue from this level" in the draft's changes), and a value no rule of the property takes is "reified as a CSSStyleValue" ("Unrepresentable
  * Values"). A *computed* value is reified with the canonical unit of its type, which the computed value already has.
  *
  * A value with a `var()` (outcome PENDING) is a `CSSUnparsedValue` whatever the property, a registered custom property's value is one too, and a property the draft names no rule for (a shorthand)
  * is a plain `CSSStyleValue`. For a list-valued property the value is the first iteration ("reify the first item", what `get()` answers); gtext_typed_reify_all() has them all.
  *
- * Not yet reified (GTEXT_CSS_E_UNSUPPORTED; the later parts of the work): `<image>`, `<url>`, `<position>` and the transform and color classes.
- *
  * @param property The property name, lower case, not NUL-terminated.
  * @param value The parsed value: outcome VALID, WIDE or PENDING.
  * @param computed Whether the value is a computed one.
- * @return GTEXT_CSS_OK; GTEXT_CSS_E_UNSUPPORTED (see above, and a property the draft has no rule for); GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM.
+ * @return GTEXT_CSS_OK; GTEXT_CSS_E_INVALID (a value that is not VALID, WIDE or PENDING, or has no value); GTEXT_CSS_E_OOM.
  */
 GTEXT_API GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
     GTEXT_Typed_Value ** out);
@@ -223,7 +225,7 @@ GTEXT_API void gtext_typed_list_free(const GTEXT_Allocator * allocator, GTEXT_Ty
  * a `CSSUnparsedValue`. With `multiple` false `*count` is 1; with it true a list-valued longhand gives one value for each item of its top-level comma list.
  *
  * @param registry The registry that says what the properties are. Not NULL.
- * @return GTEXT_CSS_OK, GTEXT_CSS_E_TYPE_ERROR, GTEXT_CSS_E_UNSUPPORTED (a value of a kind not yet reified), GTEXT_CSS_E_INVALID, GTEXT_CSS_E_OOM, or a limit of the parser. Free `*out` with gtext_typed_list_free().
+ * @return GTEXT_CSS_OK, GTEXT_CSS_E_TYPE_ERROR, GTEXT_CSS_E_INVALID, GTEXT_CSS_E_OOM, or a limit of the parser. Free `*out` with gtext_typed_list_free().
  */
 GTEXT_API GTEXT_CSS_Status gtext_typed_parse(const GTEXT_Allocator * allocator, const GTEXT_CSS_Registry * registry, const char * property, size_t property_length, const char * text, size_t length,
     bool multiple, GTEXT_Typed_Value *** out, size_t * count);

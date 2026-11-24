@@ -2098,6 +2098,7 @@
 #define gtext_typed_numeric_parse GHOTIIO_TEXT(gtext_typed_numeric_parse)
 #define gtext_typed_style_new GHOTIIO_TEXT(gtext_typed_style_new)
 #define gtext_typed_style_property GHOTIIO_TEXT(gtext_typed_style_property)
+#define gtext_typed_image_new GHOTIIO_TEXT(gtext_typed_image_new)
 #define gtext_typed_reify GHOTIIO_TEXT(gtext_typed_reify)
 #define gtext_typed_reify_all GHOTIIO_TEXT(gtext_typed_reify_all)
 #define gtext_typed_list_free GHOTIIO_TEXT(gtext_typed_list_free)

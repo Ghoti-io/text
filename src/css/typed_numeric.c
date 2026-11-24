@@ -174,6 +174,28 @@ GTEXT_CSS_Status gtext_typed_style_new(const GTEXT_Allocator * allocator, const 
   return GTEXT_CSS_OK;
 }
 
+GTEXT_CSS_Status gtext_typed_image_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out) {
+  if (!out || (!text && length)) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  GTEXT_Typed_Value * v = typed_node_new(allocator, GTEXT_TYPED_IMAGE);
+  if (!v) {
+    return GTEXT_CSS_E_OOM;
+  }
+  v->text = gtext_allocator_malloc(&v->alloc, length + 1);
+  if (!v->text) {
+    gtext_typed_release(v);
+    return GTEXT_CSS_E_OOM;
+  }
+  if (length) {
+    memcpy(v->text, text, length);
+  }
+  v->text[length] = '\0';
+  v->text_length = length;
+  *out = v;
+  return GTEXT_CSS_OK;
+}
+
 const char * gtext_typed_style_property(const GTEXT_Typed_Value * value) {
   return value && value->kind == GTEXT_TYPED_STYLE ? value->property : NULL;
 }
@@ -1316,7 +1338,7 @@ GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** 
     return GTEXT_CSS_E_INVALID;
   }
   sbuf b = {&value->alloc, NULL, 0, 0, false};
-  if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE) {
+  if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE || value->kind == GTEXT_TYPED_IMAGE) {
     sb_put(&b, value->text, value->text_length);
   }
   else {

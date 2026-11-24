@@ -43,6 +43,7 @@ const char * kind_name(GTEXT_Typed_Value * v) {
   case GTEXT_TYPED_UNIT: return "CSSUnitValue";
   case GTEXT_TYPED_STYLE: return "CSSStyleValue";
   case GTEXT_TYPED_UNPARSED: return "CSSUnparsedValue";
+  case GTEXT_TYPED_IMAGE: return "CSSImageValue";
   case GTEXT_TYPED_VARREF: return "CSSVariableReferenceValue";
   case GTEXT_TYPED_STRING: return "string";
   default: return "CSSMathValue";
@@ -286,6 +287,14 @@ TEST(TypedParse, Invalid) {
   EXPECT_EQ(parse_one("--", "a"), "<TypeError>") << "`--` alone is no property";
 }
 
+// stylevalue-normalization/normalize-image.html: a url and a gradient are a CSSImageValue.
+TEST(TypedParse, Images) {
+  EXPECT_EQ(parse_one("background-image", "url(\"/media/1x1-green.png\")"), "CSSImageValue(url(\"/media/1x1-green.png\"))");
+  EXPECT_EQ(parse_one("background-image", "linear-gradient(red, orange)"), "CSSImageValue(linear-gradient(red, orange))");
+  EXPECT_EQ(parse_all("background-image", "none, url(a)"), "CSSKeywordValue(none) | CSSImageValue(url(\"a\"))");
+  EXPECT_EQ(parse_one("background-position", "10px 20px"), "CSSStyleValue(10px 20px)");
+}
+
 TEST(TypedParse, ReifiesTheIterationsWithTheRules) {
   EXPECT_EQ(parse_all("transition-property", "opacity, width"), "CSSStyleValue(opacity) | CSSStyleValue(width)") << "the draft gives transition-property no rule";
   EXPECT_EQ(parse_all("transition-timing-function", "ease, linear"), "CSSStyleValue(ease) | CSSStyleValue(linear)");
@@ -304,6 +313,7 @@ TEST(TypedParse, EveryAllocationMayFail) {
       {"width", "var(--w)", false},
       {"--x", "a/**/b [c var(--d) e]", true},
       {"opacity", "0.5", false},
+      {"background-image", "none, url(a), linear-gradient(red, blue)", true},
   };
   for (const Row & r : rows) {
     size_t failures = 0;

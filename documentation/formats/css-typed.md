@@ -30,6 +30,7 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_unparsed_from_text()` | "Reify a list of component values": every `var()` at any depth is a reference with its fallback reified the same way, the rest are strings. |
 | `gtext_typed_reify_all()`, `gtext_typed_list_free()` | The iterations of a list-valued longhand, one value for each item of its top-level comma list (`getAll()`). |
 | `gtext_typed_parse()` | `CSSStyleValue.parse()` and `parseAll()`: "parse a CSSStyleValue". |
+| `gtext_typed_image_new()` | A `CSSImageValue`: opaque, the serialization of the `<image>` ("reify an image" and "reify a url"). |
 
 # Reifying a declaration
 
@@ -52,6 +53,11 @@ reference writes `var(--a,fallback)` with no space after the comma (the fallback
 (`TypeError`, as the pinned `parse-invalid.html` has it), checks a registered custom property's value against its syntax, and reifies each iteration. A shorthand is one plain `CSSStyleValue`
 (the draft's rules name longhands); a longhand that takes a comma list is one value for each item for `parseAll()` and the first item for `parse()`.
 
+# Images and positions
+
+An `<image>` (a `url()`, a gradient, `image-set()`...) is a `CSSImageValue`, which the draft makes opaque; a relative url is not resolved ("at some currently-unspecified point during value
+computation"). A `<position>` is a plain `CSSStyleValue`: the draft's changes say "Dropped CSSPositionValue from this level".
+
 # What is not here yet
 
-The property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`), the transform, color, image, url and position classes, and the scoring of the pinned pages are the later stages of the Typed OM work.
+The transform and color classes, the property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.

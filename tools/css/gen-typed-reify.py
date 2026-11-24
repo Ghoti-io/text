@@ -45,7 +45,7 @@ DRY = False   # --draft: read another draft and write nothing
 
 TESTS = ["ALWAYS", "KEYWORDS", "LENGTH", "LENGTH_OR_PERCENTAGE", "PERCENTAGE", "NUMBER", "ANGLE", "SELF_POSITION", "SIZE_KEYWORD", "URL_FUNCTION", "SINGLE_KEYWORD", "SINGLE_OR_REPEATED_KEYWORD",
          "REPEAT_NO_REPEAT", "NO_REPEAT_REPEAT", "BASELINE"]
-ACTIONS = ["IDENT", "IDENT_LITERAL", "NUMERIC", "STYLE_VALUE", "IMAGE", "URL", "POSITION", "TOKENS"]
+ACTIONS = ["IDENT", "IDENT_LITERAL", "NUMERIC", "STYLE_VALUE", "IMAGE", "URL", "POSITION"]
 
 # properties the pinned text gives no body: what Chromium 156 answers
 EXTRA = {
@@ -103,7 +103,6 @@ def parse_action(text):
         (r"^reify an image from the value$", "IMAGE"),
         (r"^reify a url from the value$", "URL"),
         (r"^reify a position from the value$", "POSITION"),
-        (r"^reify a list of component values from the value$", "TOKENS"),
     ]
     for pat, a in table:
         if re.match(pat, t):

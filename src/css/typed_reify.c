@@ -201,6 +201,21 @@ static GTEXT_CSS_Status style_value(const GTEXT_Allocator * a, const char * prop
   return made;
 }
 
+/// "reify an image" and "reify a url": a CSSImageValue, opaque.
+static GTEXT_CSS_Status image_value(const GTEXT_Allocator * a, const GTEXT_CSS_Value * v, GTEXT_Typed_Value ** out) {
+  char * text = NULL;
+  size_t n = 0;
+  GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
+  so.allocator = a;
+  const GTEXT_CSS_Status st = gtext_css_serialize_value_buffer(v, &so, &text, &n);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  const GTEXT_CSS_Status made = gtext_typed_image_new(a, text, n, out);
+  gtext_css_serialize_buffer_free(&so, text);
+  return made;
+}
+
 /// "reify a numeric value".
 static GTEXT_CSS_Status numeric_value(const GTEXT_Allocator * a, const GTEXT_CSS_Value * v, bool computed, GTEXT_Typed_Value ** out) {
   GTEXT_CSS_Math_Category c;
@@ -228,10 +243,10 @@ static GTEXT_CSS_Status numeric_value(const GTEXT_Allocator * a, const GTEXT_CSS
       }
     }
     const char * name = gtext_css_unit_name(unit);
-    return name ? gtext_typed_unit_new(a, number, name, strlen(name), out) : GTEXT_CSS_E_UNSUPPORTED;
+    return name ? gtext_typed_unit_new(a, number, name, strlen(name), out) : GTEXT_CSS_E_INVALID;
   }
   default:
-    return GTEXT_CSS_E_UNSUPPORTED;
+    return GTEXT_CSS_E_INVALID;   /* is_numeric() took only the kinds above */
   }
 }
 
@@ -292,8 +307,14 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
       return style_value(a, property, property_length, root, out);
     case TYPED_ACTION_STYLE_VALUE:
       return style_value(a, property, property_length, root, out);
+    case TYPED_ACTION_IMAGE:
+    case TYPED_ACTION_URL:
+      return image_value(a, root, out);
+    case TYPED_ACTION_POSITION:
+      /* "Dropped CSSPositionValue from this level" (the draft's changes): a position is what no class holds, reified as a CSSStyleValue */
+      return style_value(a, property, property_length, root, out);
     default:
-      return GTEXT_CSS_E_UNSUPPORTED;   /* an image, a url, a position, a list of component values: the later parts of the work */
+      return GTEXT_CSS_E_INVALID;   /* an action of the table that this file does not know: the table and the file disagree */
     }
   }
   return style_value(a, property, property_length, root, out);   /* no step takes it: "Unrepresentable Values" */
