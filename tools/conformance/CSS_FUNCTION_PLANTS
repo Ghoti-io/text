@@ -128,3 +128,14 @@ typed-color-parse-system-color-as-style-value	typed_color.c	      return gtext_t
 typed-color-parse-not-a-color-is-invalid	typed_color.c	  if (st == GTEXT_CSS_OK && !valid) {\n    st = GTEXT_CSS_E_SYNTAX;	  if (st == GTEXT_CSS_OK && !valid) {\n    st = GTEXT_CSS_E_INVALID;	typed-color
 typed-color-serialization-alpha-always	typed_color.c	  if (!(alpha->kind == GTEXT_TYPED_UNIT	  if (0 && !(alpha->kind == GTEXT_TYPED_UNIT	typed-color
 typed-color-serialization-drops-the-space	typed_color.c	    put(&t, v->items[0]->text, v->items[0]->text_length);\n	    (void)v->items[0];\n	typed-color
+typed-map-single-valued-takes-many	typed_map.c	  if (count > 1 && !p.list_valued) {	  if (0 && count > 1 && !p.list_valued) {	typed-map
+typed-map-foreign-style-value-accepted	typed_map.c	v->property[0] && strcmp(v->property, p->name) != 0) {	v->property[0] && 0) {	typed-map
+typed-map-unparsed-among-many-accepted	typed_map.c	    if (is_unparsed_kind(values[i].value)) {\n      st = GTEXT_CSS_E_TYPE_ERROR;   /* two or more	    if (0 && is_unparsed_kind(values[i].value)) {\n      st = GTEXT_CSS_E_TYPE_ERROR;   /* two or more	typed-map
+typed-map-out-of-range-not-wrapped	typed_map.c	    if (st == GTEXT_CSS_E_TYPE_ERROR && v->kind == GTEXT_TYPED_UNIT) {	    if (0 && st == GTEXT_CSS_E_TYPE_ERROR && v->kind == GTEXT_TYPED_UNIT) {	typed-map
+typed-map-append-to-a-single-valued-property	typed_map.c	  if (!p.list_valued) {\n    st = GTEXT_CSS_E_TYPE_ERROR;   /* "If property is not	  if (0 && !p.list_valued) {\n    st = GTEXT_CSS_E_TYPE_ERROR;   /* "If property is not	typed-map
+typed-map-append-to-a-var-value	typed_map.c	    if (st == GTEXT_CSS_OK && first && first->kind == GTEXT_TYPED_UNPARSED) {	    if (0 && st == GTEXT_CSS_OK && first && first->kind == GTEXT_TYPED_UNPARSED) {	typed-map
+typed-map-custom-name-lower-cased	typed_map.c	p->name[i] = !p->custom && c >= 'A'	p->name[i] = c >= 'A'	typed-map
+typed-map-get-takes-the-last-iteration	typed_map.c	    *out = gtext_typed_retain(list[0]);\n  }\n  gtext_typed_list_free(allocator, list, n);\n  return GTEXT_CSS_OK;\n}\n\nGTEXT_CSS_Status gtext_typed_map_has	    *out = gtext_typed_retain(list[n - 1]);\n  }\n  gtext_typed_list_free(allocator, list, n);\n  return GTEXT_CSS_OK;\n}\n\nGTEXT_CSS_Status gtext_typed_map_has	typed-map
+typed-computed-value-not-reified	typed_map.c	        pv.outcome = GTEXT_CSS_PROP_RESULT_VALID;\n        pv.property = id;	        pv.outcome = GTEXT_CSS_PROP_RESULT_INVALID;\n        pv.property = id;	typed-computed
+typed-computed-shorthand-absent	typed_map.c	    else if (p.shorthand) {\n      /* "every longhand"	    else if (0 && p.shorthand) {\n      /* "every longhand"	typed-computed
+typed-computed-prefixed-names-first	typed_map.c	    return pa ? 1 : -1;   /* the vendor-prefixed	    return pa ? -1 : 1;   /* the vendor-prefixed	typed-computed

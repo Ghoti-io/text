@@ -9,3 +9,5 @@ typed-reify	test-css-typed-reify.cpp
 typed-parse	test-css-typed-parse.cpp
 typed-transform	test-css-typed-transform.cpp
 typed-color	test-css-typed-color.cpp
+typed-map	test-css-typed-map.cpp
+typed-computed	test-css-typed-computed.cpp

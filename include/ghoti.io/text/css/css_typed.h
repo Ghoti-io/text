@@ -42,6 +42,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/css/css_core.h>
+#include <ghoti.io/text/css/css_cssom_decl.h>
 #include <ghoti.io/text/css/css_property.h>
 #include <ghoti.io/text/macros.h>
 #include <stdbool.h>
@@ -338,6 +339,70 @@ GTEXT_API GTEXT_CSS_Status gtext_typed_color_channel_delete(GTEXT_Typed_Value * 
  * and a color that has no class (`color-mix()`, a relative color) a plain `CSSStyleValue`. GTEXT_CSS_E_SYNTAX for text that is not a color.
  */
 GTEXT_API GTEXT_CSS_Status gtext_typed_color_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/* ---- StylePropertyMap ---------------------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * @brief A value given to `set()` and `append()`: a `CSSStyleValue` (`value`), or a string (`value` NULL: `text`, not terminated).
+ */
+typedef struct {
+  GTEXT_Typed_Value * value;
+  const char * text;
+  size_t length;
+} GTEXT_Typed_Map_Arg;
+
+/*
+ * The `StylePropertyMap` of a declaration (css_cssom_decl.h): `Element.attributeStyleMap` is the map of the element's inline declaration (gtext_cssom_inline_style()), `CSSStyleRule.styleMap` the map of the rule's
+ * (the rule's `style`). Each function takes the declaration and answers with the status a binding would throw: GTEXT_CSS_E_TYPE_ERROR for a property that is not valid, a value that does not match its grammar
+ * and the other TypeErrors of the draft, GTEXT_CSS_E_NO_MODIFICATION for a declaration that is read only. A property is lower-cased unless it is a custom property name.
+ */
+
+/** @brief `get(property)`: the first iteration of the property's value, reified as `gtext_typed_parse()` does, or NULL in `*out` (`undefined`) when the declaration does not have it. A shorthand is there when it is written out whole. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_get(const GTEXT_Allocator * allocator, GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, GTEXT_Typed_Value ** out);
+
+/** @brief `getAll(property)`: every iteration (`*count` 0 and `*out` NULL when the declaration does not have the property). Free with gtext_typed_list_free(). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_get_all(const GTEXT_Allocator * allocator, GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, GTEXT_Typed_Value *** out, size_t * count);
+
+/** @brief `has(property)`. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_has(GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, bool * out);
+
+/** @brief `size`: the number of declarations, as `length` counts them (a shorthand written out is its longhands). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_size(GTEXT_CSSOM_Decl * decl, size_t * out);
+
+/** @brief The key of the `index`th entry in the declaration's order, for iterating (`entries()`, `keys()`, `values()`): the name in a new buffer (release it with gtext_cssom_buffer_free()), the empty string past the end. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_key_at(GTEXT_CSSOM_Decl * decl, size_t index, char ** out, size_t * out_length);
+
+/**
+ * @brief `set(property, ...values)`: replace the declaration with the values ("create an internal representation" for each: a plain `CSSStyleValue` of another property, an unparsed value among two or more, a value
+ * that does not match the property's grammar, and more than one value for a property that is not list-valued are a TypeError; a unit value outside the range of the grammar is accepted as a calculation of itself).
+ * With no values the property is removed.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_set(GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, const GTEXT_Typed_Map_Arg * values, size_t count);
+
+/** @brief `append(property, ...values)`: only for a list-valued property whose value has no `var()`, and no unparsed value. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_append(GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, const GTEXT_Typed_Map_Arg * values, size_t count);
+
+/** @brief `delete(property)` (a shorthand removes its longhands) and `clear()`. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_delete(GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length);
+GTEXT_API GTEXT_CSS_Status gtext_typed_map_clear(GTEXT_CSSOM_Decl * decl);
+
+/*
+ * `Element.computedStyleMap()` ("Computed StylePropertyMap"): the map of the computed values of an element, over the computed declaration gtext_cssom_computed_style() returns for it (the declaration is
+ * live, so the map is). The values are the *computed* values, not the resolved values `getComputedStyle()` gives (a `width` of `50%` stays `50%`, a computed length is in its canonical unit). The entries are every
+ * longhand the library computes (the standard names in increasing order, the vendor-prefixed after them), then the custom properties that have a value, in increasing code-point order; a shorthand is
+ * there too, as a plain `CSSStyleValue`. An element with no style (disconnected, not rendered) has no entries. Errors as for the declared maps; GTEXT_CSS_E_INVALID for a declaration that is not a computed one.
+ */
+
+/** @brief `get()`, `getAll()` and `has()` of a computed map: as gtext_typed_map_get(), gtext_typed_map_get_all() and gtext_typed_map_has(). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_computed_get(const GTEXT_Allocator * allocator, GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, GTEXT_Typed_Value ** out);
+GTEXT_API GTEXT_CSS_Status gtext_typed_computed_get_all(const GTEXT_Allocator * allocator, GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, GTEXT_Typed_Value *** out, size_t * count);
+GTEXT_API GTEXT_CSS_Status gtext_typed_computed_has(GTEXT_CSSOM_Decl * decl, const char * property, size_t property_length, bool * out);
+
+/** @brief The keys of the map in its order (`size` is `*count`, and `entries()`, `keys()` and `values()` iterate them), each a NUL-terminated name; free the array with gtext_typed_keys_free(). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_computed_keys(const GTEXT_Allocator * allocator, GTEXT_CSSOM_Decl * decl, char *** out, size_t * count);
+
+/** @brief Free the keys of gtext_typed_computed_keys() (the allocator they were made with, NULL for the default). */
+GTEXT_API void gtext_typed_keys_free(const GTEXT_Allocator * allocator, char ** keys, size_t count);
 
 /**
  * @brief "Reify" the value a declaration has (css_property.h: the result of parsing it, or the value of a computed style) as the Typed OM object the draft says its property gets

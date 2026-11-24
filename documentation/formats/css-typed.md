@@ -32,6 +32,8 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_parse()` | `CSSStyleValue.parse()` and `parseAll()`: "parse a CSSStyleValue". |
 | `gtext_typed_translate_new()`, `_rotate_new()`, `_rotate3d_new()`, `_scale_new()`, `_skew_new()`, `_perspective_new()`, `_matrix_new()`, `gtext_typed_transform_new()` and their accessors, `gtext_typed_to_matrix()` | `CSSTransformValue` and the `CSSTransformComponent`s with the draft's constructors and checks, `is2D`, `toMatrix()` and the serialization. |
 | `gtext_typed_color_new()`, `gtext_typed_color_function_new()`, `gtext_typed_color_parse()` and their accessors | `CSSColorValue` and its subclasses (`CSSRGB`, `CSSHSL`, `CSSHWB`, `CSSLab`, `CSSLCH`, `CSSOKLab`, `CSSOKLCH`, `CSSColor`): the draft's rectification of the channels, `CSSColorValue.parse()`. |
+| `gtext_typed_map_get()`, `_get_all()`, `_has()`, `_size()`, `_key_at()`, `_set()`, `_append()`, `_delete()`, `_clear()` | The `StylePropertyMap` of a declaration (`Element.attributeStyleMap` is the map of the element's inline declaration, `CSSStyleRule.styleMap` of the rule's `style`). |
+| `gtext_typed_computed_get()`, `_get_all()`, `_has()`, `_keys()` | `Element.computedStyleMap()`: the map of the computed values of an element, over the computed declaration of `gtext_cssom_computed_style()`. |
 | `gtext_typed_numeric_matches()` | "`CSSNumericValue` match": whether a value matches `<length>`, `<angle>`, `<percentage>`, `<number>`... |
 | `gtext_typed_image_new()` | A `CSSImageValue`: opaque, the serialization of the `<image>` ("reify an image" and "reify a url"). |
 
@@ -81,6 +83,21 @@ spaces and the alpha after a slash, left out at 100%. Parsing reifies `rgb()`, a
 `lab()`, `lch()`, `oklab()` and `oklch()` as their class (a hue written as a number is degrees), `color()` as `CSSColor`, the other keywords as a keyword value in lower case, and a color with no class
 (`color-mix()`, a relative color, a custom color space) as a plain `CSSStyleValue`.
 
+# The property maps
+
+A `StylePropertyMap` has no state: it is the declaration, and every call reads or writes it, so a `set()` is one change with the events of `setProperty()`. A value is read as the declaration writes it
+(`getPropertyValue()`) and reified as `parse()` does, so `get()` of a property is what `parse()` of its text would give; a shorthand is there when it is written out whole, and is a plain `CSSStyleValue`;
+a partly set one is not. `set()` and `append()` follow the draft's "create an internal representation": a value is written as its serialization and checked by parsing it for the property, a unit value
+that the grammar refuses for its range is written as a `calc()` of itself, and a plain `CSSStyleValue` is valid for its own property only. A property is list-valued when its grammar has a `#` outside any
+bracket; the entries are in the order of the declaration, as the pinned `iterable.tentative.html` has it (the draft says sorted), and a shorthand's longhands are its entries.
+
+# The computed map
+
+`computedStyleMap()` is read over the computed declaration of `gtext_cssom_computed_style()`, so it is live as that is. Its values are the computed values, which the draft distinguishes from the resolved
+values of `getComputedStyle()`: a `width` of `50%` is `CSS.percent(50)`, and a computed absolute length is in the canonical unit of its type. Its entries are the longhands the library computes in
+increasing order with the vendor-prefixed names after the standard ones, then the custom properties that have a value in increasing code-point order; a shorthand is also there, as a plain `CSSStyleValue` of
+the text the declaration reads from the computed longhands. An element with no style (disconnected, not rendered) has no entries.
+
 # What is not here yet
 
-The property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`) and the scoring of the pinned pages are the later stages of the Typed OM work.
+The scoring of the pinned pages (the interpreter that reads them, and the browsers' replay) is the last stage of the Typed OM work.
