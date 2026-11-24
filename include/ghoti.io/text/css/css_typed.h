@@ -66,7 +66,10 @@ typedef enum {
   GTEXT_TYPED_MIN,         ///< `CSSMathMin`.
   GTEXT_TYPED_MAX,         ///< `CSSMathMax`.
   GTEXT_TYPED_CLAMP,       ///< `CSSMathClamp`.
-  GTEXT_TYPED_STYLE        ///< A plain `CSSStyleValue`: a value the draft has no class for ("reify as a CSSStyleValue"): its text, and the property it is a value of.
+  GTEXT_TYPED_STYLE,       ///< A plain `CSSStyleValue`: a value the draft has no class for ("reify as a CSSStyleValue"): its text, and the property it is a value of.
+  GTEXT_TYPED_UNPARSED,    ///< `CSSUnparsedValue`: a list of string fragments and variable references.
+  GTEXT_TYPED_VARREF,      ///< `CSSVariableReferenceValue` (not a `CSSStyleValue`): a variable name and an optional fallback `CSSUnparsedValue`.
+  GTEXT_TYPED_STRING       ///< A `USVString` fragment of a `CSSUnparsedValue` (not a Typed OM object of its own).
 } GTEXT_Typed_Kind;
 
 /** @brief The base types of a numeric type, in the draft's order (the index of a power in GTEXT_Typed_Type::power). */
@@ -191,11 +194,13 @@ GTEXT_API const char * gtext_typed_style_property(const GTEXT_Typed_Value * valu
  * A CSS-wide keyword (`inherit`, `initial`, `unset`, `revert`...) is a keyword value for every property. A value no rule of the property takes is "reified as a CSSStyleValue" ("Unrepresentable
  * Values"). A *computed* value is reified with the canonical unit of its type, which the computed value already has.
  *
- * Not yet reified (GTEXT_CSS_E_UNSUPPORTED; the later parts of the work): `<image>`, `<url>`, `<position>`, the transform and color classes, lists (one iteration is the caller's), a value
- * with a `var()` reference, and a custom property.
+ * A value with a `var()` (outcome PENDING) is a `CSSUnparsedValue` whatever the property, a registered custom property's value is one too, and a property the draft names no rule for (a shorthand)
+ * is a plain `CSSStyleValue`. For a list-valued property the value is the first iteration ("reify the first item", what `get()` answers); gtext_typed_reify_all() has them all.
+ *
+ * Not yet reified (GTEXT_CSS_E_UNSUPPORTED; the later parts of the work): `<image>`, `<url>`, `<position>` and the transform and color classes.
  *
  * @param property The property name, lower case, not NUL-terminated.
- * @param value The parsed value: outcome VALID or WIDE (PENDING is not yet reified).
+ * @param value The parsed value: outcome VALID, WIDE or PENDING.
  * @param computed Whether the value is a computed one.
  * @return GTEXT_CSS_OK; GTEXT_CSS_E_UNSUPPORTED (see above, and a property the draft has no rule for); GTEXT_CSS_E_INVALID; GTEXT_CSS_E_OOM.
  */
@@ -203,10 +208,78 @@ GTEXT_API GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, 
     GTEXT_Typed_Value ** out);
 
 /**
+ * @brief The iterations of a declaration's value, each reified (what `getAll()` answers): one for each item of a comma-separated list, one otherwise. `*out` is an array of `*count` values (never
+ * empty); free it with gtext_typed_list_free(). Errors as gtext_typed_reify().
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_reify_all(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
+    GTEXT_Typed_Value *** out, size_t * count);
+
+/** @brief Release a list of values and the list (the allocator it was made with, NULL for the default). A NULL list is ignored. */
+GTEXT_API void gtext_typed_list_free(const GTEXT_Allocator * allocator, GTEXT_Typed_Value ** values, size_t count);
+
+/**
+ * @brief `CSSStyleValue.parse()` and `parseAll()` ("parse a CSSStyleValue"): the text read as a value of the property, and reified. The property is lower-cased unless it is a custom property name;
+ * a name the registry does not know, a value the property does not take, and an empty value of a custom property are GTEXT_CSS_E_TYPE_ERROR (the `TypeError` of the draft). A custom property's value is
+ * a `CSSUnparsedValue`. With `multiple` false `*count` is 1; with it true a list-valued longhand gives one value for each item of its top-level comma list.
+ *
+ * @param registry The registry that says what the properties are. Not NULL.
+ * @return GTEXT_CSS_OK, GTEXT_CSS_E_TYPE_ERROR, GTEXT_CSS_E_UNSUPPORTED (a value of a kind not yet reified), GTEXT_CSS_E_INVALID, GTEXT_CSS_E_OOM, or a limit of the parser. Free `*out` with gtext_typed_list_free().
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_parse(const GTEXT_Allocator * allocator, const GTEXT_CSS_Registry * registry, const char * property, size_t property_length, const char * text, size_t length,
+    bool multiple, GTEXT_Typed_Value *** out, size_t * count);
+
+/**
  * @brief `CSSNumericValue.parse(cssText)`: a number, a percentage or a dimension token as a unit value ("reify a numeric value"). GTEXT_CSS_E_SYNTAX for anything else, a dimension with a unit that
  * has no type included.
  */
 GTEXT_API GTEXT_CSS_Status gtext_typed_numeric_parse(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/* ---- CSSUnparsedValue and CSSVariableReferenceValue ------------------------------------------------------------------------------------------------ */
+
+/** @brief A string fragment (`USVString`) of an unparsed value: copied. The empty string is a fragment. Free it with gtext_typed_release() like every value; read it with gtext_typed_string_text(). */
+GTEXT_API GTEXT_CSS_Status gtext_typed_string_new(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
+
+/** @brief The text of a fragment (NUL-terminated, valid while the value lives; its length in `length` when not NULL); NULL for another kind. */
+GTEXT_API const char * gtext_typed_string_text(const GTEXT_Typed_Value * value, size_t * length);
+
+/**
+ * @brief `new CSSUnparsedValue(members)`: the fragments (kind _STRING or _VARREF, retained, in order; a value shared by two places is allowed). GTEXT_CSS_E_TYPE_ERROR for a member of another kind.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_unparsed_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Value * const * members, size_t count, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSUnparsedValue.length`; 0 for another kind. */
+GTEXT_API size_t gtext_typed_unparsed_length(const GTEXT_Typed_Value * value);
+
+/** @brief The fragment at an index (borrowed), or NULL past the end and for another kind (the indexed getter's `undefined`). */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_unparsed_at(const GTEXT_Typed_Value * value, size_t index);
+
+/**
+ * @brief The indexed setter: replace the fragment at an index, or append when the index is the length ("set the value of a new indexed property"). GTEXT_CSS_E_RANGE_ERROR for an index past the length,
+ * GTEXT_CSS_E_TYPE_ERROR for a member that is not a fragment, or that holds `value` (a fallback that held the value that holds it would be a cycle, which no serialization or release could end: the draft
+ * says nothing about it and the pinned crash test only asks that it does not crash), GTEXT_CSS_E_INVALID for a value that is not an unparsed value. The member is retained.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_unparsed_set(GTEXT_Typed_Value * value, size_t index, GTEXT_Typed_Value * member);
+
+/**
+ * @brief `new CSSVariableReferenceValue(variable, fallback)`: GTEXT_CSS_E_TYPE_ERROR when `variable` is not a custom property name (`--` and at least one more code point), or the fallback is not an
+ * unparsed value. The fallback (NULL for none) is retained.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_varref_new(const GTEXT_Allocator * allocator, const char * variable, size_t length, GTEXT_Typed_Value * fallback, GTEXT_Typed_Value ** out);
+
+/** @brief `CSSVariableReferenceValue.variable` (NUL-terminated, valid until it is set again or the value dies); NULL for another kind. */
+GTEXT_API const char * gtext_typed_varref_variable(const GTEXT_Typed_Value * value, size_t * length);
+
+/** @brief The setter of `variable`: GTEXT_CSS_E_TYPE_ERROR (and no change) for a text that is not a custom property name. */
+GTEXT_API GTEXT_CSS_Status gtext_typed_varref_set_variable(GTEXT_Typed_Value * value, const char * variable, size_t length);
+
+/** @brief `CSSVariableReferenceValue.fallback` (borrowed), or NULL for none and for another kind. */
+GTEXT_API GTEXT_Typed_Value * gtext_typed_varref_fallback(const GTEXT_Typed_Value * value);
+
+/**
+ * @brief "Reify a list of component values": the text read as component values, every `var()` reference (at any depth of functions and blocks) a variable reference with the fallback reified the same way,
+ * the maximal runs of the rest each a string of their serialization. GTEXT_CSS_E_SYNTAX for text that is not a list of component values, GTEXT_CSS_E_LIMIT_DEPTH for references nested past the limit.
+ */
+GTEXT_API GTEXT_CSS_Status gtext_typed_unparsed_from_text(const GTEXT_Allocator * allocator, const char * text, size_t length, GTEXT_Typed_Value ** out);
 
 #ifdef __cplusplus
 }

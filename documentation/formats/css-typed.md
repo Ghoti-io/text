@@ -26,6 +26,10 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 | `gtext_typed_numeric_parse()` | `CSSNumericValue.parse()` for a number, a percentage or a dimension, and for `calc()`, `min()`, `max()` and `clamp()` (the simplified calculation of the math parser, as objects). |
 | `gtext_typed_reify()` | "Reify a value" for a declaration (see below). |
 | `gtext_typed_style_new()`, `gtext_typed_style_property()` | A plain `CSSStyleValue`: the serialization of a value and its associated property. |
+| `gtext_typed_string_new()`, `gtext_typed_unparsed_new()`, `gtext_typed_varref_new()` and their accessors | `CSSUnparsedValue` (a list of string fragments and variable references, with the indexed getter and setter) and `CSSVariableReferenceValue` (`variable`, `fallback`). |
+| `gtext_typed_unparsed_from_text()` | "Reify a list of component values": every `var()` at any depth is a reference with its fallback reified the same way, the rest are strings. |
+| `gtext_typed_reify_all()`, `gtext_typed_list_free()` | The iterations of a list-valued longhand, one value for each item of its top-level comma list (`getAll()`). |
+| `gtext_typed_parse()` | `CSSStyleValue.parse()` and `parseAll()`: "parse a CSSStyleValue". |
 
 # Reifying a declaration
 
@@ -36,6 +40,18 @@ calculation), a property with no rule, or a value whose rule says "otherwise a C
 length is in the canonical unit of its type. A rule's "otherwise reify a numeric value" gives a plain `CSSStyleValue` for a keyword (`vertical-align: middle`, as the pinned `vertical-align.html` expects), and `background-repeat: repeat repeat` is the keyword `repeat`, the draft's "the same keyword repeated twice". A comma-separated list, and the kinds of object that are not here yet, answer
 `GTEXT_CSS_E_UNSUPPORTED`.
 
+# Unparsed values and `parse()`
+
+A value with a `var()` in it is a `CSSUnparsedValue` whatever the property, and so is the specified value of a custom property. Its serialization is the fragments in order. Where the
+draft's text and the pinned web-platform-tests page `cssUnparsedValue.html` (and Chromium 156) differ, the page is followed, for reasons the draft's own text gives: two strings in a row, or a string
+and a reference that would run together, are kept apart by the empty comment the serializer writes between tokens (`lem/**/on/**/ade`; the draft would join three tokens into one), and a
+reference writes `var(--a,fallback)` with no space after the comma (the fallbacks of the draft's own example begin with a space already). A reference that holds the value that holds it is refused
+(`TypeError`): the draft says nothing, the pinned crash test asks that it does not crash, and a cycle could be neither written nor released.
+
+`gtext_typed_parse()` lower-cases a name that is not a custom property name, refuses a name the registry does not know, a value the property does not take and an empty value of a custom property
+(`TypeError`, as the pinned `parse-invalid.html` has it), checks a registered custom property's value against its syntax, and reifies each iteration. A shorthand is one plain `CSSStyleValue`
+(the draft's rules name longhands); a longhand that takes a comma list is one value for each item for `parseAll()` and the first item for `parse()`.
+
 # What is not here yet
 
-`CSSStyleValue.parse()`, the property maps, `computedStyleMap()`, the transform, color, image and unparsed values, and the scoring of the pinned pages are the later stages of the Typed OM work.
+The property maps (`attributeStyleMap`, `styleMap`, `computedStyleMap()`), the transform, color, image, url and position classes, and the scoring of the pinned pages are the later stages of the Typed OM work.

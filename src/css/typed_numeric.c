@@ -38,27 +38,6 @@
 #include "css_shorthand_internal.h"
 #include "typed_internal.h"
 
-/// The deepest tree of math values (a value made of values made of values...): the algorithms below recurse on it, so a value deeper than this is refused when it is made.
-#define TYPED_MAX_DEPTH 256
-/// The most terms a sum value may hold, and the most units in the map of one term.
-#define TYPED_MAX_TERMS 4096
-#define TYPED_MAX_UNITS 16
-#define TYPED_UNIT_BYTES 16
-
-struct GTEXT_Typed_Value {
-  GTEXT_Allocator alloc;
-  size_t refs;
-  GTEXT_Typed_Kind kind;
-  size_t depth;                      ///< 1 for a leaf; 1 + the deepest operand for a math value.
-  double number;                     ///< `CSSUnitValue.value`.
-  char unit[TYPED_UNIT_BYTES];       ///< `CSSUnitValue.unit`, in lower case.
-  char * text;                       ///< `CSSKeywordValue.value`; the serialization of a plain CSSStyleValue.
-  char * property;                   ///< A plain CSSStyleValue: its associated property.
-  size_t text_length;
-  GTEXT_Typed_Value ** items;        ///< The operands of a math value.
-  size_t count;
-};
-
 /* ---- names ---------------------------------------------------------------------------------------------------------------------------------------- */
 
 const char * gtext_typed_error_name(GTEXT_CSS_Status status) {
@@ -78,7 +57,7 @@ static bool is_math_kind(GTEXT_Typed_Kind k) {
 
 /* ---- objects -------------------------------------------------------------------------------------------------------------------------------------- */
 
-static GTEXT_Typed_Value * node_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind) {
+GTEXT_Typed_Value * typed_node_new(const GTEXT_Allocator * allocator, GTEXT_Typed_Kind kind) {
   const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
   GTEXT_Typed_Value * v = gtext_allocator_calloc(a, 1, sizeof *v);
   if (!v) {
@@ -127,7 +106,7 @@ GTEXT_CSS_Status gtext_typed_keyword_new(const GTEXT_Allocator * allocator, cons
   if (length == 0) {
     return GTEXT_CSS_E_TYPE_ERROR;
   }
-  GTEXT_Typed_Value * v = node_new(allocator, GTEXT_TYPED_KEYWORD);
+  GTEXT_Typed_Value * v = typed_node_new(allocator, GTEXT_TYPED_KEYWORD);
   if (!v) {
     return GTEXT_CSS_E_OOM;
   }
@@ -176,7 +155,7 @@ GTEXT_CSS_Status gtext_typed_style_new(const GTEXT_Allocator * allocator, const 
   if (!out || (!property && property_length) || (!text && length)) {
     return GTEXT_CSS_E_INVALID;
   }
-  GTEXT_Typed_Value * v = node_new(allocator, GTEXT_TYPED_STYLE);
+  GTEXT_Typed_Value * v = typed_node_new(allocator, GTEXT_TYPED_STYLE);
   if (!v) {
     return GTEXT_CSS_E_OOM;
   }
@@ -401,7 +380,7 @@ GTEXT_CSS_Status gtext_typed_unit_new(const GTEXT_Allocator * allocator, double 
   if (!unit_normalize(unit, length, name)) {
     return GTEXT_CSS_E_TYPE_ERROR;
   }
-  GTEXT_Typed_Value * v = node_new(allocator, GTEXT_TYPED_UNIT);
+  GTEXT_Typed_Value * v = typed_node_new(allocator, GTEXT_TYPED_UNIT);
   if (!v) {
     return GTEXT_CSS_E_OOM;
   }
@@ -451,7 +430,7 @@ static GTEXT_CSS_Status math_make(const GTEXT_Allocator * allocator, GTEXT_Typed
   if (depth > TYPED_MAX_DEPTH) {
     st = GTEXT_CSS_E_LIMIT_MATH_NODES;
   }
-  GTEXT_Typed_Value * v = st == GTEXT_CSS_OK ? node_new(allocator, kind) : NULL;
+  GTEXT_Typed_Value * v = st == GTEXT_CSS_OK ? typed_node_new(allocator, kind) : NULL;
   if (st == GTEXT_CSS_OK && !v) {
     st = GTEXT_CSS_E_OOM;
   }
@@ -1232,6 +1211,47 @@ static void serialize_unit(const GTEXT_Typed_Value * v, sbuf * b) {
 
 /// "serialize a CSSMathValue" (and a unit value inside it as a unit value).
 static void serialize_node(const GTEXT_Typed_Value * v, bool nested, bool parenless, sbuf * b) {
+  if (v->kind == GTEXT_TYPED_STRING) {
+    sb_put(b, v->text, v->text_length);
+    return;
+  }
+  if (v->kind == GTEXT_TYPED_UNPARSED) {
+    /* "serialize a CSSUnparsedValue": the fragments in order. Fragments written one after the other must read back as they were (the strings lem, on and ade are three tokens, not the one token
+     * lemonade), so the serializer's empty comment goes between two that would run together (the pinned cssUnparsedValue.html and Chromium 156 write an empty comment between lem, on and ade); the draft's text appends
+     * them as they are. A reference ends in a parenthesis and begins with `var(`. */
+    const GTEXT_Typed_Value * last = NULL;
+    for (size_t i = 0; i < v->count; i++) {
+      const GTEXT_Typed_Value * item = v->items[i];
+      if (item->kind == GTEXT_TYPED_STRING && !item->text_length) {
+        continue;
+      }
+      bool need = false;
+      if (last && last->kind == GTEXT_TYPED_STRING &&
+          typed_fragments_need_comment(&v->alloc, last->text, last->text_length, item->kind == GTEXT_TYPED_STRING ? item->text : "var()", item->kind == GTEXT_TYPED_STRING ? item->text_length : 5,
+              &need) != GTEXT_CSS_OK) {
+        b->oom = true;
+        return;
+      }
+      if (need) {
+        sb_puts(b, "/**/");
+      }
+      serialize_node(item, false, false, b);
+      last = item;
+    }
+    return;
+  }
+  if (v->kind == GTEXT_TYPED_VARREF) {
+    /* "serialize a CSSVariableReferenceValue": `var(`, the name, the fallback and `)`. The draft puts ", " before the fallback, but the fallbacks of its own example begin with a space
+     * (" 15em"): the comma alone is what the pinned test expects (`var(--A,var(--B))`) and what Chromium 156 writes. */
+    sb_puts(b, "var(");
+    sb_put(b, v->text, v->text_length);
+    if (v->count) {
+      sb_puts(b, ",");
+      serialize_node(v->items[0], false, false, b);
+    }
+    sb_puts(b, ")");
+    return;
+  }
   if (v->kind == GTEXT_TYPED_UNIT) {
     serialize_unit(v, b);
     return;

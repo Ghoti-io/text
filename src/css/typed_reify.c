@@ -239,29 +239,23 @@ static const char * wide_name(GTEXT_CSS_Wide_Keyword w) {
   return gtext_css_wide_keyword_name(w);
 }
 
-GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
-    GTEXT_Typed_Value ** out) {
-  if (!out || !property || !value || property_length == 0) {
-    return GTEXT_CSS_E_INVALID;
-  }
-  const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
-  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {
-    const char * name = wide_name(value->wide);
-    return name ? gtext_typed_keyword_new(a, name, strlen(name), out) : GTEXT_CSS_E_INVALID;
-  }
-  if (value->outcome != GTEXT_CSS_PROP_RESULT_VALID || !value->set) {
-    return GTEXT_CSS_E_UNSUPPORTED;
-  }
-  const GTEXT_CSS_Value * root = gtext_css_value_set_root(value->set);
-  if (!root) {
-    return GTEXT_CSS_E_INVALID;
-  }
-  /* a list of one item is the item (a property whose grammar is a list of one); a longer comma list is the caller's: "multiple iterations are reflected by returning multiple values" */
+/// One iteration of a value (a list of one item is the item): the first rule of the property that takes it.
+static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * property, size_t property_length, const GTEXT_CSS_Value * root, bool computed, GTEXT_Typed_Value ** out) {
   while (root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 1) {
     root = &root->children[0];
   }
-  if (root->kind == GTEXT_CSS_VAL_LIST && root->separator == GTEXT_CSS_SEP_COMMA) {
-    return GTEXT_CSS_E_UNSUPPORTED;
+  if (property_length > 2 && property[0] == '-' && property[1] == '-') {
+    /* a registered custom property (the value of an unregistered one is text, which gtext_typed_unparsed_from_text reads): "For specified values, reify a list of component values from the value" */
+    char * text = NULL;
+    size_t n = 0;
+    GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
+    so.allocator = a;
+    GTEXT_CSS_Status st = gtext_css_serialize_value_buffer(root, &so, &text, &n);
+    if (st == GTEXT_CSS_OK) {
+      st = gtext_typed_unparsed_from_text(a, text, n, out);
+      gtext_css_serialize_buffer_free(&so, text);
+    }
+    return st;
   }
   /* `currentcolor` is a keyword (an identifier), not a color, as the rules of the color properties read it */
   GTEXT_CSS_Value current;
@@ -272,7 +266,8 @@ GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char
   }
   const typed_property_rule * rule = find_rule(property, property_length);
   if (!rule) {
-    return GTEXT_CSS_E_UNSUPPORTED;   /* a custom property, a shorthand the draft gives no rule: not reified here */
+    /* a shorthand, a descriptor-like name, a custom property: the draft's rules name longhands, and "not all internal representations are simple enough": reified as a CSSStyleValue */
+    return style_value(a, property, property_length, root, out);
   }
   for (unsigned i = 0; i < rule->count; i++) {
     const typed_step * step = &typed_steps[rule->first + i];
@@ -302,4 +297,106 @@ GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char
     }
   }
   return style_value(a, property, property_length, root, out);   /* no step takes it: "Unrepresentable Values" */
+}
+
+/// The value of a declaration as its iterations: a CSS-wide keyword and a value with a substitution are one each, a comma-separated list of a longhand is one for each item, anything else is one.
+/// `roots` receives the values to reify (borrowed from `value`), or NULL with `*count` 1 for the two that are not made of values.
+static GTEXT_CSS_Status iterations(const GTEXT_CSS_Property_Value * value, bool split, const GTEXT_CSS_Value ** root, size_t * count) {
+  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {
+    *root = NULL;
+    *count = 1;
+    return GTEXT_CSS_OK;
+  }
+  if ((value->outcome != GTEXT_CSS_PROP_RESULT_VALID && value->outcome != GTEXT_CSS_PROP_RESULT_PENDING) || !value->set) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  const GTEXT_CSS_Value * r = gtext_css_value_set_root(value->set);
+  if (!r) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  *root = r;
+  *count = 1;
+  if (value->outcome == GTEXT_CSS_PROP_RESULT_VALID) {
+    while (r->kind == GTEXT_CSS_VAL_LIST && r->child_count == 1) {
+      r = &r->children[0];
+    }
+    if (split && r->kind == GTEXT_CSS_VAL_LIST && r->separator == GTEXT_CSS_SEP_COMMA) {
+      *root = r->children;
+      *count = r->child_count;
+    }
+    else {
+      *root = r;
+    }
+  }
+  return GTEXT_CSS_OK;
+}
+
+/// Iteration `index`.
+static GTEXT_CSS_Status reify_iteration(const GTEXT_Allocator * a, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, const GTEXT_CSS_Value * roots, size_t index,
+    bool computed, GTEXT_Typed_Value ** out) {
+  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {
+    const char * name = wide_name(value->wide);
+    return name ? gtext_typed_keyword_new(a, name, strlen(name), out) : GTEXT_CSS_E_INVALID;
+  }
+  if (value->outcome == GTEXT_CSS_PROP_RESULT_PENDING) {
+    /* "If an internal representation contains a var() reference, then it is reified by reifying a list of component values, regardless of what property it is for." */
+    return roots->kind == GTEXT_CSS_VAL_PENDING ? gtext_typed_unparsed_from_text(a, roots->text.data, roots->text.length, out) : GTEXT_CSS_E_INVALID;
+  }
+  return reify_one(a, property, property_length, &roots[index], computed, out);
+}
+
+GTEXT_CSS_Status gtext_typed_reify(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
+    GTEXT_Typed_Value ** out) {
+  if (!out || !property || !value || property_length == 0) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
+  const GTEXT_CSS_Value * roots = NULL;
+  size_t count = 0;
+  const GTEXT_CSS_Status st = iterations(value, true, &roots, &count);
+  return st != GTEXT_CSS_OK ? st : reify_iteration(a, property, property_length, value, roots, 0, computed, out);
+}
+
+GTEXT_CSS_Status typed_reify_iterations(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed, bool split,
+    GTEXT_Typed_Value *** out, size_t * count) {
+  if (!out || !count || !property || !value || property_length == 0) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
+  const GTEXT_CSS_Value * roots = NULL;
+  size_t n = 0;
+  GTEXT_CSS_Status st = iterations(value, split, &roots, &n);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  GTEXT_Typed_Value ** list = gtext_allocator_calloc(a, n, sizeof *list);
+  if (!list) {
+    return GTEXT_CSS_E_OOM;
+  }
+  for (size_t i = 0; i < n && st == GTEXT_CSS_OK; i++) {
+    st = reify_iteration(a, property, property_length, value, roots, i, computed, &list[i]);
+  }
+  if (st != GTEXT_CSS_OK) {
+    for (size_t i = 0; i < n; i++) {
+      gtext_typed_release(list[i]);
+    }
+    gtext_allocator_free(a, list);
+    return st;
+  }
+  *out = list;
+  *count = n;
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status gtext_typed_reify_all(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
+    GTEXT_Typed_Value *** out, size_t * count) {
+  return typed_reify_iterations(allocator, property, property_length, value, computed, true, out, count);
+}
+
+void gtext_typed_list_free(const GTEXT_Allocator * allocator, GTEXT_Typed_Value ** values, size_t count) {
+  const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
+  for (size_t i = 0; values && i < count; i++) {
+    gtext_typed_release(values[i]);
+  }
+  gtext_allocator_free(a, values);
 }

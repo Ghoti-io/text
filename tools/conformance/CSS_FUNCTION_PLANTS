@@ -78,5 +78,21 @@ typed-parse-min-read-as-max	typed_numeric.c	  case GTEXT_CSS_MATH_MIN: kind = GT
 typed-parse-unsupported-function-accepted	typed_numeric.c	  default:\n    return GTEXT_CSS_E_SYNTAX;\n  }\n  if (n->kid_count == 0	  default:\n    return gtext_typed_unit_new(a, 0, "number", 6, out);\n  }\n  if (n->kid_count == 0	typed
 typed-reify-percentage-as-number	typed_reify.c	    return gtext_typed_unit_new(a, v->number, "percent", 7, out);	    return gtext_typed_unit_new(a, v->number, "number", 6, out);	typed-reify
 typed-reify-computed-length-not-canonicalized	typed_reify.c	    if (computed && gtext_css_unit_is_absolute(unit)) {	    if (0 && gtext_css_unit_is_absolute(unit)) {	typed-reify
-typed-reify-wide-keyword-dropped	typed_reify.c	  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	  if (0 && value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {	typed-reify
+typed-reify-wide-keyword-dropped	typed_reify.c	  if (value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {\n    const char * name	  if (0 && value->outcome == GTEXT_CSS_PROP_RESULT_WIDE) {\n    const char * name	typed-reify
 typed-reify-repeated-keyword-kept-as-list	typed_reify.c	root->child_count == 2 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	root->child_count == 2 && 0 && is_keyword(&root->children[0])) {\n        return gtext_typed_keyword_new	typed-reify
+typed-unparsed-strings-run-together	typed_numeric.c	      if (need) {\n        sb_puts(b, "/**/");\n      }	      if (0 && need) {\n        sb_puts(b, "/**/");\n      }	typed-parse
+typed-varref-fallback-after-comma-and-space	typed_numeric.c	      sb_puts(b, ",");\n      serialize_node(v->items[0], false, false, b);	      sb_puts(b, ", ");\n      serialize_node(v->items[0], false, false, b);	typed-parse
+typed-unparsed-cycle-allowed	typed_unparsed.c	if (!is_fragment(member) || holds(member, value, 1) ||	if (!is_fragment(member) ||	typed-parse
+typed-unparsed-set-past-the-end-is-a-type-error	typed_unparsed.c	  if (index > value->count) {\n    return GTEXT_CSS_E_RANGE_ERROR;	  if (index > value->count) {\n    return GTEXT_CSS_E_TYPE_ERROR;	typed-parse
+typed-varref-accepts-any-name	typed_unparsed.c	if (!css_custom_name_ok(variable, length) || (fallback && fallback->kind != GTEXT_TYPED_UNPARSED)) {	if (fallback && fallback->kind != GTEXT_TYPED_UNPARSED) {	typed-parse
+typed-varref-setter-accepts-any-name	typed_unparsed.c	  if (!css_custom_name_ok(variable, length)) {\n    return GTEXT_CSS_E_TYPE_ERROR;\n  }\n  return copy_text(value, variable, length);	  return copy_text(value, variable, length);	typed-parse
+typed-reify-var-fallback-dropped	typed_unparsed.c	  if (comma) {\n    st = reify_list(	  if (0 && comma) {\n    st = reify_list(	typed-parse
+typed-reify-var-left-as-text	typed_unparsed.c	if (cv->kind == GTEXT_CSS_VALUE_FUNCTION && name_is(cv, "var")) {	if (0 && cv->kind == GTEXT_CSS_VALUE_FUNCTION && name_is(cv, "var")) {	typed-parse
+typed-reify-comment-between-tokens-lost	typed_unparsed.c	  return need ? append(e, "/**/", 4) : GTEXT_CSS_OK;	  return 0 && need ? append(e, "/**/", 4) : GTEXT_CSS_OK;	typed-parse
+typed-parse-empty-custom-value-accepted	typed_parse.c	    if (blank(text, length)) {\n      st = GTEXT_CSS_E_TYPE_ERROR;\n    }\n    else {\n      const css_creg	    if (0) {\n      st = GTEXT_CSS_E_TYPE_ERROR;\n    }\n    else {\n      const css_creg	typed-parse
+typed-parse-custom-name-lower-cased	typed_parse.c	name[i] = !custom && c >= 'A'	name[i] = c >= 'A'	typed-parse
+typed-parse-shorthand-split-at-commas	typed_parse.c	!shorthand, &list	1, &list	typed-parse
+typed-parse-first-iteration-not-picked	typed_parse.c	if (multiple || n == 1) {	if (n == 1) {	typed-parse
+typed-parse-unknown-property-accepted	typed_parse.c	      case GTEXT_CSS_PROP_RESULT_UNKNOWN:\n      case GTEXT_CSS_PROP_RESULT_INVALID:	      case GTEXT_CSS_PROP_RESULT_INVALID:	typed-parse
+typed-reify-comma-list-is-one-value	typed_reify.c	if (split && r->kind == GTEXT_CSS_VAL_LIST	if (0 && split && r->kind == GTEXT_CSS_VAL_LIST	typed-parse
+typed-reify-custom-property-as-style-value	typed_reify.c	if (property_length > 2 && property[0] == '-' && property[1] == '-') {	if (0 && property_length > 2 && property[0] == '-' && property[1] == '-') {	typed-reify

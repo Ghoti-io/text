@@ -58,6 +58,7 @@ std::string reify(const std::string & property, const std::string & text, bool c
   case GTEXT_TYPED_KEYWORD: out = "CSSKeywordValue"; break;
   case GTEXT_TYPED_UNIT: out = "CSSUnitValue"; break;
   case GTEXT_TYPED_STYLE: out = "CSSStyleValue"; break;
+  case GTEXT_TYPED_UNPARSED: out = "CSSUnparsedValue"; break;
   default: {
     std::string op = gtext_typed_math_operator(v) ? gtext_typed_math_operator(v) : "?";
     op[0] = (char)toupper((unsigned char)op[0]);
@@ -139,12 +140,12 @@ TEST(TypedReify, ThePropertiesTheDraftLeavesWithoutABodyAnswerAsChromiumDoes) {
   EXPECT_EQ(reify("writing-mode", "vertical-rl"), "CSSKeywordValue(vertical-rl)");
 }
 
-// What is not reified yet is said so, not guessed: an image, a url, a custom property, a value with var().
+// What is not reified yet is said so, not guessed: an image and a url (the later parts of the work); a var() and a custom property are unparsed values.
 TEST(TypedReify, WhatIsNotReifiedYetIsUnsupported) {
   EXPECT_EQ(reify("background-image", "linear-gradient(red, blue)"), "<unsupported>");
   EXPECT_EQ(reify("background-image", "url(a.png)"), "<unsupported>");
-  EXPECT_EQ(reify("width", "var(--w)"), "<unsupported>");
-  EXPECT_EQ(reify("--x", "1px"), "<unsupported>");
+  EXPECT_EQ(reify("width", "var(--w)"), "CSSUnparsedValue(var(--w))") << "a var() is an unparsed value, whatever the property";
+  EXPECT_EQ(reify("--x", "1px"), "CSSUnparsedValue(1px)") << "so is the value of a custom property";
 }
 
 // "reify as a CSSStyleValue ... whose [[associatedProperty]] is set to the property".
