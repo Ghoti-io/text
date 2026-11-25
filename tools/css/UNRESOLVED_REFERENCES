@@ -28,7 +28,6 @@ grammar	type location-rule	-	@location <dashed-ident> { <declaration-list> }	the
 grammar	type pseudo-class-selector	-	: <ident-token> | : <function-token> <any-value> )	the pin's text uses an unquoted `)` as a literal and leaves a bracket unbalanced, which the Value Definition Syntax does not allow
 initial	property -webkit-user-select	-		the pin's entry has no initial value
 initial	property column-width	-		the pin's entry has no initial value
-initial	property fill	-	black	the pin's grammar `<paint>` (Fill and Stroke 3, whose editor's note says the SVG 2 paint is still to be inserted) has no `<color>`, so the property's own initial value does not match it; SVG 2's grammar for `fill` has one, and a consumer of SVG registers that with `override`
 initial	property marker	-	not defined for shorthand properties	the pin's initial value for this shorthand is the prose "not defined for shorthand properties"
 initial	property stop-color	-		the pin's entry has no initial value
 initial	property stop-opacity	-		the pin's entry has no initial value
