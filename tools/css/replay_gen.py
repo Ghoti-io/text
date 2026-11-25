@@ -199,9 +199,51 @@ def event_regs(regs, ev, etype):
     return ' '.join('%s = %s;' % (Rg(r), event_field(ev, f)) for r, f in zip(regs, fields))
 
 
+# Typed OM (css-typed-om-1): the Y ops of tools/conformance/css_cssom_script_suite.c are the page's own calls on the browser's objects (`new CSSUnitValue(1, 'px')`, `CSS.px(1)`, `x.add(y)`, `map.get('width')`), and
+# the assertions are the helper file's own functions (css/css-typed-om/resources/testhelper.js, which the replay page keeps loaded).
+YOPS = {'ynew', 'yst', 'ycall', 'yget', 'yset', 'yidx', 'yidxset', 'yiter', 'yarr', 'yobj', 'ymap', 'yinst', 'yclass', 'yassert_sv_eq', 'yassert_sv_arr', 'yassert_sv_unordered', 'yassert_nt', 'yassert_matrix',
+        'yassert_channel'}
+MAP_SOURCE = {}   # the style declaration variable -> the JavaScript expression of the map it stands for, set by the op that made the declaration
+
+
+def translate_typed(n, a):
+    if n == 'ynew':
+        return '%s = new %s(%s);' % (Rg(a[0]), a[1], ', '.join(lit(x) for x in a[2:]))
+    if n == 'yst':
+        return '%s = %s.%s(%s);' % (Rg(a[0]), a[1], a[2], ', '.join(lit(x) for x in a[3:]))
+    if n == 'ycall':
+        return '%s = %s.%s(%s);' % (Rg(a[0]), lit(a[1]), a[2], ', '.join(lit(x) for x in a[3:]))
+    if n == 'yget':
+        return '%s = %s[%s];' % (Rg(a[0]), lit(a[1]), jstr(a[2]))
+    if n == 'yset':
+        return '%s[%s] = %s;' % (lit(a[0]), jstr(a[1]), lit(a[2]))
+    if n == 'yidx':
+        return '%s = %s[%s];' % (Rg(a[0]), lit(a[1]), a[2])
+    if n == 'yidxset':
+        return '%s[%s] = %s;' % (lit(a[0]), a[1], lit(a[2]))
+    if n == 'yiter':
+        return '%s = [...%s];' % (Rg(a[0]), lit(a[1]))
+    if n == 'yarr':
+        return '%s = [%s];' % (Rg(a[0]), ', '.join(lit(x) for x in a[1:]))
+    if n == 'yobj':
+        return '%s = {%s};' % (Rg(a[0]), ', '.join('%s: %s' % (jstr(a[i]), lit(a[i + 1])) for i in range(1, len(a) - 1, 2)))
+    if n == 'ymap':
+        return '%s = %s;' % (Rg(a[0]), MAP_SOURCE[a[1]])
+    if n == 'yinst':
+        return '%s = (%s instanceof %s);' % (Rg(a[0]), lit(a[1]), a[2])
+    if n == 'yclass':
+        return '%s = %s.constructor.name;' % (Rg(a[0]), lit(a[1]))
+    fn = {'yassert_sv_eq': 'assert_style_value_equals', 'yassert_sv_arr': 'assert_style_value_array_equals', 'yassert_sv_unordered': 'assert_style_value_array_unordered_equals',
+          'yassert_nt': 'assert_numeric_type_equals', 'yassert_matrix': 'assert_matrix_approx_equals', 'yassert_channel': 'assert_color_channel_approx_equals'}[n]
+    extra = ', 1e-6' if n == 'yassert_matrix' else ''
+    return '%s(%s, %s%s);' % (fn, lit(a[0]), lit(a[1]), extra)
+
+
 def translate(op):
     """The JavaScript statement of one op (a list of fields, the op name first)."""
     n, a = op[0], op[1:]
+    if n in YOPS:
+        return translate_typed(n, a)
     if n == 'hl':
         # a listener with a body: the function of the listener is written open, the ops of the block are its statements, and `hend` closes it and adds it
         HSTACK.append(('hl', a[0], a[3:7]))
@@ -251,9 +293,11 @@ def translate(op):
             return ('%s = (function find_target(elements) { for (let e of (elements ?? [])) { let t = e.id == "target" ? e : null; t ??= find_target(e.children); t ??= find_target(e.shadowRoot?.children); '
                     'if (t) { return t; } } return null; })([%s]);') % (E(r), E(a[2]))
     if n == 'gcs':
+        MAP_SOURCE[a[0]] = '%s.computedStyleMap()' % E(a[1])
         # with no pseudo-element the call has one argument: both browsers answer a root's rlh differently when an explicit undefined is passed
         return '%s = getComputedStyle(%s%s);' % (S(a[0]), E(a[1]), '' if a[2] == '' else ', ' + jstr(a[2]))
     if n == 'style':
+        MAP_SOURCE[a[0]] = '%s.attributeStyleMap' % E(a[1])
         return '%s = %s.style;' % (S(a[0]), E(a[1]))
     if n == 'sget':
         return '%s = %s.getPropertyValue(%s);' % (Rg(a[0]), S(a[1]), jstr(a[2]))
@@ -479,6 +523,7 @@ def translate(op):
     if n == 'rsheet':
         return '%s = %s.parentStyleSheet;' % (O(a[0]), O(a[1]))
     if n == 'rstyle':
+        MAP_SOURCE[a[0]] = '%s.styleMap' % O(a[1])
         return '%s = %s.style;' % (S(a[0]), O(a[1]))
     if n == 'omedia':
         return '%s = %s.media;' % (O(a[0]), O(a[1]))
@@ -749,6 +794,9 @@ def translate_script(ops):
             cur = None
             continue
         stmt = translate(op)
+        if cur is not None and cur['in_cleanup'] and op[0] == 'remove':
+            # the cleanup is registered before the body runs (the page registers it after it has made the element): a body that failed before the element was made leaves nothing to remove, as the page's cleanup finds none
+            stmt = 'if (%s) { %s }' % (E(op[1]), stmt)
         if cur is None:
             lines.append(stmt)
         else:

@@ -415,6 +415,8 @@ typedef struct {
   size_t neffs, capeffs;
   kfl * kfls;                  /* the keyframe lists getKeyframes() returned */
   size_t nkfls, capkfls;
+  struct yent ** yents;        /* the Typed OM entities of the program (the Y ops) */
+  size_t nyents, capyents;
   struct ctl * ctls;           /* the Animations the program has touched (an Animation of the model holds the timing state of the animation) and the promises each has settled */
   size_t nctls, capctls;
 } world;
@@ -1081,8 +1083,11 @@ static void obj_release(object * o);
 
 static void events_free(world * w);
 
+static void y_free_all(world * w);
+
 static void world_close(world * w) {
   events_free(w);
+  y_free_all(w);
   for (size_t i = 0; i < w->nobjs; i++) {
     obj_release(&w->objs[i]);
     free(w->objs[i].name);
@@ -7091,6 +7096,1905 @@ static size_t utf16_units(const char * s, size_t n, size_t bytes) {
   return units;
 }
 
+/* ---- Typed OM (css_typed.h): the objects of the page's script that the library's Typed OM holds ----------------------------------------------------------------------------------- */
+
+/* A typed entity is what a register of kind `T` names: a CSSStyleValue or other value of the library's Typed OM (`v`), an array or a dictionary the page made (`items`, `keys`), the
+ * StylePropertyMap of a style declaration (`style_name`: the declaration is the style's, so the map is as live as it is) or a DOMMatrix (`m`). A script value of kind `T` holds the entity's
+ * id; two values of one id are one object. Ops (Y family): ynew R CLASS ARG... (a constructor), yst R CLASS METHOD ARG... (a static method; CLASS `CSS` for the factories), ycall R OBJ METHOD
+ * ARG..., yget R OBJ ATTR, yset OBJ ATTR VALUE, yidx R OBJ INDEX, yidxset OBJ INDEX VALUE, yiter R OBJ (the items an iteration of OBJ gives, as an array), yarr R ITEM..., yobj R KEY VALUE...,
+ * ymap R S computed|declared (the StylePropertyMap of the style declaration S), yinst R OBJ CLASS (instanceof), yclass R OBJ (constructor.name), and the assertions of the helper file:
+ * yassert_sv_eq A B (assert_style_value_equals), yassert_sv_arr A B (assert_style_value_array_equals), yassert_sv_unordered A B, yassert_nt A B (assert_numeric_type_equals),
+ * yassert_matrix A B EPS (assert_matrix_approx_equals), yassert_channel A B (assert_color_channel_approx_equals). A failure is `Name: what`, which assert_throws_js and assert_throws_dom take. */
+
+typedef enum { Y_VALUE = 0, Y_ARRAY, Y_DICT, Y_MAP, Y_MATRIX } ykind;
+
+typedef struct yent {
+  char * id;
+  ykind kind;
+  GTEXT_Typed_Value * v;     /* Y_VALUE */
+  value * items;             /* Y_ARRAY, Y_DICT */
+  char ** keys;              /* Y_DICT */
+  size_t n;
+  char * style_name;         /* Y_MAP */
+  int computed;
+  double m[16];              /* Y_MATRIX */
+  int is2d;
+} yent;
+
+static yent * y_new(world * w, ykind kind) {
+  yent * e = calloc(1, sizeof *e);
+  if (!e) {
+    abort();
+  }
+  if (w->nyents == w->capyents) {
+    w->capyents = w->capyents ? w->capyents * 2 : 32;
+    w->yents = realloc(w->yents, w->capyents * sizeof *w->yents);
+    if (!w->yents) {
+      abort();
+    }
+  }
+  char id[32];
+  snprintf(id, sizeof id, "y%zu", w->nyents);
+  e->id = dups(id);
+  e->kind = kind;
+  w->yents[w->nyents++] = e;
+  return e;
+}
+
+static void y_free_all(world * w) {
+  for (size_t i = 0; i < w->nyents; i++) {
+    yent * e = w->yents[i];
+    gtext_typed_release(e->v);
+    for (size_t k = 0; k < e->n; k++) {
+      value_free(&e->items[k]);
+      if (e->keys) {
+        free(e->keys[k]);
+      }
+    }
+    free(e->items);
+    free(e->keys);
+    free(e->style_name);
+    free(e->id);
+    free(e);
+  }
+  free(w->yents);
+  w->yents = NULL;
+  w->nyents = w->capyents = 0;
+}
+
+static yent * y_find(world * w, const value * v) {
+  if (v->kind != 'T') {
+    return NULL;
+  }
+  for (size_t i = w->nyents; i-- > 0;) {
+    if (strcmp(w->yents[i]->id, v->s) == 0) {
+      return w->yents[i];
+    }
+  }
+  return NULL;
+}
+
+static value y_val(const yent * e) {
+  return val('T', e->id, strlen(e->id));
+}
+
+/* A value of the library as a typed entity: the entity takes the reference. */
+static value y_wrap(world * w, GTEXT_Typed_Value * v) {
+  if (!v) {
+    return val('N', "", 0);
+  }
+  yent * e = y_new(w, Y_VALUE);
+  e->v = v;
+  return y_val(e);
+}
+
+static value y_num(double x) {
+  char b[40];
+  snprintf(b, sizeof b, "%.17g", x);
+  return val('n', b, strlen(b));
+}
+
+static value y_str(const char * s) {
+  return val('s', s ? s : "", s ? strlen(s) : 0);
+}
+
+static value y_bool(int b) {
+  return val('b', b ? "true" : "false", b ? 4 : 5);
+}
+
+static value y_copy(const value * v) {
+  return val(v->kind, v->s, v->n);
+}
+
+static GTEXT_Typed_Value * y_tv(world * w, const value * v) {
+  yent * e = y_find(w, v);
+  return e && e->kind == Y_VALUE ? e->v : NULL;
+}
+
+static char * y_error(GTEXT_CSS_Status st, const char * what) {
+  const char * n = gtext_typed_error_name(st);
+  if (!n) {
+    n = gtext_cssom_exception_name(st);
+  }
+  if (n) {
+    return fmt("%s: %s", n, what);
+  }
+  return fmt("%s: %s", what, gtext_css_status_string(st));
+}
+
+static char * y_type_error(const char * what) {
+  return fmt("TypeError: %s", what);
+}
+
+/* a numberish argument: a number, or a numeric value */
+static int y_numberish(world * w, const value * v, GTEXT_Typed_Numberish * out) {
+  if (v->kind == 'n') {
+    out->number = strtod(v->s, NULL);
+    out->value = NULL;
+    return 1;
+  }
+  GTEXT_Typed_Value * t = y_tv(w, v);
+  if (t && gtext_typed_is_numeric(t)) {
+    out->number = 0;
+    out->value = t;
+    return 1;
+  }
+  return 0;
+}
+
+/* a channel argument of a color class: a number, a string or a value */
+static int y_channel(world * w, const value * v, GTEXT_Typed_Channel * c) {
+  memset(c, 0, sizeof *c);
+  if (v->kind == 'n') {
+    c->kind = GTEXT_TYPED_CHANNEL_NUMBER;
+    c->number = strtod(v->s, NULL);
+    return 1;
+  }
+  if (v->kind == 's') {
+    c->kind = GTEXT_TYPED_CHANNEL_STRING;
+    c->text = v->s;
+    c->length = v->n;
+    return 1;
+  }
+  GTEXT_Typed_Value * t = y_tv(w, v);
+  if (t) {
+    c->kind = GTEXT_TYPED_CHANNEL_VALUE;
+    c->value = t;
+    return 1;
+  }
+  return 0;
+}
+
+/* The class name of a value of the library, as `constructor.name` gives it. */
+static const char * y_class_of(const GTEXT_Typed_Value * v) {
+  switch (gtext_typed_kind(v)) {
+  case GTEXT_TYPED_KEYWORD: return "CSSKeywordValue";
+  case GTEXT_TYPED_UNIT: return "CSSUnitValue";
+  case GTEXT_TYPED_STYLE: return "CSSStyleValue";
+  case GTEXT_TYPED_UNPARSED: return "CSSUnparsedValue";
+  case GTEXT_TYPED_VARREF: return "CSSVariableReferenceValue";
+  case GTEXT_TYPED_IMAGE: return "CSSImageValue";
+  case GTEXT_TYPED_TRANSFORM: return "CSSTransformValue";
+  case GTEXT_TYPED_TRANSLATE: return "CSSTranslate";
+  case GTEXT_TYPED_ROTATE: return "CSSRotate";
+  case GTEXT_TYPED_SCALE: return "CSSScale";
+  case GTEXT_TYPED_SKEW: return "CSSSkew";
+  case GTEXT_TYPED_SKEWX: return "CSSSkewX";
+  case GTEXT_TYPED_SKEWY: return "CSSSkewY";
+  case GTEXT_TYPED_PERSPECTIVE: return "CSSPerspective";
+  case GTEXT_TYPED_MATRIX: return "CSSMatrixComponent";
+  case GTEXT_TYPED_RGB: return "CSSRGB";
+  case GTEXT_TYPED_HSL: return "CSSHSL";
+  case GTEXT_TYPED_HWB: return "CSSHWB";
+  case GTEXT_TYPED_LAB: return "CSSLab";
+  case GTEXT_TYPED_LCH: return "CSSLCH";
+  case GTEXT_TYPED_OKLAB: return "CSSOKLab";
+  case GTEXT_TYPED_OKLCH: return "CSSOKLCH";
+  case GTEXT_TYPED_COLOR: return "CSSColor";
+  case GTEXT_TYPED_SUM: return "CSSMathSum";
+  case GTEXT_TYPED_PRODUCT: return "CSSMathProduct";
+  case GTEXT_TYPED_NEGATE: return "CSSMathNegate";
+  case GTEXT_TYPED_INVERT: return "CSSMathInvert";
+  case GTEXT_TYPED_MIN: return "CSSMathMin";
+  case GTEXT_TYPED_MAX: return "CSSMathMax";
+  case GTEXT_TYPED_CLAMP: return "CSSMathClamp";
+  default: return "?";
+  }
+}
+
+static const char * y_class_name(world * w, const value * v) {
+  yent * e = y_find(w, v);
+  if (!e) {
+    return NULL;
+  }
+  switch (e->kind) {
+  case Y_VALUE: return y_class_of(e->v);
+  case Y_ARRAY: return "Array";
+  case Y_DICT: return "Object";
+  case Y_MAP: return e->computed ? "StylePropertyMapReadOnly" : "StylePropertyMap";
+  case Y_MATRIX: return e->is2d >= 0 ? "DOMMatrix" : "DOMMatrix";
+  }
+  return NULL;
+}
+
+/* Whether `class_name` is a name an object of class `actual` is an instance of (the interfaces of the Typed OM: CSSStyleValue is the base of every value, CSSNumericValue of the units and the math values,
+ * CSSMathValue of the math values, CSSTransformComponent of the components, CSSColorValue of the colors). */
+static int y_instance_of(const char * actual, const char * class_name) {
+  if (strcmp(actual, class_name) == 0) {
+    return 1;
+  }
+  const int style_value = strncmp(actual, "CSS", 3) == 0 && strcmp(actual, "CSSVariableReferenceValue") != 0;
+  if (strcmp(class_name, "CSSStyleValue") == 0) {
+    return style_value;
+  }
+  if (strcmp(class_name, "CSSNumericValue") == 0) {
+    return strcmp(actual, "CSSUnitValue") == 0 || strncmp(actual, "CSSMath", 7) == 0;
+  }
+  if (strcmp(class_name, "CSSMathValue") == 0) {
+    return strncmp(actual, "CSSMath", 7) == 0;
+  }
+  if (strcmp(class_name, "CSSTransformComponent") == 0) {
+    static const char * const c[] = {"CSSTranslate", "CSSRotate", "CSSScale", "CSSSkew", "CSSSkewX", "CSSSkewY", "CSSPerspective", "CSSMatrixComponent"};
+    for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
+      if (strcmp(actual, c[i]) == 0) {
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (strcmp(class_name, "CSSColorValue") == 0) {
+    static const char * const c[] = {"CSSRGB", "CSSHSL", "CSSHWB", "CSSLab", "CSSLCH", "CSSOKLab", "CSSOKLCH", "CSSColor"};
+    for (size_t i = 0; i < sizeof c / sizeof *c; i++) {
+      if (strcmp(actual, c[i]) == 0) {
+        return 1;
+      }
+    }
+    return 0;
+  }
+  if (strcmp(class_name, "DOMMatrixReadOnly") == 0) {
+    return strcmp(actual, "DOMMatrix") == 0;
+  }
+  if (strcmp(class_name, "StylePropertyMapReadOnly") == 0) {
+    return strcmp(actual, "StylePropertyMap") == 0;
+  }
+  return 0;
+}
+
+/* The items an iteration or an indexed read of an object gives: for a value of the library, the items of an unparsed value, a transform value or a math value's `values`; for an array, its items. */
+static size_t y_length(world * w, const value * v) {
+  yent * e = y_find(w, v);
+  if (!e) {
+    return 0;
+  }
+  if (e->kind == Y_ARRAY) {
+    return e->n;
+  }
+  if (e->kind != Y_VALUE) {
+    return 0;
+  }
+  switch (gtext_typed_kind(e->v)) {
+  case GTEXT_TYPED_UNPARSED: return gtext_typed_unparsed_length(e->v);
+  case GTEXT_TYPED_TRANSFORM: return gtext_typed_transform_length(e->v);
+  default: return gtext_typed_math_count(e->v);
+  }
+}
+
+/* The item `i` as a script value: a fragment string is a string, anything else an entity (a retained reference). */
+static value y_item(world * w, const value * v, size_t i) {
+  yent * e = y_find(w, v);
+  if (!e) {
+    return val('u', "", 0);
+  }
+  if (e->kind == Y_ARRAY) {
+    return i < e->n ? y_copy(&e->items[i]) : val('u', "", 0);
+  }
+  GTEXT_Typed_Value * item = NULL;
+  switch (gtext_typed_kind(e->v)) {
+  case GTEXT_TYPED_UNPARSED: item = gtext_typed_unparsed_at(e->v, i); break;
+  case GTEXT_TYPED_TRANSFORM: item = gtext_typed_transform_at(e->v, i); break;
+  default: item = gtext_typed_math_at(e->v, i); break;
+  }
+  if (!item) {
+    return val('u', "", 0);
+  }
+  if (gtext_typed_kind(item) == GTEXT_TYPED_STRING) {
+    size_t n = 0;
+    const char * s = gtext_typed_string_text(item, &n);
+    return val('s', s, n);
+  }
+  return y_wrap(w, gtext_typed_retain(item));
+}
+
+/* ---- the values of the library ---- */
+
+static char * y_to_string(const GTEXT_Typed_Value * v, value * out) {
+  char * s = NULL;
+  size_t n = 0;
+  const GTEXT_CSS_Status st = gtext_typed_to_string(v, &s, &n);
+  if (st != GTEXT_CSS_OK) {
+    return y_error(st, "toString");
+  }
+  *out = val('s', s, n);
+  gtext_typed_string_free(NULL, s);
+  return NULL;
+}
+
+/* A string that came from a script value: only a string is a USVString here (a number is converted by the page's own `String()`, which the evaluator does). */
+static int y_need_string(const value * v) {
+  return v->kind == 's';
+}
+
+static GTEXT_Typed_Kind y_math_kind(const char * cls) {
+  if (strcmp(cls, "CSSMathSum") == 0) return GTEXT_TYPED_SUM;
+  if (strcmp(cls, "CSSMathProduct") == 0) return GTEXT_TYPED_PRODUCT;
+  if (strcmp(cls, "CSSMathMin") == 0) return GTEXT_TYPED_MIN;
+  if (strcmp(cls, "CSSMathMax") == 0) return GTEXT_TYPED_MAX;
+  if (strcmp(cls, "CSSMathNegate") == 0) return GTEXT_TYPED_NEGATE;
+  if (strcmp(cls, "CSSMathInvert") == 0) return GTEXT_TYPED_INVERT;
+  if (strcmp(cls, "CSSMathClamp") == 0) return GTEXT_TYPED_CLAMP;
+  return GTEXT_TYPED_KEYWORD;
+}
+
+static GTEXT_Typed_Kind y_color_kind(const char * cls) {
+  static const char * const names[] = {"CSSRGB", "CSSHSL", "CSSHWB", "CSSLab", "CSSLCH", "CSSOKLab", "CSSOKLCH"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    if (strcmp(cls, names[i]) == 0) {
+      return (GTEXT_Typed_Kind)(GTEXT_TYPED_RGB + i);
+    }
+  }
+  return GTEXT_TYPED_KEYWORD;
+}
+
+/* the DOMMatrix an argument is: its sixteen numbers, and whether it is 2D */
+static int y_matrix_of(world * w, const value * v, double m[16], int * is2d) {
+  yent * e = y_find(w, v);
+  if (!e || e->kind != Y_MATRIX) {
+    return 0;
+  }
+  memcpy(m, e->m, sizeof e->m);
+  *is2d = e->is2d;
+  return 1;
+}
+
+static value y_matrix_val(world * w, const double m[16], int is2d) {
+  yent * e = y_new(w, Y_MATRIX);
+  memcpy(e->m, m, sizeof e->m);
+  e->is2d = is2d;
+  return y_val(e);
+}
+
+static void y_identity(double m[16]) {
+  memset(m, 0, 16 * sizeof *m);
+  m[0] = m[5] = m[10] = m[15] = 1;
+}
+
+/* new DOMMatrix(init) / DOMMatrixReadOnly(init): no argument is the identity; an array of 6 numbers is the 2D matrix, of 16 the 3D one. */
+static char * y_new_matrix(world * w, const value * args, size_t n, value * out) {
+  double m[16];
+  y_identity(m);
+  int is2d = 1;
+  if (n >= 1 && args[0].kind != 'u') {
+    yent * a = y_find(w, &args[0]);
+    if (!a || a->kind != Y_ARRAY || (a->n != 6 && a->n != 16)) {
+      return y_type_error("a DOMMatrix is made of no argument or an array of 6 or 16 numbers");
+    }
+    for (size_t i = 0; i < a->n; i++) {
+      if (a->items[i].kind != 'n') {
+        return y_type_error("a DOMMatrix is made of numbers");
+      }
+    }
+    if (a->n == 6) {
+      static const int at[6] = {0, 1, 4, 5, 12, 13};
+      for (int i = 0; i < 6; i++) {
+        m[at[i]] = strtod(a->items[i].s, NULL);
+      }
+    }
+    else {
+      is2d = 0;
+      for (int i = 0; i < 16; i++) {
+        m[i] = strtod(a->items[i].s, NULL);
+      }
+    }
+  }
+  *out = y_matrix_val(w, m, is2d);
+  return NULL;
+}
+
+/* An argument list of a constructor as values. */
+static char * y_construct(world * w, const char * cls, const value * a, size_t n, value * out) {
+  GTEXT_Typed_Value * made = NULL;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  if (strcmp(cls, "CSSKeywordValue") == 0) {
+    if (n < 1 || !y_need_string(&a[0])) {
+      return y_type_error("CSSKeywordValue takes a string");
+    }
+    st = gtext_typed_keyword_new(NULL, a[0].s, a[0].n, &made);
+  }
+  else if (strcmp(cls, "CSSUnitValue") == 0) {
+    if (n < 2 || a[0].kind != 'n' || !y_need_string(&a[1])) {
+      return y_type_error("CSSUnitValue takes a number and a string");
+    }
+    st = gtext_typed_unit_new(NULL, strtod(a[0].s, NULL), a[1].s, a[1].n, &made);
+  }
+  else if (y_math_kind(cls) != GTEXT_TYPED_KEYWORD) {
+    const GTEXT_Typed_Kind kind = y_math_kind(cls);
+    GTEXT_Typed_Numberish * args = calloc(n ? n : 1, sizeof *args);
+    if (!args) {
+      abort();
+    }
+    for (size_t i = 0; i < n; i++) {
+      if (!y_numberish(w, &a[i], &args[i])) {
+        free(args);
+        return y_type_error("a math value takes numbers and numeric values");
+      }
+    }
+    st = gtext_typed_math_new(NULL, kind, args, n, &made);
+    free(args);
+  }
+  else if (strcmp(cls, "CSSUnparsedValue") == 0) {
+    yent * arr = n >= 1 ? y_find(w, &a[0]) : NULL;
+    if (!arr || arr->kind != Y_ARRAY) {
+      return y_type_error("CSSUnparsedValue takes a sequence");
+    }
+    GTEXT_Typed_Value ** items = calloc(arr->n ? arr->n : 1, sizeof *items);
+    if (!items) {
+      abort();
+    }
+    size_t made_items = 0;
+    for (size_t i = 0; i < arr->n && st == GTEXT_CSS_OK; i++) {
+      if (arr->items[i].kind == 's') {
+        st = gtext_typed_string_new(NULL, arr->items[i].s, arr->items[i].n, &items[i]);
+      }
+      else {
+        GTEXT_Typed_Value * t = y_tv(w, &arr->items[i]);
+        if (!t) {
+          st = GTEXT_CSS_E_TYPE_ERROR;
+        }
+        else {
+          items[i] = gtext_typed_retain(t);
+        }
+      }
+      made_items = i + (st == GTEXT_CSS_OK);
+    }
+    if (st == GTEXT_CSS_OK) {
+      st = gtext_typed_unparsed_new(NULL, items, arr->n, &made);
+    }
+    for (size_t i = 0; i < made_items; i++) {
+      gtext_typed_release(items[i]);
+    }
+    free(items);
+  }
+  else if (strcmp(cls, "CSSVariableReferenceValue") == 0) {
+    if (n < 1 || !y_need_string(&a[0])) {
+      return y_type_error("CSSVariableReferenceValue takes a string");
+    }
+    GTEXT_Typed_Value * fb = NULL;
+    if (n >= 2 && a[1].kind != 'N' && a[1].kind != 'u') {
+      fb = y_tv(w, &a[1]);
+      if (!fb) {
+        return y_type_error("the fallback is not a CSSUnparsedValue");
+      }
+    }
+    st = gtext_typed_varref_new(NULL, a[0].s, a[0].n, fb, &made);
+  }
+  else if (strcmp(cls, "CSSTransformValue") == 0) {
+    yent * arr = n >= 1 ? y_find(w, &a[0]) : NULL;
+    if (!arr || arr->kind != Y_ARRAY) {
+      return y_type_error("CSSTransformValue takes a sequence");
+    }
+    GTEXT_Typed_Value ** items = calloc(arr->n ? arr->n : 1, sizeof *items);
+    if (!items) {
+      abort();
+    }
+    for (size_t i = 0; i < arr->n; i++) {
+      items[i] = y_tv(w, &arr->items[i]);
+      if (!items[i]) {
+        free(items);
+        return y_type_error("a transform value holds transform components");
+      }
+    }
+    st = gtext_typed_transform_new(NULL, items, arr->n, &made);
+    free(items);
+  }
+  else if (strcmp(cls, "CSSTranslate") == 0) {
+    GTEXT_Typed_Value * x = n >= 1 ? y_tv(w, &a[0]) : NULL;
+    GTEXT_Typed_Value * y = n >= 2 ? y_tv(w, &a[1]) : NULL;
+    GTEXT_Typed_Value * z = n >= 3 && a[2].kind != 'u' ? y_tv(w, &a[2]) : NULL;
+    if (!x || !y || (n >= 3 && a[2].kind != 'u' && !z)) {
+      return y_type_error("CSSTranslate takes numeric values");
+    }
+    st = gtext_typed_translate_new(NULL, x, y, z, &made);
+  }
+  else if (strcmp(cls, "CSSRotate") == 0) {
+    if (n == 1) {
+      GTEXT_Typed_Value * angle = y_tv(w, &a[0]);
+      if (!angle) {
+        return y_type_error("CSSRotate takes a numeric value");
+      }
+      st = gtext_typed_rotate_new(NULL, angle, &made);
+    }
+    else if (n >= 4) {
+      GTEXT_Typed_Numberish x, y, z;
+      GTEXT_Typed_Value * angle = y_tv(w, &a[3]);
+      if (!angle || !y_numberish(w, &a[0], &x) || !y_numberish(w, &a[1], &y) || !y_numberish(w, &a[2], &z)) {
+        return y_type_error("CSSRotate takes numbers and a numeric value");
+      }
+      st = gtext_typed_rotate3d_new(NULL, &x, &y, &z, angle, &made);
+    }
+    else {
+      return y_type_error("CSSRotate takes one or four arguments");
+    }
+  }
+  else if (strcmp(cls, "CSSScale") == 0) {
+    GTEXT_Typed_Numberish x, y, z;
+    if (n < 2 || !y_numberish(w, &a[0], &x) || !y_numberish(w, &a[1], &y) || (n >= 3 && a[2].kind != 'u' && !y_numberish(w, &a[2], &z))) {
+      return y_type_error("CSSScale takes numbers");
+    }
+    st = gtext_typed_scale_new(NULL, &x, &y, n >= 3 && a[2].kind != 'u' ? &z : NULL, &made);
+  }
+  else if (strcmp(cls, "CSSSkew") == 0 || strcmp(cls, "CSSSkewX") == 0 || strcmp(cls, "CSSSkewY") == 0) {
+    const GTEXT_Typed_Kind kind = strcmp(cls, "CSSSkew") == 0 ? GTEXT_TYPED_SKEW : strcmp(cls, "CSSSkewX") == 0 ? GTEXT_TYPED_SKEWX : GTEXT_TYPED_SKEWY;
+    GTEXT_Typed_Value * first = n >= 1 ? y_tv(w, &a[0]) : NULL;
+    GTEXT_Typed_Value * second = n >= 2 ? y_tv(w, &a[1]) : NULL;
+    if (!first || (kind == GTEXT_TYPED_SKEW && !second)) {
+      return y_type_error("a skew takes numeric values");
+    }
+    st = gtext_typed_skew_new(NULL, kind, first, second, &made);
+  }
+  else if (strcmp(cls, "CSSPerspective") == 0) {
+    GTEXT_Typed_Value * len = n >= 1 ? y_tv(w, &a[0]) : NULL;
+    GTEXT_Typed_Value * tmp = NULL;
+    if (!len && n >= 1 && a[0].kind == 's') {
+      st = gtext_typed_keyword_new(NULL, a[0].s, a[0].n, &tmp);   /* "rectify a keywordish value" */
+      len = tmp;
+    }
+    if (!len) {
+      return st != GTEXT_CSS_OK ? y_error(st, "CSSPerspective") : y_type_error("CSSPerspective takes a length or a keyword");
+    }
+    st = gtext_typed_perspective_new(NULL, len, &made);
+    gtext_typed_release(tmp);
+  }
+  else if (strcmp(cls, "CSSMatrixComponent") == 0) {
+    double m[16];
+    int is2d = 1;
+    if (n < 1 || !y_matrix_of(w, &a[0], m, &is2d)) {
+      return y_type_error("CSSMatrixComponent takes a DOMMatrixReadOnly");
+    }
+    bool option = false;
+    int have = 0;
+    if (n >= 2) {
+      yent * d = y_find(w, &a[1]);
+      if (d && d->kind == Y_DICT) {
+        for (size_t i = 0; i < d->n; i++) {
+          if (strcmp(d->keys[i], "is2D") == 0 && d->items[i].kind == 'b') {
+            option = strcmp(d->items[i].s, "true") == 0;
+            have = 1;
+          }
+        }
+      }
+    }
+    st = gtext_typed_matrix_new(NULL, m, is2d != 0, have ? &option : NULL, &made);
+  }
+  else if (y_color_kind(cls) != GTEXT_TYPED_KEYWORD) {
+    GTEXT_Typed_Channel c[4];
+    for (size_t i = 0; i < 4; i++) {
+      memset(&c[i], 0, sizeof c[i]);
+    }
+    const GTEXT_Typed_Channel * p[4] = {NULL, NULL, NULL, NULL};
+    for (size_t i = 0; i < n && i < 4; i++) {
+      if (a[i].kind == 'u') {
+        continue;   /* undefined: the argument is not there */
+      }
+      if (!y_channel(w, &a[i], &c[i])) {
+        return fmt("SyntaxError: %s: a channel is a number, a string or a value", cls);
+      }
+      p[i] = &c[i];
+    }
+    st = gtext_typed_color_new(NULL, y_color_kind(cls), p[0], p[1], p[2], p[3], &made);
+  }
+  else if (strcmp(cls, "CSSColor") == 0) {
+    GTEXT_Typed_Channel space, alpha;
+    yent * arr = n >= 2 ? y_find(w, &a[1]) : NULL;
+    if (n < 2 || !arr || arr->kind != Y_ARRAY || !y_channel(w, &a[0], &space)) {
+      return y_type_error("CSSColor takes a color space and a sequence of channels");
+    }
+    GTEXT_Typed_Channel * ch = calloc(arr->n ? arr->n : 1, sizeof *ch);
+    if (!ch) {
+      abort();
+    }
+    for (size_t i = 0; i < arr->n; i++) {
+      if (!y_channel(w, &arr->items[i], &ch[i])) {
+        free(ch);
+        return fmt("SyntaxError: %s: a channel is a number, a string or a value", cls);
+      }
+    }
+    const int has_alpha = n >= 3 && a[2].kind != 'u' && y_channel(w, &a[2], &alpha);
+    st = gtext_typed_color_function_new(NULL, &space, ch, arr->n, has_alpha ? &alpha : NULL, &made);
+    free(ch);
+  }
+  else if (strcmp(cls, "DOMMatrix") == 0 || strcmp(cls, "DOMMatrixReadOnly") == 0) {
+    return y_new_matrix(w, a, n, out);
+  }
+  else {
+    return y_type_error("Illegal constructor");
+  }
+  if (st != GTEXT_CSS_OK) {
+    return y_error(st, cls);
+  }
+  *out = y_wrap(w, made);
+  return NULL;
+}
+
+/* ---- static methods ---- */
+
+static const char * const y_unit_factories[] = {"number", "percent", "em", "ex", "cap", "ch", "ic", "lh", "rem", "rex", "rcap", "rch", "ric", "rlh", "vw", "vh", "vi", "vb", "vmin", "vmax", "svw", "svh",
+                                               "svi", "svb", "svmin", "svmax", "lvw", "lvh", "lvi", "lvb", "lvmin", "lvmax", "dvw", "dvh", "dvi", "dvb", "dvmin", "dvmax", "cqw", "cqh", "cqi", "cqb", "cqmin",
+                                               "cqmax", "cm", "mm", "Q", "in", "pt", "pc", "px", "deg", "grad", "rad", "turn", "s", "ms", "Hz", "kHz", "dpi", "dpcm", "dppx", "fr"};
+
+static char * y_static(world * w, const char * cls, const char * method, const value * a, size_t n, value * out) {
+  GTEXT_Typed_Value * made = NULL;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  if (strcmp(cls, "CSS") == 0) {
+    for (size_t i = 0; i < sizeof y_unit_factories / sizeof *y_unit_factories; i++) {
+      if (strcmp(method, y_unit_factories[i]) == 0) {
+        if (n < 1 || a[0].kind != 'n') {
+          return y_type_error("a unit factory takes a number");
+        }
+        st = gtext_typed_unit_new(NULL, strtod(a[0].s, NULL), method, strlen(method), &made);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, method);
+        }
+        *out = y_wrap(w, made);
+        return NULL;
+      }
+    }
+    return fmt("TypeError: CSS.%s is not a function", method);
+  }
+  if (strcmp(method, "parse") == 0 || strcmp(method, "parseAll") == 0) {
+    const int all = strcmp(method, "parseAll") == 0;
+    if (strcmp(cls, "CSSStyleValue") == 0) {
+      if (n < 2 || a[0].kind != 's' || a[1].kind != 's') {
+        return y_type_error("parse takes two strings");
+      }
+      GTEXT_Typed_Value ** list = NULL;
+      size_t count = 0;
+      st = gtext_typed_parse(NULL, w->registry, a[0].s, a[0].n, a[1].s, a[1].n, all != 0, &list, &count);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      if (!all) {
+        *out = y_wrap(w, gtext_typed_retain(list[0]));
+      }
+      else {
+        yent * arr = y_new(w, Y_ARRAY);
+        arr->items = calloc(count ? count : 1, sizeof *arr->items);
+        for (size_t i = 0; i < count; i++) {
+          arr->items[i] = y_wrap(w, gtext_typed_retain(list[i]));
+        }
+        arr->n = count;
+        *out = y_val(arr);
+      }
+      gtext_typed_list_free(NULL, list, count);
+      return NULL;
+    }
+    if (strcmp(cls, "CSSNumericValue") == 0 && !all) {
+      if (n < 1 || a[0].kind != 's') {
+        return y_type_error("parse takes a string");
+      }
+      st = gtext_typed_numeric_parse(NULL, a[0].s, a[0].n, &made);
+    }
+    else if (strcmp(cls, "CSSColorValue") == 0 && !all) {
+      if (n < 1 || a[0].kind != 's') {
+        return y_type_error("parse takes a string");
+      }
+      st = gtext_typed_color_parse(NULL, a[0].s, a[0].n, &made);
+    }
+    else {
+      return fmt("TypeError: %s.%s is not a function", cls, method);
+    }
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    *out = y_wrap(w, made);
+    return NULL;
+  }
+  return fmt("TypeError: %s.%s is not a function", cls, method);
+}
+
+/* ---- members of a value of the library ---- */
+
+static value y_typed_or_null(world * w, GTEXT_Typed_Value * item) {
+  return item ? y_wrap(w, gtext_typed_retain(item)) : val('N', "", 0);
+}
+
+static value y_type_dict(world * w, const GTEXT_Typed_Type * t) {
+  static const char * const names[GTEXT_TYPED_BASE_COUNT] = {"length", "angle", "time", "frequency", "resolution", "flex", "percent"};
+  yent * d = y_new(w, Y_DICT);
+  d->items = calloc(GTEXT_TYPED_BASE_COUNT + 1, sizeof *d->items);
+  d->keys = calloc(GTEXT_TYPED_BASE_COUNT + 1, sizeof *d->keys);
+  for (int i = 0; i < GTEXT_TYPED_BASE_COUNT; i++) {
+    if (t->power[i]) {
+      d->keys[d->n] = dups(names[i]);
+      d->items[d->n++] = y_num(t->power[i]);
+    }
+  }
+  d->keys[d->n] = dups("percentHint");
+  d->items[d->n++] = t->percent_hint < 0 ? val('N', "", 0) : y_str(names[t->percent_hint]);
+  return y_val(d);
+}
+
+/* `get` of a member by name of an entity; NULL (and *out set) when it is a value, else a failure */
+static char * y_get(world * w, yent * e, const char * attr, value * out) {
+  if (e->kind == Y_ARRAY) {
+    if (strcmp(attr, "length") == 0) {
+      *out = y_num((double)e->n);
+      return NULL;
+    }
+    *out = val('u', "", 0);
+    return NULL;
+  }
+  if (e->kind == Y_DICT) {
+    *out = val('u', "", 0);
+    for (size_t i = 0; i < e->n; i++) {
+      if (strcmp(e->keys[i], attr) == 0) {
+        *out = y_copy(&e->items[i]);
+      }
+    }
+    return NULL;
+  }
+  if (e->kind == Y_MATRIX) {
+    if (strcmp(attr, "is2D") == 0) {
+      *out = y_bool(e->is2d);
+      return NULL;
+    }
+    static const char * const names[16] = {"m11", "m12", "m13", "m14", "m21", "m22", "m23", "m24", "m31", "m32", "m33", "m34", "m41", "m42", "m43", "m44"};
+    for (int i = 0; i < 16; i++) {
+      if (strcmp(attr, names[i]) == 0) {
+        *out = y_num(e->m[i]);
+        return NULL;
+      }
+    }
+    static const struct { const char * n; int i; } twod[] = {{"a", 0}, {"b", 1}, {"c", 4}, {"d", 5}, {"e", 12}, {"f", 13}};
+    for (size_t i = 0; i < 6; i++) {
+      if (strcmp(attr, twod[i].n) == 0) {
+        *out = y_num(e->m[twod[i].i]);
+        return NULL;
+      }
+    }
+    *out = val('u', "", 0);
+    return NULL;
+  }
+  if (e->kind == Y_MAP) {
+    if (strcmp(attr, "size") == 0) {
+      style * s = find_style(w, e->style_name);
+      size_t n = 0;
+      if (!s) {
+        return dups("TypeError: the map's declaration is gone");
+      }
+      if (e->computed) {
+        char ** keys = NULL;
+        const GTEXT_CSS_Status st = gtext_typed_computed_keys(NULL, s->decl, &keys, &n);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, "size");
+        }
+        gtext_typed_keys_free(NULL, keys, n);
+      }
+      else {
+        const GTEXT_CSS_Status st = gtext_typed_map_size(s->decl, &n);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, "size");
+        }
+      }
+      *out = y_num((double)n);
+      return NULL;
+    }
+    *out = val('u', "", 0);
+    return NULL;
+  }
+  GTEXT_Typed_Value * v = e->v;
+  const GTEXT_Typed_Kind k = gtext_typed_kind(v);
+  if (strcmp(attr, "constructor.name") == 0) {
+    *out = y_str(y_class_of(v));
+    return NULL;
+  }
+  if (k == GTEXT_TYPED_KEYWORD && strcmp(attr, "value") == 0) {
+    size_t n = 0;
+    const char * s = gtext_typed_keyword_value(v, &n);
+    *out = val('s', s, n);
+    return NULL;
+  }
+  if (k == GTEXT_TYPED_UNIT) {
+    if (strcmp(attr, "value") == 0) {
+      *out = y_num(gtext_typed_unit_value(v));
+      return NULL;
+    }
+    if (strcmp(attr, "unit") == 0) {
+      *out = y_str(gtext_typed_unit_name(v));
+      return NULL;
+    }
+  }
+  if (gtext_typed_math_operator(v)) {
+    if (strcmp(attr, "operator") == 0) {
+      *out = y_str(gtext_typed_math_operator(v));
+      return NULL;
+    }
+    if (strcmp(attr, "length") == 0 && k != GTEXT_TYPED_NEGATE && k != GTEXT_TYPED_INVERT && k != GTEXT_TYPED_CLAMP) {
+      *out = y_num((double)gtext_typed_math_count(v));
+      return NULL;
+    }
+    if (strcmp(attr, "values") == 0 && k != GTEXT_TYPED_NEGATE && k != GTEXT_TYPED_INVERT && k != GTEXT_TYPED_CLAMP) {
+      /* the CSSNumericArray: a list with the items of the math value */
+      yent * arr = y_new(w, Y_ARRAY);
+      const size_t n = gtext_typed_math_count(v);
+      arr->items = calloc(n ? n : 1, sizeof *arr->items);
+      for (size_t i = 0; i < n; i++) {
+        arr->items[i] = y_wrap(w, gtext_typed_retain(gtext_typed_math_at(v, i)));
+      }
+      arr->n = n;
+      *out = y_val(arr);
+      return NULL;
+    }
+    if (strcmp(attr, "value") == 0 && (k == GTEXT_TYPED_NEGATE || k == GTEXT_TYPED_INVERT)) {
+      *out = y_typed_or_null(w, gtext_typed_math_at(v, 0));
+      return NULL;
+    }
+    if (k == GTEXT_TYPED_CLAMP && (strcmp(attr, "lower") == 0 || strcmp(attr, "value") == 0 || strcmp(attr, "upper") == 0)) {
+      *out = y_typed_or_null(w, gtext_typed_math_at(v, strcmp(attr, "lower") == 0 ? 0 : strcmp(attr, "value") == 0 ? 1 : 2));
+      return NULL;
+    }
+  }
+  if (k == GTEXT_TYPED_UNPARSED && strcmp(attr, "length") == 0) {
+    *out = y_num((double)gtext_typed_unparsed_length(v));
+    return NULL;
+  }
+  if (k == GTEXT_TYPED_VARREF) {
+    if (strcmp(attr, "variable") == 0) {
+      size_t n = 0;
+      const char * s = gtext_typed_varref_variable(v, &n);
+      *out = val('s', s, n);
+      return NULL;
+    }
+    if (strcmp(attr, "fallback") == 0) {
+      *out = y_typed_or_null(w, gtext_typed_varref_fallback(v));
+      return NULL;
+    }
+  }
+  if (k == GTEXT_TYPED_TRANSFORM) {
+    if (strcmp(attr, "length") == 0) {
+      *out = y_num((double)gtext_typed_transform_length(v));
+      return NULL;
+    }
+    if (strcmp(attr, "is2D") == 0) {
+      *out = y_bool(gtext_typed_transform_is_2d(v));
+      return NULL;
+    }
+  }
+  if (gtext_typed_is_transform_component(v)) {
+    if (strcmp(attr, "is2D") == 0) {
+      *out = y_bool(gtext_typed_component_is_2d(v));
+      return NULL;
+    }
+    static const struct { const char * n; GTEXT_Typed_Slot s; } slots[] = {{"x", GTEXT_TYPED_SLOT_X}, {"y", GTEXT_TYPED_SLOT_Y}, {"z", GTEXT_TYPED_SLOT_Z}, {"angle", GTEXT_TYPED_SLOT_ANGLE},
+                                                                         {"ax", GTEXT_TYPED_SLOT_AX}, {"ay", GTEXT_TYPED_SLOT_AY}, {"length", GTEXT_TYPED_SLOT_LENGTH}};
+    for (size_t i = 0; i < sizeof slots / sizeof *slots; i++) {
+      if (strcmp(attr, slots[i].n) != 0) {
+        continue;
+      }
+      /* a skewY's one angle is `ay`, which is slot 0 of its operands; a skew's `ay` is slot 1 */
+      GTEXT_Typed_Slot slot = slots[i].s;
+      if (k == GTEXT_TYPED_SKEWY && strcmp(attr, "ay") == 0) {
+        slot = GTEXT_TYPED_SLOT_AX;
+      }
+      GTEXT_Typed_Value * item = gtext_typed_component_get(v, slot);
+      if (item && gtext_typed_kind(item) == GTEXT_TYPED_KEYWORD && k == GTEXT_TYPED_PERSPECTIVE) {
+        size_t n = 0;
+        const char * s = gtext_typed_keyword_value(item, &n);
+        *out = val('s', s, n);   /* the length of a perspective that is none is the string */
+        return NULL;
+      }
+      if (item) {
+        *out = y_wrap(w, gtext_typed_retain(item));
+        return NULL;
+      }
+    }
+    if (k == GTEXT_TYPED_MATRIX && strcmp(attr, "matrix") == 0) {
+      double m[16];
+      gtext_typed_matrix_get(v, m);
+      *out = y_matrix_val(w, m, gtext_typed_component_is_2d(v));
+      return NULL;
+    }
+  }
+  if (gtext_typed_is_color(v)) {
+    static const char * const names[7][4] = {{"r", "g", "b", "alpha"}, {"h", "s", "l", "alpha"}, {"h", "w", "b", "alpha"}, {"l", "a", "b", "alpha"}, {"l", "c", "h", "alpha"}, {"l", "a", "b", "alpha"},
+                                            {"l", "c", "h", "alpha"}};
+    if (k == GTEXT_TYPED_COLOR) {
+      if (strcmp(attr, "colorSpace") == 0) {
+        *out = y_typed_or_null(w, gtext_typed_color_space(v));
+        return NULL;
+      }
+      if (strcmp(attr, "alpha") == 0) {
+        *out = y_typed_or_null(w, gtext_typed_color_get(v, 3));
+        return NULL;
+      }
+      if (strcmp(attr, "channels") == 0) {
+        yent * arr = y_new(w, Y_ARRAY);
+        const size_t n = gtext_typed_color_channel_count(v);
+        arr->items = calloc(n ? n : 1, sizeof *arr->items);
+        for (size_t i = 0; i < n; i++) {
+          arr->items[i] = y_wrap(w, gtext_typed_retain(gtext_typed_color_get(v, i)));
+        }
+        arr->n = n;
+        *out = y_val(arr);
+        return NULL;
+      }
+    }
+    else {
+      for (size_t i = 0; i < 4; i++) {
+        if (strcmp(attr, names[k - GTEXT_TYPED_RGB][i]) == 0) {
+          *out = y_typed_or_null(w, gtext_typed_color_get(v, i));
+          return NULL;
+        }
+      }
+    }
+  }
+  *out = val('u', "", 0);
+  return NULL;
+}
+
+/* ---- setters ---- */
+
+static char * y_set(world * w, yent * e, const char * attr, const value * v) {
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  if (e->kind != Y_VALUE) {
+    return NULL;   /* a member the page makes on a plain object or an array is the page's own */
+  }
+  GTEXT_Typed_Value * t = e->v;
+  const GTEXT_Typed_Kind k = gtext_typed_kind(t);
+  if (k == GTEXT_TYPED_KEYWORD && strcmp(attr, "value") == 0) {
+    if (v->kind != 's') {
+      return y_type_error("value is a string");
+    }
+    st = gtext_typed_keyword_set_value(t, v->s, v->n);
+  }
+  else if (k == GTEXT_TYPED_UNIT && strcmp(attr, "value") == 0) {
+    if (v->kind != 'n') {
+      return y_type_error("value is a number");
+    }
+    st = gtext_typed_unit_set_value(t, strtod(v->s, NULL));
+  }
+  else if (k == GTEXT_TYPED_VARREF && strcmp(attr, "variable") == 0) {
+    if (v->kind != 's') {
+      return y_type_error("variable is a string");
+    }
+    st = gtext_typed_varref_set_variable(t, v->s, v->n);
+  }
+  else if (gtext_typed_is_transform_component(t) && strcmp(attr, "is2D") == 0) {
+    st = gtext_typed_component_set_is_2d(t, v->kind == 'b' ? strcmp(v->s, "true") == 0 : v->kind == 'n' ? strtod(v->s, NULL) != 0 : v->kind == 's' ? v->n > 0 : 0);
+  }
+  else if (gtext_typed_is_transform_component(t)) {
+    static const struct { const char * n; GTEXT_Typed_Slot s; } slots[] = {{"x", GTEXT_TYPED_SLOT_X}, {"y", GTEXT_TYPED_SLOT_Y}, {"z", GTEXT_TYPED_SLOT_Z}, {"angle", GTEXT_TYPED_SLOT_ANGLE},
+                                                                         {"ax", GTEXT_TYPED_SLOT_AX}, {"ay", GTEXT_TYPED_SLOT_AY}, {"length", GTEXT_TYPED_SLOT_LENGTH}};
+    for (size_t i = 0; i < sizeof slots / sizeof *slots; i++) {
+      if (strcmp(attr, slots[i].n) == 0) {
+        GTEXT_Typed_Slot slot = slots[i].s;
+        if (k == GTEXT_TYPED_SKEWY && strcmp(attr, "ay") == 0) {
+          slot = GTEXT_TYPED_SLOT_AX;
+        }
+        GTEXT_Typed_Numberish nb;
+        GTEXT_Typed_Value * tmp = NULL;
+        if (!y_numberish(w, v, &nb)) {
+          if (v->kind == 's' && k == GTEXT_TYPED_PERSPECTIVE) {
+            st = gtext_typed_keyword_new(NULL, v->s, v->n, &tmp);
+            nb.number = 0;
+            nb.value = tmp;
+          }
+          else {
+            return y_type_error("a transform component takes numeric values");
+          }
+        }
+        if (st == GTEXT_CSS_OK) {
+          st = gtext_typed_component_set(t, slot, &nb);
+        }
+        gtext_typed_release(tmp);
+        return st == GTEXT_CSS_OK ? NULL : y_error(st, attr);
+      }
+    }
+    if (k == GTEXT_TYPED_MATRIX && strcmp(attr, "matrix") == 0) {
+      double m[16];
+      int is2d;
+      if (!y_matrix_of(w, v, m, &is2d)) {
+        return y_type_error("matrix is a DOMMatrix");
+      }
+      st = gtext_typed_matrix_set(t, m);
+    }
+  }
+  else if (gtext_typed_is_color(t)) {
+    static const char * const names[7][4] = {{"r", "g", "b", "alpha"}, {"h", "s", "l", "alpha"}, {"h", "w", "b", "alpha"}, {"l", "a", "b", "alpha"}, {"l", "c", "h", "alpha"}, {"l", "a", "b", "alpha"},
+                                            {"l", "c", "h", "alpha"}};
+    GTEXT_Typed_Channel c;
+    if (!y_channel(w, v, &c)) {
+      return fmt("SyntaxError: %s: a channel is a number, a string or a value", attr);
+    }
+    if (k == GTEXT_TYPED_COLOR) {
+      if (strcmp(attr, "alpha") == 0) {
+        st = gtext_typed_color_set(t, 3, &c);
+      }
+      else if (strcmp(attr, "colorSpace") == 0) {
+        st = gtext_typed_color_set_space(t, &c);
+      }
+    }
+    else {
+      for (size_t i = 0; i < 4; i++) {
+        if (strcmp(attr, names[k - GTEXT_TYPED_RGB][i]) == 0) {
+          st = gtext_typed_color_set(t, i, &c);
+        }
+      }
+    }
+  }
+  return st == GTEXT_CSS_OK ? NULL : y_error(st, attr);
+}
+
+/* indexed getter and setter of an unparsed value, a transform value and an array */
+static char * y_index_set(world * w, yent * e, size_t index, const value * v) {
+  if (e->kind == Y_ARRAY) {
+    if (index >= e->n) {
+      e->items = realloc(e->items, (index + 1) * sizeof *e->items);
+      for (size_t i = e->n; i <= index; i++) {
+        e->items[i] = val('u', "", 0);
+      }
+      e->n = index + 1;
+    }
+    value_free(&e->items[index]);
+    e->items[index] = y_copy(v);
+    return NULL;
+  }
+  if (e->kind != Y_VALUE) {
+    return NULL;
+  }
+  GTEXT_CSS_Status st;
+  GTEXT_Typed_Value * tmp = NULL;
+  GTEXT_Typed_Value * t = NULL;
+  if (gtext_typed_kind(e->v) == GTEXT_TYPED_UNPARSED) {
+    if (v->kind == 's') {
+      st = gtext_typed_string_new(NULL, v->s, v->n, &tmp);
+      t = tmp;
+    }
+    else {
+      t = y_tv(w, v);
+      st = t ? GTEXT_CSS_OK : GTEXT_CSS_E_TYPE_ERROR;
+    }
+    if (st == GTEXT_CSS_OK) {
+      st = gtext_typed_unparsed_set(e->v, index, t);
+    }
+  }
+  else if (gtext_typed_kind(e->v) == GTEXT_TYPED_TRANSFORM) {
+    t = y_tv(w, v);
+    st = t ? gtext_typed_transform_set(e->v, index, t) : GTEXT_CSS_E_TYPE_ERROR;
+  }
+  else {
+    return NULL;
+  }
+  gtext_typed_release(tmp);
+  return st == GTEXT_CSS_OK ? NULL : y_error(st, "indexed setter");
+}
+
+/* ---- the equality the helper file's assertions make ---- */
+
+static char * y_sv_equal(world * w, const value * a, const value * b, double epsilon, int unordered);
+
+static char * y_value_array_equal(world * w, const value * a, const value * b, int unordered) {
+  const size_t na = y_length(w, a), nb = y_length(w, b);
+  if (na != nb) {
+    return fmt("assert_equals: expected %zu but got %zu", nb, na);
+  }
+  if (!unordered) {
+    for (size_t i = 0; i < na; i++) {
+      value x = y_item(w, a, i), y = y_item(w, b, i);
+      char * f = y_sv_equal(w, &x, &y, 1e-5, 0);
+      value_free(&x);
+      value_free(&y);
+      if (f) {
+        return f;
+      }
+    }
+    return NULL;
+  }
+  size_t * used = calloc(nb ? nb : 1, sizeof *used);
+  for (size_t i = 0; i < na; i++) {
+    value x = y_item(w, a, i);
+    int matched = 0;
+    for (size_t j = 0; j < nb && !matched; j++) {
+      if (used[j]) {
+        continue;
+      }
+      value y = y_item(w, b, j);
+      char * f = y_sv_equal(w, &x, &y, 1e-5, 0);
+      value_free(&y);
+      if (!f) {
+        used[j] = 1;
+        matched = 1;
+      }
+      free(f);
+    }
+    value_free(&x);
+    if (!matched) {
+      free(used);
+      return dups("assert_true: expected true got false");
+    }
+  }
+  free(used);
+  return NULL;
+}
+
+static char * y_member_equal(world * w, const value * a, const value * b, const char * attr, double epsilon) {
+  value x = val('u', "", 0), y = val('u', "", 0);
+  yent * ea = y_find(w, a), * eb = y_find(w, b);
+  char * f = y_get(w, ea, attr, &x);
+  if (!f) {
+    f = y_get(w, eb, attr, &y);
+  }
+  if (!f) {
+    if (x.kind == 'T') {
+      f = y_sv_equal(w, &x, &y, epsilon, 0);
+    }
+    else if (!same_as(&x, &y, 1)) {
+      f = mismatch("assert_equals", "", &y, &x);
+    }
+  }
+  value_free(&x);
+  value_free(&y);
+  return f;
+}
+
+/* assert_style_value_equals(a, b, epsilon), the helper's own function: the same class, and the attributes the class has; and for a numeric value the same numeric type */
+static char * y_sv_equal(world * w, const value * a, const value * b, double epsilon, int unordered) {
+  (void)unordered;
+  if (a->kind == 'N' || a->kind == 'u' || b->kind == 'N' || b->kind == 'u') {
+    if (!same_as(a, b, 1)) {
+      return mismatch("assert_equals", "", b, a);
+    }
+    return NULL;
+  }
+  if (a->kind != 'T' || b->kind != 'T') {
+    return same_as(a, b, 1) ? NULL : mismatch("assert_equals", "", b, a);
+  }
+  yent * ea = y_find(w, a), * eb = y_find(w, b);
+  const char * ca = y_class_name(w, a);
+  const char * cb = y_class_name(w, b);
+  if (!ea || !eb || !ca || !cb) {
+    return dups("assert_equals: not an object of the Typed OM");
+  }
+  if (strcmp(ca, cb) != 0) {
+    return fmt("assert_equals: expected \"%s\" but got \"%s\"", cb, ca);
+  }
+  char * f = NULL;
+  if (ea->kind == Y_ARRAY) {
+    return y_value_array_equal(w, a, b, 0);
+  }
+  if (ea->kind == Y_MATRIX) {
+    for (int i = 0; i < 16; i++) {
+      if (fabs(ea->m[i] - eb->m[i]) > 1e-6) {
+        return fmt("assert_approx_equals: expected %.17g +/- 1e-6 but got %.17g", eb->m[i], ea->m[i]);
+      }
+    }
+    return NULL;
+  }
+  if (ea->kind != Y_VALUE) {
+    return same_as(a, b, 1) ? NULL : mismatch("assert_equals", "", b, a);
+  }
+  const GTEXT_Typed_Kind k = gtext_typed_kind(ea->v);
+  switch (k) {
+  case GTEXT_TYPED_STYLE: {
+    value sa, sb;
+    f = y_to_string(ea->v, &sa);
+    if (!f) {
+      f = y_to_string(eb->v, &sb);
+      if (!f) {
+        if (!same_as(&sa, &sb, 1)) {
+          f = mismatch("assert_equals", "", &sb, &sa);
+        }
+        value_free(&sb);
+      }
+      value_free(&sa);
+    }
+    return f;
+  }
+  case GTEXT_TYPED_KEYWORD:
+    return y_member_equal(w, a, b, "value", epsilon);
+  case GTEXT_TYPED_UNIT: {
+    const double x = gtext_typed_unit_value(ea->v), y = gtext_typed_unit_value(eb->v);
+    if (!(fabs(x - y) <= epsilon)) {
+      return fmt("assert_approx_equals: expected %.17g +/- %g but got %.17g", y, epsilon, x);
+    }
+    if (strcmp(gtext_typed_unit_name(ea->v), gtext_typed_unit_name(eb->v)) != 0) {
+      return fmt("assert_equals: expected \"%s\" but got \"%s\"", gtext_typed_unit_name(eb->v), gtext_typed_unit_name(ea->v));
+    }
+    break;
+  }
+  case GTEXT_TYPED_SUM:
+  case GTEXT_TYPED_PRODUCT:
+  case GTEXT_TYPED_MIN:
+  case GTEXT_TYPED_MAX: {
+    value va = val('u', "", 0), vb = val('u', "", 0);
+    f = y_get(w, ea, "values", &va);
+    if (!f) {
+      f = y_get(w, eb, "values", &vb);
+    }
+    if (!f) {
+      f = y_value_array_equal(w, &va, &vb, k == GTEXT_TYPED_SUM || k == GTEXT_TYPED_PRODUCT);
+    }
+    value_free(&va);
+    value_free(&vb);
+    if (f) {
+      return f;
+    }
+    break;
+  }
+  case GTEXT_TYPED_CLAMP:
+    if ((f = y_member_equal(w, a, b, "lower", epsilon)) || (f = y_member_equal(w, a, b, "value", epsilon)) || (f = y_member_equal(w, a, b, "upper", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_INVERT:
+  case GTEXT_TYPED_NEGATE:
+    if ((f = y_member_equal(w, a, b, "value", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_UNPARSED:
+  case GTEXT_TYPED_TRANSFORM:
+    return y_value_array_equal(w, a, b, 0);
+  case GTEXT_TYPED_VARREF:
+    if ((f = y_member_equal(w, a, b, "variable", epsilon)) || (f = y_member_equal(w, a, b, "fallback", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_ROTATE:
+    if ((f = y_member_equal(w, a, b, "angle", epsilon))) {
+      return f;
+    }
+    /* fall through */
+  case GTEXT_TYPED_TRANSLATE:
+  case GTEXT_TYPED_SCALE:
+    if ((f = y_member_equal(w, a, b, "x", epsilon)) || (f = y_member_equal(w, a, b, "y", epsilon)) || (f = y_member_equal(w, a, b, "z", epsilon)) || (f = y_member_equal(w, a, b, "is2D", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_SKEW:
+    if ((f = y_member_equal(w, a, b, "ax", epsilon)) || (f = y_member_equal(w, a, b, "ay", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_SKEWX:
+    if ((f = y_member_equal(w, a, b, "ax", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_SKEWY:
+    if ((f = y_member_equal(w, a, b, "ay", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_PERSPECTIVE:
+    if ((f = y_member_equal(w, a, b, "length", epsilon))) {
+      return f;
+    }
+    break;
+  case GTEXT_TYPED_MATRIX: {
+    double ma[16], mb[16];
+    gtext_typed_matrix_get(ea->v, ma);
+    gtext_typed_matrix_get(eb->v, mb);
+    for (int i = 0; i < 16; i++) {
+      if (fabs(ma[i] - mb[i]) > 1e-6) {
+        return fmt("assert_approx_equals: expected %.17g +/- 1e-6 but got %.17g", mb[i], ma[i]);
+      }
+    }
+    break;
+  }
+  default:
+    if (!same_as(a, b, 1)) {
+      return mismatch("assert_equals", "", b, a);
+    }
+    break;
+  }
+  if (gtext_typed_is_numeric(ea->v)) {
+    GTEXT_Typed_Type ta, tb;
+    if (gtext_typed_numeric_type(ea->v, &ta) == GTEXT_CSS_OK && gtext_typed_numeric_type(eb->v, &tb) == GTEXT_CSS_OK) {
+      if (memcmp(&ta, &tb, sizeof ta) != 0) {
+        return dups("assert_equals: the numeric types differ");
+      }
+    }
+  }
+  return NULL;
+}
+
+/* ---- instance methods ---- */
+
+static const char * y_prop_arg(const value * v) {
+  return v->kind == 's' ? v->s : NULL;
+}
+
+/* the values of a set() or an append(): a value of the library or a string; the others are converted to strings as a USVString is */
+static char * y_map_args(world * w, const value * a, size_t n, GTEXT_Typed_Map_Arg ** out, char *** owned, size_t * nowned) {
+  GTEXT_Typed_Map_Arg * args = calloc(n ? n : 1, sizeof *args);
+  char ** own = calloc(n ? n : 1, sizeof *own);
+  if (!args || !own) {
+    abort();
+  }
+  *nowned = 0;
+  for (size_t i = 0; i < n; i++) {
+    GTEXT_Typed_Value * t = y_tv(w, &a[i]);
+    if (t) {
+      args[i].value = t;
+    }
+    else if (a[i].kind == 's') {
+      args[i].text = a[i].s;
+      args[i].length = a[i].n;
+    }
+    else if (a[i].kind == 'T') {
+      free(args);
+      for (size_t k = 0; k < *nowned; k++) {
+        free(own[k]);
+      }
+      free(own);
+      return y_type_error("not a CSSStyleValue or a string");
+    }
+    else {
+      const char * text = a[i].kind == 'N' ? "null" : a[i].kind == 'u' ? "undefined" : a[i].s;
+      own[*nowned] = dups(text);
+      args[i].text = own[*nowned];
+      args[i].length = strlen(text);
+      (*nowned)++;
+    }
+  }
+  *out = args;
+  *owned = own;
+  return NULL;
+}
+
+static value y_array_of(world * w, value * items, size_t n) {
+  yent * arr = y_new(w, Y_ARRAY);
+  arr->items = items;
+  arr->n = n;
+  return y_val(arr);
+}
+
+/* What the STYLE macro of run_op does for a computed declaration: a read of a computed style is a style update of the document. */
+static char * y_style_ready(world * w, style * var) {
+  if (var->computed && w->tracker) {
+    sync_world(w);
+    if (w->async || w->animates) {
+      char * recalc_failure = style_recalc(w);
+      if (recalc_failure) {
+        return recalc_failure;
+      }
+    }
+    const int clean = !*var->pseudo && clean_at_stamp(w, var->node);
+    if (!clean) {
+      const GTEXT_CSS_Status flushed = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), var->pseudo, strlen(var->pseudo));
+      if (flushed != GTEXT_CSS_OK) {
+        return status_failure("style change event", flushed);
+      }
+    }
+    if (!*var->pseudo && !clean) {
+      static const char * const pe[] = {"::before", "::after", "::marker"};
+      for (size_t pi = 0; pi < 3; pi++) {
+        if (!gtext_cssom_transition_tracker_pseudo_possible(w->tracker, gtext_css_markup_handle(var->node), pe[pi], strlen(pe[pi]))) {
+          continue;
+        }
+        const GTEXT_CSS_Status pf = gtext_cssom_transition_tracker_flush(w->tracker, gtext_css_markup_handle(var->node), pe[pi], strlen(pe[pi]));
+        if (pf != GTEXT_CSS_OK) {
+          return status_failure("style change event", pf);
+        }
+      }
+      stamp_set(w, var->node);
+    }
+  }
+  return NULL;
+}
+
+/* A call of a method of the map of a declaration. */
+static char * y_map_call(world * w, yent * e, const op * outer, const char * method, const value * a, size_t n, value * out, int * program_error) {
+  (void)outer;
+  style * s = find_style(w, e->style_name);
+  if (!s) {
+    *program_error = 1;
+    return fmt("the map names the style %s, which the program did not make", e->style_name);
+  }
+  {
+    char * ready = y_style_ready(w, s);
+    if (ready) {
+      return ready;
+    }
+  }
+  GTEXT_Typed_Value ** list = NULL;
+  size_t count = 0;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  const char * prop = n >= 1 ? y_prop_arg(&a[0]) : NULL;
+  if ((strcmp(method, "get") == 0 || strcmp(method, "getAll") == 0 || strcmp(method, "has") == 0 || strcmp(method, "delete") == 0 || strcmp(method, "set") == 0 || strcmp(method, "append") == 0) && !prop) {
+    if (n >= 1 && a[0].kind != 'T') {
+      /* a property that is not a string is converted to one: undefined is "undefined", which is no property */
+      return y_type_error("not a valid property name");
+    }
+    return y_type_error("the property is a string");
+  }
+  const size_t plen = prop ? a[0].n : 0;
+  if (strcmp(method, "get") == 0 || strcmp(method, "getAll") == 0) {
+    if (e->computed) {
+      st = strcmp(method, "get") == 0 ? GTEXT_CSS_OK : gtext_typed_computed_get_all(NULL, s->decl, prop, plen, &list, &count);
+      if (strcmp(method, "get") == 0) {
+        GTEXT_Typed_Value * one = NULL;
+        st = gtext_typed_computed_get(NULL, s->decl, prop, plen, &one);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, method);
+        }
+        *out = one ? y_wrap(w, one) : val('u', "", 0);
+        return NULL;
+      }
+    }
+    else if (strcmp(method, "get") == 0) {
+      GTEXT_Typed_Value * one = NULL;
+      st = gtext_typed_map_get(NULL, s->decl, prop, plen, &one);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      *out = one ? y_wrap(w, one) : val('u', "", 0);
+      return NULL;
+    }
+    else {
+      st = gtext_typed_map_get_all(NULL, s->decl, prop, plen, &list, &count);
+    }
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    value * items = calloc(count ? count : 1, sizeof *items);
+    for (size_t i = 0; i < count; i++) {
+      items[i] = y_wrap(w, gtext_typed_retain(list[i]));
+    }
+    gtext_typed_list_free(NULL, list, count);
+    *out = y_array_of(w, items, count);
+    return NULL;
+  }
+  if (strcmp(method, "has") == 0) {
+    bool b = false;
+    st = e->computed ? gtext_typed_computed_has(s->decl, prop, plen, &b) : gtext_typed_map_has(s->decl, prop, plen, &b);
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    *out = y_bool(b);
+    return NULL;
+  }
+  if (e->computed) {
+    if (strcmp(method, "keys") == 0 || strcmp(method, "values") == 0 || strcmp(method, "entries") == 0) {
+      /* handled below with the declared map's */
+    }
+    else {
+      return fmt("TypeError: %s is not a function", method);
+    }
+  }
+  if (strcmp(method, "set") == 0 || strcmp(method, "append") == 0) {
+    GTEXT_Typed_Map_Arg * args = NULL;
+    char ** own = NULL;
+    size_t nown = 0;
+    char * f = y_map_args(w, a + 1, n - 1, &args, &own, &nown);
+    if (f) {
+      return f;
+    }
+    if (s->node) { dirty_begin(w); } else { w->stamp++; }
+    st = strcmp(method, "set") == 0 ? gtext_typed_map_set(s->decl, prop, plen, args, n - 1) : gtext_typed_map_append(s->decl, prop, plen, args, n - 1);
+    if (s->node) { dirty_end(w, s->node); }
+    free(args);
+    for (size_t i = 0; i < nown; i++) {
+      free(own[i]);
+    }
+    free(own);
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    *out = val('u', "", 0);
+    return NULL;
+  }
+  if (strcmp(method, "delete") == 0 || strcmp(method, "clear") == 0) {
+    if (s->node) { dirty_begin(w); } else { w->stamp++; }
+    st = strcmp(method, "delete") == 0 ? gtext_typed_map_delete(s->decl, prop, plen) : gtext_typed_map_clear(s->decl);
+    if (s->node) { dirty_end(w, s->node); }
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    *out = val('u', "", 0);
+    return NULL;
+  }
+  if (strcmp(method, "keys") == 0 || strcmp(method, "values") == 0 || strcmp(method, "entries") == 0) {
+    /* the iteration: the keys, or the lists of values, or pairs of them */
+    char ** keys = NULL;
+    size_t nk = 0;
+    if (e->computed) {
+      st = gtext_typed_computed_keys(NULL, s->decl, &keys, &nk);
+    }
+    else {
+      st = gtext_typed_map_size(s->decl, &nk);
+      if (st == GTEXT_CSS_OK) {
+        keys = calloc(nk ? nk : 1, sizeof *keys);
+        for (size_t i = 0; i < nk && st == GTEXT_CSS_OK; i++) {
+          char * k = NULL;
+          size_t kl = 0;
+          st = gtext_typed_map_key_at(s->decl, i, &k, &kl);
+          if (st == GTEXT_CSS_OK) {
+            keys[i] = dupn(k, kl);
+            gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), k);
+          }
+        }
+      }
+    }
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, method);
+    }
+    const int want_keys = strcmp(method, "keys") != 0 ? 0 : 1;
+    const int want_values = strcmp(method, "keys") != 0 ? 1 : 0;
+    value * items = calloc(nk ? nk : 1, sizeof *items);
+    for (size_t i = 0; i < nk; i++) {
+      value kv = y_str(keys[i]);
+      value vals = val('u', "", 0);
+      if (want_values) {
+        GTEXT_Typed_Value ** l2 = NULL;
+        size_t c2 = 0;
+        st = e->computed ? gtext_typed_computed_get_all(NULL, s->decl, keys[i], strlen(keys[i]), &l2, &c2) : gtext_typed_map_get_all(NULL, s->decl, keys[i], strlen(keys[i]), &l2, &c2);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, method);
+        }
+        value * vi = calloc(c2 ? c2 : 1, sizeof *vi);
+        for (size_t k = 0; k < c2; k++) {
+          vi[k] = y_wrap(w, gtext_typed_retain(l2[k]));
+        }
+        gtext_typed_list_free(NULL, l2, c2);
+        vals = y_array_of(w, vi, c2);
+      }
+      if (want_keys) {
+        items[i] = kv;
+      }
+      else if (strcmp(method, "values") == 0) {
+        items[i] = vals;
+        value_free(&kv);
+      }
+      else {
+        value * pair = calloc(2, sizeof *pair);
+        pair[0] = kv;
+        pair[1] = vals;
+        items[i] = y_array_of(w, pair, 2);
+      }
+    }
+    if (e->computed) {
+      gtext_typed_keys_free(NULL, keys, nk);
+    }
+    else {
+      for (size_t i = 0; i < nk; i++) {
+        free(keys[i]);
+      }
+      free(keys);
+    }
+    *out = y_array_of(w, items, nk);
+    return NULL;
+  }
+  return fmt("TypeError: %s is not a function", method);
+}
+
+static char * y_call(world * w, const op * o, yent * e, const char * method, const value * a, size_t n, value * out, int * program_error) {
+  if (e->kind == Y_MAP) {
+    return y_map_call(w, e, o, method, a, n, out, program_error);
+  }
+  if (e->kind == Y_MATRIX) {
+    if (strcmp(method, "toString") == 0) {
+      char b[1200];
+      snprintf(b, sizeof b, "[object DOMMatrix]");
+      *out = y_str(b);
+      return NULL;
+    }
+    return fmt("TypeError: %s is not a function", method);
+  }
+  if (e->kind != Y_VALUE) {
+    if (e->kind == Y_ARRAY && strcmp(method, "forEach") == 0) {
+      return dups("TypeError: forEach with a callback is not run by the runner");
+    }
+    return fmt("TypeError: %s is not a function", method);
+  }
+  GTEXT_Typed_Value * v = e->v;
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  GTEXT_Typed_Value * made = NULL;
+  if (strcmp(method, "toString") == 0) {
+    return y_to_string(v, out);
+  }
+  if (strcmp(method, "toMatrix") == 0 && (gtext_typed_is_transform_component(v) || gtext_typed_kind(v) == GTEXT_TYPED_TRANSFORM)) {
+    double m[16];
+    bool is2d = false;
+    st = gtext_typed_to_matrix(v, m, &is2d);
+    if (st != GTEXT_CSS_OK) {
+      return y_error(st, "toMatrix");
+    }
+    *out = y_matrix_val(w, m, is2d);
+    return NULL;
+  }
+  if (gtext_typed_is_numeric(v)) {
+    static const struct { const char * n; GTEXT_Typed_Op op; } ops[] = {{"add", GTEXT_TYPED_OP_ADD}, {"sub", GTEXT_TYPED_OP_SUB}, {"mul", GTEXT_TYPED_OP_MUL}, {"div", GTEXT_TYPED_OP_DIV},
+                                                                          {"min", GTEXT_TYPED_OP_MIN}, {"max", GTEXT_TYPED_OP_MAX}};
+    for (size_t i = 0; i < sizeof ops / sizeof *ops; i++) {
+      if (strcmp(method, ops[i].n) == 0) {
+        GTEXT_Typed_Numberish * args = calloc(n ? n : 1, sizeof *args);
+        for (size_t k = 0; k < n; k++) {
+          if (!y_numberish(w, &a[k], &args[k])) {
+            free(args);
+            return y_type_error("a numeric operation takes numbers and numeric values");
+          }
+        }
+        st = gtext_typed_numeric_op(v, ops[i].op, args, n, &made);
+        free(args);
+        if (st != GTEXT_CSS_OK) {
+          return y_error(st, method);
+        }
+        *out = y_wrap(w, made);
+        return NULL;
+      }
+    }
+    if (strcmp(method, "equals") == 0) {
+      GTEXT_Typed_Numberish * args = calloc(n ? n : 1, sizeof *args);
+      for (size_t k = 0; k < n; k++) {
+        if (!y_numberish(w, &a[k], &args[k])) {
+          free(args);
+          *out = y_bool(0);
+          return NULL;
+        }
+      }
+      bool eq = false;
+      st = gtext_typed_numeric_equals(v, args, n, &eq);
+      free(args);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      *out = y_bool(eq);
+      return NULL;
+    }
+    if (strcmp(method, "to") == 0) {
+      if (n < 1 || a[0].kind != 's') {
+        return y_type_error("to takes a unit");
+      }
+      st = gtext_typed_numeric_to(v, a[0].s, a[0].n, &made);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      *out = y_wrap(w, made);
+      return NULL;
+    }
+    if (strcmp(method, "toSum") == 0) {
+      const char ** units = calloc(n ? n : 1, sizeof *units);
+      size_t * lens = calloc(n ? n : 1, sizeof *lens);
+      for (size_t k = 0; k < n; k++) {
+        if (a[k].kind != 's') {
+          free(units);
+          free(lens);
+          return y_type_error("toSum takes units");
+        }
+        units[k] = a[k].s;
+        lens[k] = a[k].n;
+      }
+      st = gtext_typed_numeric_to_sum(v, units, lens, n, &made);
+      free(units);
+      free(lens);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      *out = y_wrap(w, made);
+      return NULL;
+    }
+    if (strcmp(method, "type") == 0) {
+      GTEXT_Typed_Type t;
+      st = gtext_typed_numeric_type(v, &t);
+      if (st != GTEXT_CSS_OK) {
+        return y_error(st, method);
+      }
+      *out = y_type_dict(w, &t);
+      return NULL;
+    }
+  }
+  if (gtext_typed_kind(v) == GTEXT_TYPED_COLOR) {
+    if (strcmp(method, "channelAt") == 0) {
+      /* not an interface member: a channel of channels[] is read through `channels` */
+    }
+  }
+  return fmt("TypeError: %s is not a function", method);
+}
+
+/* ---- the dispatcher ---- */
+
+static int y_op_name(const char * name) {
+  static const char * const names[] = {"ynew", "yst", "ycall", "yget", "yset", "yidx", "yidxset", "yiter", "yarr", "yobj", "ymap", "yinst", "yclass", "yassert_sv_eq", "yassert_sv_arr", "yassert_sv_unordered",
+                                       "yassert_nt", "yassert_matrix", "yassert_channel"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    if (strcmp(name, names[i]) == 0) {
+      return 1;
+    }
+  }
+  return 0;
+}
+
+static char * y_run(world * w, const op * o, testrun * t, int * program_error) {
+  (void)t;
+  const char * name = o->f[0];
+  /* the operands from the op's fields: a field that is an operand (every field after the class, method or attribute names) */
+  value args[MAX_FIELDS];
+  size_t nargs = 0;
+  size_t from = 0;
+  if (strcmp(name, "ynew") == 0) from = 3;
+  else if (strcmp(name, "yst") == 0 || strcmp(name, "ycall") == 0) from = 4;
+  else if (strcmp(name, "yarr") == 0) from = 2;
+  else if (strcmp(name, "yobj") == 0) from = 2;
+  char * failure = NULL;
+  value out = val('u', "", 0);
+  if (strcmp(name, "ynew") == 0 || strcmp(name, "yst") == 0 || strcmp(name, "ycall") == 0 || strcmp(name, "yarr") == 0) {
+    for (size_t i = from; i < o->n; i++) {
+      int ok = 1;
+      args[nargs] = operand(w, o->f[i], o->l[i], &ok);
+      if (!ok) {
+        *program_error = 1;
+        for (size_t k = 0; k < nargs; k++) {
+          value_free(&args[k]);
+        }
+        return fmt("the op %s has an operand the program did not make", name);
+      }
+      nargs++;
+    }
+  }
+  if (strcmp(name, "ynew") == 0) {
+    failure = o->n >= 3 ? y_construct(w, o->f[2], args, nargs, &out) : dups("ynew: too few fields");
+  }
+  else if (strcmp(name, "yst") == 0) {
+    failure = o->n >= 4 ? y_static(w, o->f[2], o->f[3], args, nargs, &out) : dups("yst: too few fields");
+  }
+  else if (strcmp(name, "ycall") == 0) {
+    int ok = 1;
+    value target = operand(w, o->f[2], o->l[2], &ok);
+    yent * e = ok ? y_find(w, &target) : NULL;
+    if (!e) {
+      failure = fmt("TypeError: %s of %s", o->f[3], target.kind == 'N' ? "null" : target.kind == 'u' ? "undefined" : "a value that has no methods");
+    }
+    else {
+      failure = y_call(w, o, e, o->f[3], args, nargs, &out, program_error);
+    }
+    value_free(&target);
+  }
+  else if (strcmp(name, "yarr") == 0) {
+    value * items = calloc(nargs ? nargs : 1, sizeof *items);
+    for (size_t i = 0; i < nargs; i++) {
+      items[i] = args[i];
+    }
+    nargs = 0;
+    out = y_array_of(w, items, o->n - 2);
+  }
+  else if (strcmp(name, "yobj") == 0) {
+    yent * d = y_new(w, Y_DICT);
+    const size_t pairs = o->n > 2 ? (o->n - 2) / 2 : 0;
+    d->items = calloc(pairs ? pairs : 1, sizeof *d->items);
+    d->keys = calloc(pairs ? pairs : 1, sizeof *d->keys);
+    for (size_t i = 0; i < pairs; i++) {
+      int ok = 1;
+      d->keys[i] = dupn(o->f[2 + 2 * i], o->l[2 + 2 * i]);
+      d->items[i] = operand(w, o->f[3 + 2 * i], o->l[3 + 2 * i], &ok);
+      d->n = i + 1;
+    }
+    out = y_val(d);
+  }
+  else if (strcmp(name, "ymap") == 0) {
+    /* ymap R S computed|declared */
+    yent * m = y_new(w, Y_MAP);
+    m->style_name = dupn(o->f[2], o->l[2]);
+    m->computed = o->n > 3 && strcmp(o->f[3], "computed") == 0;
+    out = y_val(m);
+  }
+  else if (strcmp(name, "yget") == 0 || strcmp(name, "yset") == 0 || strcmp(name, "yidx") == 0 || strcmp(name, "yidxset") == 0 || strcmp(name, "yiter") == 0 || strcmp(name, "yinst") == 0 ||
+           strcmp(name, "yclass") == 0) {
+    const size_t target_field = strcmp(name, "yset") == 0 || strcmp(name, "yidxset") == 0 ? 1 : 2;
+    int ok = 1;
+    value target = operand(w, o->f[target_field], o->l[target_field], &ok);
+    yent * e = ok ? y_find(w, &target) : NULL;
+    if (strcmp(name, "yget") == 0 && target.kind != 'T') {
+      /* a member of a string or a primitive: undefined, as for a page that reads a property no primitive has */
+      failure = (target.kind == 'N' || target.kind == 'u') ? fmt("TypeError: cannot read properties of %s (reading '%s')", target.kind == 'N' ? "null" : "undefined", o->f[3]) : NULL;
+    }
+    else if (strcmp(name, "yinst") == 0) {
+      const char * actual = target.kind == 'T' ? y_class_name(w, &target) : NULL;
+      out = y_bool(actual && y_instance_of(actual, o->f[3]));
+    }
+    else if (strcmp(name, "yclass") == 0) {
+      const char * actual = target.kind == 'T' ? y_class_name(w, &target) : NULL;
+      out = actual ? y_str(actual) : target.kind == 's' ? y_str("String") : target.kind == 'n' ? y_str("Number") : target.kind == 'b' ? y_str("Boolean") : val('u', "", 0);
+      if (!actual && (target.kind == 'N' || target.kind == 'u')) {
+        failure = fmt("TypeError: cannot read properties of %s (reading 'constructor')", target.kind == 'N' ? "null" : "undefined");
+      }
+    }
+    else if (!e) {
+      failure = fmt("TypeError: %s of %s", name, target.kind == 'N' ? "null" : target.kind == 'u' ? "undefined" : "a value that has no members");
+    }
+    else if (strcmp(name, "yget") == 0) {
+      failure = y_get(w, e, o->f[3], &out);
+    }
+    else if (strcmp(name, "yset") == 0) {
+      int ok2 = 1;
+      value v = operand(w, o->f[3], o->l[3], &ok2);
+      failure = y_set(w, e, o->f[2], &v);
+      value_free(&v);
+    }
+    else if (strcmp(name, "yidx") == 0) {
+      const double d = strtod(o->f[3], NULL);
+      out = d >= 0 && d == (double)(size_t)d ? y_item(w, &target, (size_t)d) : val('u', "", 0);
+    }
+    else if (strcmp(name, "yidxset") == 0) {
+      int ok2 = 1;
+      value v = operand(w, o->f[3], o->l[3], &ok2);
+      failure = y_index_set(w, e, (size_t)strtod(o->f[2], NULL), &v);
+      value_free(&v);
+    }
+    else {
+      /* yiter: the items an iteration gives */
+      if (e->kind == Y_MAP) {
+        failure = y_map_call(w, e, o, "entries", NULL, 0, &out, program_error);
+      }
+      else {
+        const size_t len = y_length(w, &target);
+        value * items = calloc(len ? len : 1, sizeof *items);
+        for (size_t i = 0; i < len; i++) {
+          items[i] = y_item(w, &target, i);
+        }
+        out = y_array_of(w, items, len);
+      }
+    }
+    value_free(&target);
+  }
+  else if (strncmp(name, "yassert_", 8) == 0) {
+    int ok1 = 1, ok2 = 1;
+    value a = operand(w, o->f[1], o->l[1], &ok1);
+    value b = operand(w, o->f[2], o->l[2], &ok2);
+    if (strcmp(name, "yassert_sv_eq") == 0) {
+      failure = y_sv_equal(w, &a, &b, 1e-5, 0);
+    }
+    else if (strcmp(name, "yassert_sv_arr") == 0) {
+      failure = y_value_array_equal(w, &a, &b, 0);
+    }
+    else if (strcmp(name, "yassert_sv_unordered") == 0) {
+      failure = y_value_array_equal(w, &a, &b, 1);
+    }
+    else if (strcmp(name, "yassert_nt") == 0) {
+      static const char * const bases[] = {"length", "angle", "time", "frequency", "resolution", "flex", "percent", "percentHint"};
+      for (size_t i = 0; i < sizeof bases / sizeof *bases && !failure; i++) {
+        failure = y_member_equal(w, &a, &b, bases[i], 0);
+      }
+    }
+    else if (strcmp(name, "yassert_matrix") == 0) {
+      failure = y_sv_equal(w, &a, &b, 1e-6, 0);
+    }
+    else if (strcmp(name, "yassert_channel") == 0) {
+      failure = y_sv_equal(w, &a, &b, 1.0 / 255.0 * 100.0, 0);
+    }
+    value_free(&a);
+    value_free(&b);
+    if (failure) {
+      return failure;
+    }
+    return NULL;
+  }
+  for (size_t k = 0; k < nargs; k++) {
+    value_free(&args[k]);
+  }
+  if (failure) {
+    value_free(&out);
+    return failure;
+  }
+  if (strcmp(name, "yset") != 0 && strcmp(name, "yidxset") != 0) {
+    put_reg(w, o->f[1], out);
+  }
+  else {
+    value_free(&out);
+  }
+  return NULL;
+}
+
 /* The ops that read and nothing else, and the two that write the inline style of one element (which say so themselves, dirty_begin): the others may change what a flush would find, and move the stamp. */
 static int op_is_quiet(const char * name) {
   static const char * const names[] = {"elem", "gcs", "style", "sget", "sattr", "sprio", "sitem", "slen", "scss", "getattr", "hasattr", "classhas", "cmp", "not", "assert_equals", "assert_not_equals",
@@ -7111,6 +9015,9 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   int ok;
   if (!op_is_quiet(name)) {
     w->stamp++;
+  }
+  if (name[0] == 'y' && y_op_name(name)) {
+    return y_run(w, o, t, program_error);
   }
   {
     static const char * const family[] = {"anew", "enew", "animnew", "ecopy", "asettl", "aeff", "aseteff", "am", "pgen", "pwait", "asetv", "frame", "advance", "eupdate", "esetkf", "esettarget"};

@@ -546,6 +546,7 @@ css/css-transitions/transition-remove-and-change-immediate.html#0	width	the libr
 css/css-transitions/transition-reparented.html#0	margin-left	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/css-transitions/transition-zero-duration-with-delay.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/css-transitions/transitioncancel-003.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
+css/css-typed-om/the-stylepropertymap/computed/computed.tentative.html#5	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/css-ui/box-sizing-027.html#0	width	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/css-ui/box-sizing-027.html#1	height	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)
 css/css-ui/button-author-level-padding-applies.html#0	padding-left	the library has no layout: the used value of this property is not computed here (gtext_cssom_computed_origin() says ABSENT_LAYOUT)

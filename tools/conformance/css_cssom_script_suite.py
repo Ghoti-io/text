@@ -338,6 +338,8 @@ def main():
                     if 'error' in a:
                         out.append('RECORD: %s did not finish in %s: %s' % (page, engine, a['error']))
                         continue
+                    if not a['tests'] and a.get('status') == 1 and n:
+                        continue   # the engine's run of the page ended in its harness error with no test made (Firefox has no Typed OM: the top level of the page builds its tests from interfaces it does not have)
                     if len(a['tests']) != n:
                         out.append('COUNT: %s has %d tests for the evaluator and %d for %s' % (page, n, len(a['tests']), engine))
                         continue
@@ -436,6 +438,9 @@ def main():
     served = {}
     drafts = {}   # draft name -> its text, for the drafts a served line names (each hashed against DRAFTS_SHA256 first)
     pins = {f[1][:-3]: (f[0], f[1]) for _, f in tsv_lines(drafts_manifest) if len(f) >= 2 and f[1].endswith('.bs')}
+    houdini = os.path.join(os.path.dirname(drafts_manifest), 'HOUDINI_SHA256')   # the drafts of w3c/css-houdini-drafts (Typed OM, Properties and Values) are pinned beside the others, by the same rules
+    if os.path.exists(houdini) and not opt.get('drafts-manifest'):
+        pins.update({f[1][:-3]: (f[0], f[1]) for _, f in tsv_lines(houdini) if len(f) >= 2 and f[1].endswith('.bs')})
     used = {d for _, f in tsv_lines(served_path) if len(f) == 4 for d, _ in QUOTE.findall(f[3])}
     for d in sorted(used):
         if d not in pins:
@@ -476,6 +481,7 @@ def main():
             if engine not in v[2] or not need or need not in v[2]:
                 out.append('SUITE PROBLEMS: the %s line of %s#%d must give the recorded answer of %s (%s)' % (v[1], k[0], k[1], engine, need))
         derived[k] = v
+    unowned = [u for u in unowned if (u.rsplit('#', 1)[0], int(u.rsplit('#', 1)[1])) not in served]
     if unowned:
         out.append('UNOWNED DEFECTS (%d): a defect needs an owner (OWNERS in css_cssom_script_suite.py): %s' % (len(unowned), ', '.join(unowned[:10])))
 

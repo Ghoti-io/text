@@ -969,7 +969,10 @@ class Interp:
             scope.vars['query_is_css_parseable'] = Native(self.n_query_is_css_parseable, 'query_is_css_parseable')
         for name, native in (('waitForAnimationFrames', self.n_waitForAnimationFrames), ('waitForNextFrame', self.n_waitForNextFrame), ('assert_end_event_batch_equal', self.n_assert_end_event_batch_equal),
                              ('assert_frames_equal', self.n_assert_frames_equal), ('assert_frame_lists_equal', self.n_assert_frame_lists_equal), ('armTimeoutWhenReady', self.n_armTimeoutWhenReady),
-                             ('assert_own_property', self.n_assert_own_property), ('find_target', self.n_find_target)):
+                             ('assert_own_property', self.n_assert_own_property), ('find_target', self.n_find_target),
+                             ('assert_style_value_equals', self.n_assert_style_value_equals), ('assert_style_value_array_equals', self.n_assert_style_value_array_equals),
+                             ('assert_style_value_array_unordered_equals', self.n_assert_style_value_array_unordered_equals), ('assert_numeric_type_equals', self.n_assert_numeric_type_equals),
+                             ('assert_color_channel_approx_equals', self.n_assert_color_channel_approx_equals), ('assert_matrix_approx_equals', self.n_assert_matrix_approx_equals)):
             if isinstance(scope.vars.get(name), Func):
                 scope.vars[name] = Native(native, name)
 
@@ -2360,7 +2363,7 @@ class Interp:
             n = self.new_node('e')
             self.emit('elem', n, 'byid', name)
             return HostElem(n)
-        if name in CTOR_NAMES:
+        if name in CTOR_NAMES or name in TYPED_CLASSES:
             return HostCtor(name)
         raise Unmodeled(('host-global-' if name[:1].isupper() or name in ('CSS', 'document', 'navigator', 'location') else 'js-reference-error-') + name)
 
@@ -2373,6 +2376,11 @@ class Interp:
                 v = self.eval(x[1], scope)
                 if isinstance(v, (JArr, str)):
                     out.extend(list(v))
+                elif isinstance(v, Rt) and v.kind == 'T' and len(e[1]) == 1:
+                    # `[...typed]`: the items the iteration gives, as an array of the runner's
+                    r = self.new_reg()
+                    self.emit('yiter', r, operand(v))
+                    return Rt(r, 'T')
                 else:
                     raise Unmodeled('js-spread')
             else:
@@ -2486,6 +2494,10 @@ class Interp:
             if isinstance(a, HostStyle) and not a.computed and isinstance(b, HostCtor) and b.name == 'CSSFunctionDescriptors':
                 r = self.new_reg()
                 self.emit('sinst', r, a.name, b.name)
+                return Rt(r, 'b')
+            if isinstance(a, Rt) and a.kind == 'T' and isinstance(b, HostCtor) and b.name in TYPED_CLASSES:
+                r = self.new_reg()
+                self.emit('yinst', r, operand(a), b.name)
                 return Rt(r, 'b')
             raise Unmodeled('js-instanceof')
         if op in ('===', '!==', '==', '!=') and (isinstance(a, (HostElem, HostObj)) or isinstance(b, (HostElem, HostObj))) and not isinstance(a, Rt) and not isinstance(b, Rt) and a is not b:
@@ -2647,6 +2659,8 @@ class Interp:
             obj[i] = value
         elif isinstance(obj, JObj):
             obj[to_str(key)] = value
+        elif isinstance(obj, Rt) and obj.kind == 'T':
+            typed_set(self, obj, key, value)
         elif isinstance(obj, Host):
             self.host_set(obj, to_str(key) if not isinstance(key, str) else key, value)
         elif isinstance(obj, Func):
@@ -2698,6 +2712,8 @@ class Interp:
             return JObj()
         if name in ('Error', 'TypeError', 'RangeError'):
             return JObj(message=to_str(args[0]) if args else '', name=name)
+        if name in TYPED_CLASSES:
+            return typed_new(self, name, args)
         if name == 'CSSStyleSheet':
             self.need_dom()
             media, disabled = 'u:', 'b:false'
@@ -2812,6 +2828,8 @@ class Interp:
                     i.emit('smeth', r, operand(obj), key, *(['s:' + args[0]] if want else []))
                     return Rt(r, kind)
                 return BoundMethod(call)
+        if isinstance(obj, Rt) and obj.kind == 'T':
+            return typed_get(self, obj, key, for_call)
         if isinstance(obj, Rt):
             raise Unmodeled('computed-value-expression')
         if obj is None or obj is UNDEF:
@@ -3711,6 +3729,9 @@ NOT_TARGET = ('a', 'area', 'base', 'form', 'link')
 
 
 def elem_get(interp, el, key, for_call):
+    typed = elem_typed_get(interp, el, key, for_call)
+    if typed is not None:
+        return typed
     if key in el.props:
         return el.props[key]
     if key in ('getElementById', 'styleSheets', 'adoptedStyleSheets', 'host') and not el.root:
@@ -3846,6 +3867,12 @@ def css_get(interp, c, key, for_call):
             r = i.new_reg()
             i.emit('cssescape', r, to_str(a[0]))
             return Rt(r, 's')
+        return BoundMethod(f)
+    if key in TYPED_UNIT_FACTORIES:
+        def f(i, a, key=key):
+            r = i.new_reg()
+            i.emit('yst', r, 'CSS', key, *[typed_arg(i, x) for x in a])
+            return Rt(r, 'T')
         return BoundMethod(f)
     raise Unmodeled('host-CSS-' + key)
 
@@ -4003,6 +4030,17 @@ LEGACY_DOM_ERRORS = {
     'INVALID_ACCESS_ERR': 'InvalidAccessError', 'TYPE_MISMATCH_ERR': 'TypeMismatchError', 'SECURITY_ERR': 'SecurityError', 'NETWORK_ERR': 'NetworkError', 'ABORT_ERR': 'AbortError',
     'URL_MISMATCH_ERR': 'URLMismatchError', 'QUOTA_EXCEEDED_ERR': 'QuotaExceededError', 'TIMEOUT_ERR': 'TimeoutError', 'INVALID_NODE_TYPE_ERR': 'InvalidNodeTypeError', 'DATA_CLONE_ERR': 'DataCloneError',
 }
+# The interfaces of Typed OM (css-typed-om-1), and of DOMMatrix, which its transform components read and give: an object of one of them is a register of kind `T` (the runner holds it, the Y ops make and
+# read it: tools/conformance/css_cssom_script_suite.c "Typed OM"), and the evaluator knows its members only as the ops that ask the library.
+TYPED_CLASSES = {'CSSStyleValue', 'CSSKeywordValue', 'CSSNumericValue', 'CSSUnitValue', 'CSSMathValue', 'CSSMathSum', 'CSSMathProduct', 'CSSMathNegate', 'CSSMathInvert', 'CSSMathMin', 'CSSMathMax',
+                 'CSSMathClamp', 'CSSUnparsedValue', 'CSSVariableReferenceValue', 'CSSImageValue', 'CSSTransformValue', 'CSSTransformComponent', 'CSSTranslate', 'CSSRotate', 'CSSScale', 'CSSSkew',
+                 'CSSSkewX', 'CSSSkewY', 'CSSPerspective', 'CSSMatrixComponent', 'CSSColorValue', 'CSSRGB', 'CSSHSL', 'CSSHWB', 'CSSLab', 'CSSLCH', 'CSSOKLab', 'CSSOKLCH', 'CSSColor',
+                 'DOMMatrix', 'DOMMatrixReadOnly', 'StylePropertyMap', 'StylePropertyMapReadOnly'}
+TYPED_UNIT_FACTORIES = {'number', 'percent', 'em', 'ex', 'cap', 'ch', 'ic', 'lh', 'rem', 'rex', 'rcap', 'rch', 'ric', 'rlh', 'vw', 'vh', 'vi', 'vb', 'vmin', 'vmax', 'svw', 'svh', 'svi', 'svb', 'svmin', 'svmax',
+                        'lvw', 'lvh', 'lvi', 'lvb', 'lvmin', 'lvmax', 'dvw', 'dvh', 'dvi', 'dvb', 'dvmin', 'dvmax', 'cqw', 'cqh', 'cqi', 'cqb', 'cqmin', 'cqmax', 'cm', 'mm', 'Q', 'in', 'pt', 'pc', 'px', 'deg',
+                        'grad', 'rad', 'turn', 's', 'ms', 'Hz', 'kHz', 'dpi', 'dpcm', 'dppx', 'fr'}
+# what a member of a typed object is, where the evaluator can say (the rest are `T`: a value of the library or a primitive, whichever the object has)
+TYPED_STRING_METHODS = {'toString'}
 JS_ERRORS = ('TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError')
 CTOR_NAMES = {'KeyframeEffect', 'Animation', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'CSSRule', 'CSSStyleRule', 'CSSMediaRule', 'CSSImportRule', 'CSSNamespaceRule', 'CSSFontFaceRule', 'CSSPageRule', 'CSSKeyframesRule', 'CSSKeyframeRule', 'CSSSupportsRule',
               'CSSLayerBlockRule', 'CSSLayerStatementRule', 'CSSContainerRule', 'CSSScopeRule', 'CSSPropertyRule', 'CSSCounterStyleRule', 'CSSFontFeatureValuesRule', 'CSSStartingStyleRule',
@@ -4175,6 +4213,12 @@ def obj_get(interp, ob, key, for_call):
             return lookup_obj(interp, 'ownerrule', None, 'rule', ob.name)
         raise Unmodeled('dom-sheet-' + key)
     if ob.kind == 'rule':
+        if key == 'styleMap':
+            s = interp.new_node('s')
+            interp.emit('rstyle', s, ob.name)
+            r = interp.new_reg()
+            interp.emit('ymap', r, s, 'declared')
+            return Rt(r, 'T')
         if key == 'style':
             s = interp.new_node('s')
             interp.emit('rstyle', s, ob.name)
@@ -4699,6 +4743,121 @@ def timeline_get(interp, tl, key, for_call):
 
 
 HOST_SET = {HostObj: obj_set, HostDoc: doc_set, HostWindow: window_set, HostElem: elem_set, HostStyle: style_set, HostAnim: anim_set, HostEffect: effect_set}
+
+# ---- Typed OM (css-typed-om-1): the objects of the page that the library holds --------------------------------------------------------------------------------------------------
+
+def typed_arg(interp, v):
+    """The operand of an argument of a Typed OM call: a constant, a register, an element, an array of them (``yarr``) or a dictionary of them (``yobj``)."""
+    if isinstance(v, JArr):
+        r = interp.new_reg()
+        interp.emit('yarr', r, *[typed_arg(interp, x) for x in v])
+        return 'r:' + r
+    if isinstance(v, JObj):
+        r = interp.new_reg()
+        fields = []
+        for k, x in v.items():
+            fields += [str(k), typed_arg(interp, x)]
+        interp.emit('yobj', r, *fields)
+        return 'r:' + r
+    if isinstance(v, (Func, Native, HostCtor)):
+        raise Unmodeled('typed-om-function-argument')
+    return operand(v)
+
+
+def typed_new(interp, name, args):
+    """`new CSSUnitValue(1, 'px')` and the other constructors: the runner makes the object (an illegal constructor, a type that does not fit, is the TypeError of the page)."""
+    r = interp.new_reg()
+    interp.emit('ynew', r, name, *[typed_arg(interp, a) for a in args])
+    return Rt(r, 'T')
+
+
+def typed_get(interp, obj, key, for_call):
+    if key == 'constructor' and not for_call:
+        r = interp.new_reg()
+        interp.emit('yclass', r, operand(obj))
+        return JObj(name=Rt(r, 's'))
+    if for_call:
+        if key in ('forEach', 'map', 'filter', 'some', 'every', 'find', 'reduce'):
+            raise Unmodeled('typed-om-callback-method')   # the callback runs for each item of a list only the library knows the length of
+        def call(i, a, key=key):
+            r = i.new_reg()
+            i.emit('ycall', r, operand(obj), key, *[typed_arg(i, x) for x in a])
+            return Rt(r, 's' if key in TYPED_STRING_METHODS else 'T')
+        return BoundMethod(call)
+    if re.fullmatch(r'-?\d+', key):
+        r = interp.new_reg()
+        interp.emit('yidx', r, operand(obj), key)
+        return Rt(r, 'T')
+    if key in ('then', 'catch', 'finally', 'size_') or key.startswith('@@'):
+        raise Unmodeled('typed-om-member-' + key)
+    r = interp.new_reg()
+    interp.emit('yget', r, operand(obj), key)
+    return Rt(r, 'T')
+
+
+def typed_set(interp, obj, key, value):
+    interp.need_test_or_top()
+    if isinstance(key, float):
+        interp.emit('yidxset', operand(obj), js_num_str(key), typed_arg(interp, value))
+        return
+    interp.emit('yset', operand(obj), to_str(key), typed_arg(interp, value))
+
+
+def ctor_get(interp, h, key, for_call):
+    """A static member of a Typed OM interface: `CSSStyleValue.parse`, `CSSNumericValue.parse`, `CSSColorValue.parse`."""
+    if h.name in TYPED_CLASSES and key in ('parse', 'parseAll'):
+        def call(i, a, key=key, name=h.name):
+            r = i.new_reg()
+            i.emit('yst', r, name, key, *[typed_arg(i, x) for x in a])
+            return Rt(r, 'T')
+        return BoundMethod(call)
+    if h.name in TYPED_CLASSES and key == 'name':
+        return h.name
+    raise Unmodeled('host-member')
+
+
+def _typed_assert(op):
+    def native(self, interp, this, a):
+        self.need_test()
+        if len(a) < 2:
+            raise Unmodeled('typed-om-assert-arity')
+        extra = [typed_arg(self, x) for x in a[2:3]]
+        self.emit(op, typed_arg(self, a[0]), typed_arg(self, a[1]), *extra)
+        return UNDEF
+    return native
+
+
+Interp.n_assert_style_value_equals = _typed_assert('yassert_sv_eq')
+Interp.n_assert_style_value_array_equals = _typed_assert('yassert_sv_arr')
+Interp.n_assert_style_value_array_unordered_equals = _typed_assert('yassert_sv_unordered')
+Interp.n_assert_numeric_type_equals = _typed_assert('yassert_nt')
+Interp.n_assert_color_channel_approx_equals = _typed_assert('yassert_channel')
+Interp.n_assert_matrix_approx_equals = _typed_assert('yassert_matrix')
+Interp.need_test_or_top = lambda self: None
+
+
+def elem_typed_get(interp, el, key, for_call):
+    """`element.attributeStyleMap` and `element.computedStyleMap()`: the StylePropertyMap of the element's inline declaration, and of its computed one (the runner reads the declaration)."""
+    if key == 'attributeStyleMap' and not for_call:
+        interp.need_dom()
+        s = interp.new_node('s')
+        interp.emit('style', s, el.name)
+        r = interp.new_reg()
+        interp.emit('ymap', r, s, 'declared')
+        return Rt(r, 'T')
+    if key == 'computedStyleMap' and for_call:
+        def call(i, a):
+            i.need_dom()
+            s = i.new_node('s')
+            i.emit('gcs', s, el.name, '')
+            r = i.new_reg()
+            i.emit('ymap', r, s, 'computed')
+            return Rt(r, 'T')
+        return BoundMethod(call)
+    return None
+
+
+HOST_GET[HostCtor] = ctor_get
 
 
 # ---- promises, async functions and the event loop of a promise_test ----------------------------------------------------------------------------
@@ -5430,10 +5589,13 @@ HARNESS_SRC = ('testharness.js', 'testharnessreport.js')
 
 # The helper scripts of the pinned pages that the evaluator runs as part of the page, by base name: their source is read from the pin next to the page, and what a helper function does that the
 # evaluator cannot fold (a loop on a read, a try with a finally) is a native of MODELED_HELPER_NATIVES, which the helper's own declaration does not replace.
-MODELED_HELPER_FILES = ('css/css-mixins/resources/utils.js', 'css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
+MODELED_HELPER_FILES = ('css/css-typed-om/resources/testhelper.js', 'css/css-mixins/resources/utils.js', 'css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
 # Where the evaluator reads a helper differently from the browsers, and why: interpolation-testcommon.js makes an `<a>` at load (`var anchor = document.createElement('a')`) that only `sanitizeUrls` uses, to
 # resolve the addresses of url() values, which the evaluator does not model (sanitizeUrls is native, and refuses a value that has one); a node made at load would leave the markup stale for every later script.
-HELPER_SOURCE_EDITS = {'interpolation-testcommon.js': (("var anchor = document.createElement('a');", "var anchor = null;"),)}
+# testhelper.js (css-typed-om) makes the rule of a declared StylePropertyMap with `cssRules[insertRule(...)]`: `insertRule(rule)` at its default index 0 returns 0, so the page's index is 0, which the evaluator does not know
+# (the call gives a register); the rule is the first of the sheet it has just made.
+HELPER_SOURCE_EDITS = {'interpolation-testcommon.js': (("var anchor = document.createElement('a');", "var anchor = null;"),),
+                       'testhelper.js': (("const rule = style.sheet.cssRules[style.sheet.insertRule('#test { ' + cssText + '}')];", "style.sheet.insertRule('#test { ' + cssText + '}');\n  const rule = style.sheet.cssRules[0];"),)}
 MODELED_HELPERS = tuple(os.path.basename(f) for f in MODELED_HELPER_FILES)
 
 

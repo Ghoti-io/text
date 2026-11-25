@@ -1218,6 +1218,13 @@ def scan_page(wpt, rel, programs, unextracted):
     return True
 
 
+# Pages that read a computed value through Typed OM (the evaluator reads them now) and whose other expectations the library does not meet yet: they are held back, counted under the reason `typed-om`, so
+# that what they need is a list and not a set of defects of this stage. css-color/system-color-compute.html and relative-color-with-system-color.html: a system color that is inherited keeps its keyword
+# while its own is resolved against the element's color-scheme (Color 4, 4.1), and a relative color of a system color is resolved at computed-value time (notes/text/OPEN-WORK.md);
+# css-values/calc-size/animation/calc-size-interpolation-expansion.html: the interpolation of `calc-size()` expands and combines the operands as css-values-5 says, which the library does not do.
+HELD_BACK_TYPED_OM = {'css/css-color/system-color-compute.html', 'css/css-color/relative-color-with-system-color.html', 'css/css-values/calc-size/animation/calc-size-interpolation-expansion.html'}
+
+
 def interpret_page(wpt, rel, text, unextracted):
     """Offer a page to the evaluator. It is read when the evaluator ran every statement of the page's top level (so that the set of its tests is known); then its lines in
     ``unextracted`` are the evaluator's, one for each test it could not turn into ops, and the others are in the script program."""
@@ -1226,8 +1233,10 @@ def interpret_page(wpt, rel, text, unextracted):
     calls, marks, helpers = census.features(wpt, rel, False)
     # a page that waits (promise_test, requestAnimationFrame, setTimeout, a transition's events) is the evaluator's to read now: its event loop is a virtual one (tools/css/cssom_eval.py, Loop); what
     # needs the Web Animations model (an Animation object, the animations of an element, the events of CSS animations) is not, and is counted under its own reason
-    blocked = {'input-driver', 'frame-or-popup', 'typed-om', 'register-property', 'view-transition', 'custom-element', 'fonts'}
+    blocked = {'input-driver', 'frame-or-popup', 'register-property', 'view-transition', 'custom-element', 'fonts'}
     if 'timing' in marks and not EVAL.reads_timing(wpt, rel, text, helpers):
+        return
+    if rel in HELD_BACK_TYPED_OM:
         return
     if blocked & set(marks) or [h for h in helpers if not EVAL.is_modeled_helper(wpt, rel, h)]:
         return

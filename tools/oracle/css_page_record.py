@@ -370,6 +370,8 @@ def replay_differences(page, page_entry, replay_entry, modeled):
             continue
         run = {i: (st, msg) for i, (_n, st, msg) in enumerate(theirs['tests'])}
         for i in sorted(modeled):
+            if i not in mine and i not in run:
+                continue   # neither the page nor its replay got to this test in this engine (an engine without the interfaces the page's top level builds its tests from: Firefox has no Typed OM)
             if i not in mine:
                 out.append('REPLAY: %s#%d has no result in the replay in %s' % (page, i, engine))
                 continue

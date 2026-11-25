@@ -2,9 +2,9 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	5695
-# tests	28647
+# tests	28763
 # calls	15268
-# calls-differ-pages	1212
+# calls-differ-pages	1211
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/adjacent-to-relpos-inline-that-had-block.html	1	1	function,layout-geometry	
 css/CSS2/abspos/remove-block-between-inline-and-abspos.html	1	1	layout-geometry,reftest	
@@ -3411,7 +3411,7 @@ css/css-transforms/2d-rotate-js.html	1	1	computed,function
 css/css-transforms/2d-transform-inline-js.html	1	1	computed,function,loop	
 css/css-transforms/3d-scene-with-iframe-001.html	1	1	frame-or-popup,function,reftest	
 css/css-transforms/animation/composited-transform.html	1	1	animation-model,computed,function,timing	
-css/css-transforms/animation/transform-interpolation-computed-value.html	43	2	animation-model,function,timing,typed-om	/web-animations/testcommon.js
+css/css-transforms/animation/transform-interpolation-computed-value.html	82	2	animation-model,function,timing,typed-om	/web-animations/testcommon.js
 css/css-transforms/animation/transform-interpolation-inline-value.html	41	1	animation-model,function,timing	/web-animations/testcommon.js
 css/css-transforms/animation/transform-interpolation-rotate3d-180deg-near-x-axis.html	1	1	animation-model,computed,function,timing	
 css/css-transforms/animation/transform-non-invertible-no-transition.html	1	1	animation-model,computed,function,timing	/css/css-transitions/support/helper.js
@@ -3586,21 +3586,21 @@ css/css-typed-om/idlharness.html	1	1	function,sheets,typed-om	/resources/WebIDLP
 css/css-typed-om/stylevalue-normalization/normalize-numeric.tentative.html	6	6	function,typed-om	../resources/testhelper.js
 css/css-typed-om/stylevalue-normalization/transformvalue-normalization.tentative.html	6	5	function,loop,typed-om	../resources/comparisons.js,../resources/testhelper.js
 css/css-typed-om/stylevalue-serialization/cssKeywordValue.tentative.html	4	4	function,typed-om	../resources/testhelper.js
-css/css-typed-om/stylevalue-serialization/cssMathValue.tentative.html	2	1	function,loop	../resources/testhelper.js
-css/css-typed-om/stylevalue-serialization/cssTransformValue.tentative.html	3	2	function,loop,typed-om	../resources/testhelper.js
+css/css-typed-om/stylevalue-serialization/cssMathValue.tentative.html	25	1	function,loop	../resources/testhelper.js
+css/css-typed-om/stylevalue-serialization/cssTransformValue.tentative.html	22	2	function,loop,typed-om	../resources/testhelper.js
 css/css-typed-om/stylevalue-serialization/cssUnparsedValue.html	6	6	computed,function,typed-om	
-css/css-typed-om/the-stylepropertymap/append-space-separated.tentative.html	4	4	function,loop	../resources/testhelper.js
-css/css-typed-om/the-stylepropertymap/computed/computed.tentative.html	8	7	computed,function,loop,typed-om	../../resources/testhelper.js
+css/css-typed-om/the-stylepropertymap/append-space-separated.tentative.html	8	4	function,loop	../resources/testhelper.js
+css/css-typed-om/the-stylepropertymap/computed/computed.tentative.html	7	7	computed,function,loop,typed-om	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/computed/get.html	6	6	function,typed-om	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	5	5	computed,function,typed-om	../../resources/testhelper.js
-css/css-typed-om/the-stylepropertymap/declared/append.tentative.html	9	8	function,loop,typed-om	../../resources/testhelper.js
+css/css-typed-om/the-stylepropertymap/declared/append.tentative.html	25	8	function,loop,typed-om	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/declared/clear.html	3	3	function	../../resources/testhelper.js
-css/css-typed-om/the-stylepropertymap/declared/declared.tentative.html	8	7	function,sheets	../../resources/testhelper.js
+css/css-typed-om/the-stylepropertymap/declared/declared.tentative.html	7	7	function,sheets	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/declared/delete-shorthand.html	3	3	function	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/declared/delete.html	5	5	function	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/declared/get.html	7	7	function,typed-om	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/declared/set-shorthand.html	4	3	function,loop,typed-om	../../resources/testhelper.js
-css/css-typed-om/the-stylepropertymap/inline/append.tentative.html	8	7	function,loop,typed-om	../../resources/testhelper.js
+css/css-typed-om/the-stylepropertymap/inline/append.tentative.html	25	7	function,loop,typed-om	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	13	11	custom-element,function,timing,typed-om	
 css/css-typed-om/the-stylepropertymap/inline/clear.html	3	3	function	../../resources/testhelper.js
 css/css-typed-om/the-stylepropertymap/inline/delete-shorthand.html	3	3	function	../../resources/testhelper.js
