@@ -71,9 +71,11 @@ GTEXT_Typed_Value * str(const char * s) {
   return v;
 }
 
+/// `new CSSVariableReferenceValue(name, fallback)`; the fallback is taken over (the reference holds its own).
 GTEXT_Typed_Value * ref(const char * name, GTEXT_Typed_Value * fallback = nullptr) {
   GTEXT_Typed_Value * v = nullptr;
   EXPECT_EQ(gtext_typed_varref_new(nullptr, name, strlen(name), fallback, &v), GTEXT_CSS_OK);
+  gtext_typed_release(fallback);
   return v;
 }
 
@@ -135,10 +137,10 @@ TEST(TypedUnparsed, SerializationOfStringsAndReferences) {
   gtext_typed_release(v);
 
   GTEXT_Typed_Value * shared = ref("--A", unparsed({ref("--B")}));
+  gtext_typed_retain(shared);   /* unparsed() takes over one reference for each place the value is in */
   v = unparsed({shared, shared});
   EXPECT_EQ(text_of(v), "var(--A,var(--B))var(--A,var(--B))") << "the same object in two places";
   gtext_typed_release(v);
-  gtext_typed_release(shared);
 
   v = unparsed({str("")});
   EXPECT_EQ(text_of(v), "");
@@ -171,7 +173,7 @@ TEST(TypedUnparsed, IndexedAccess) {
 // cycle-in-unparsed-value-crash.html: a reference whose fallback holds it is refused (the draft is silent), so nothing is left that no walk or release could end.
 TEST(TypedUnparsed, ACycleIsRefused) {
   GTEXT_Typed_Value * v = unparsed({});
-  GTEXT_Typed_Value * r = ref("--A", v);
+  GTEXT_Typed_Value * r = ref("--A", gtext_typed_retain(v));   /* the helper takes the fallback over; v is used below */
   EXPECT_EQ(gtext_typed_unparsed_set(v, 0, r), GTEXT_CSS_E_TYPE_ERROR);
   EXPECT_EQ(gtext_typed_unparsed_length(v), 0u);
   GTEXT_Typed_Value * other = unparsed({});

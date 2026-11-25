@@ -157,6 +157,7 @@ TEST(TypedTransform, Serialization) {
   V none = nullptr;
   ASSERT_EQ(gtext_typed_keyword_new(nullptr, "NoNe", 4, &none), GTEXT_CSS_OK);
   ASSERT_EQ(gtext_typed_perspective_new(nullptr, h(none), &t), GTEXT_CSS_OK) << "ASCII case-insensitive";
+  EXPECT_EQ(str(h(t)), "perspective(NoNe)") << "the keyword is written as it was given";
   const double m6[16] = {1, 2, 0, 0, 3, 4, 0, 0, 0, 0, 1, 0, 5, 6, 0, 1};
   ASSERT_EQ(gtext_typed_matrix_new(nullptr, m6, true, nullptr, &t), GTEXT_CSS_OK);
   EXPECT_EQ(str(h(t)), "matrix(1, 2, 3, 4, 5, 6)");

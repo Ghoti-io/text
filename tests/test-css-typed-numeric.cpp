@@ -53,6 +53,12 @@ struct V {
     return *this;
   }
   ~V() { gtext_typed_release(v); }
+  /// The address to give a function that makes a value: what this held is released first, so that a test may reuse one variable.
+  GTEXT_Typed_Value ** out() {
+    gtext_typed_release(v);
+    v = nullptr;
+    return &v;
+  }
 };
 
 GTEXT_Typed_Numberish N(double x) {
@@ -338,36 +344,36 @@ TEST(TypedMath, EqualsIsExactStructure) {
 // to.tentative.any.js: a unit that has no type is a SyntaxError; "Converting a CSSUnitValue to an incompatible unit throws TypeError"; a unit to its own is itself; compatible units convert.
 TEST(TypedConvert, ToConvertsWithinATypeAndRefusesTheRest) {
   V r;
-  EXPECT_EQ(gtext_typed_numeric_to(unit(1, "px").v, "lemon", 5, &r.v), GTEXT_CSS_E_SYNTAX);
-  EXPECT_EQ(gtext_typed_numeric_to(unit(1, "px").v, "number", 6, &r.v), TYPE_ERROR);
-  ASSERT_EQ(gtext_typed_numeric_to(unit(1, "in").v, "px", 2, &r.v), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_typed_numeric_to(unit(1, "px").v, "lemon", 5, r.out()), GTEXT_CSS_E_SYNTAX);
+  EXPECT_EQ(gtext_typed_numeric_to(unit(1, "px").v, "number", 6, r.out()), TYPE_ERROR);
+  ASSERT_EQ(gtext_typed_numeric_to(unit(1, "in").v, "px", 2, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "96px");
   V cm;
-  ASSERT_EQ(gtext_typed_numeric_to(unit(1, "in").v, "cm", 2, &cm.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(unit(1, "in").v, "cm", 2, cm.out()), GTEXT_CSS_OK);
   EXPECT_NEAR(gtext_typed_unit_value(cm.v), 2.54, 1e-12);
   V rad;
-  ASSERT_EQ(gtext_typed_numeric_to(unit(180, "deg").v, "rad", 3, &rad.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(unit(180, "deg").v, "rad", 3, rad.out()), GTEXT_CSS_OK);
   EXPECT_NEAR(gtext_typed_unit_value(rad.v), M_PI, 1e-12);
   V s;
-  ASSERT_EQ(gtext_typed_numeric_to(unit(1500, "ms").v, "s", 1, &s.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(unit(1500, "ms").v, "s", 1, s.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(s), "1.5s");
   V same;
-  ASSERT_EQ(gtext_typed_numeric_to(unit(7, "em").v, "em", 2, &same.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(unit(7, "em").v, "em", 2, same.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(same), "7em");
-  EXPECT_EQ(gtext_typed_numeric_to(unit(7, "em").v, "px", 2, &r.v), TYPE_ERROR) << "a relative unit has no ratio";
+  EXPECT_EQ(gtext_typed_numeric_to(unit(7, "em").v, "px", 2, r.out()), TYPE_ERROR) << "a relative unit has no ratio";
   // a math value with one term converts as the sum of it
   V sum = math(GTEXT_TYPED_SUM, {N(unit(1, "px")), N(unit(1, "px"))});
-  ASSERT_EQ(gtext_typed_numeric_to(sum.v, "px", 2, &r.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(sum.v, "px", 2, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "2px");
   V prod = math(GTEXT_TYPED_PRODUCT, {N(unit(2, "px")), N(3.0)});
-  ASSERT_EQ(gtext_typed_numeric_to(prod.v, "px", 2, &r.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(prod.v, "px", 2, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "6px");
   // "Converting a CSSNumericValue with invalid sum value throws TypeError", and with more than one term
   V mx = math(GTEXT_TYPED_MAX, {N(1.0), N(unit(1, "px"))}, TYPE_ERROR);
   V two = math(GTEXT_TYPED_PRODUCT, {N(unit(1, "px")), N(unit(1, "s"))});
-  EXPECT_EQ(gtext_typed_numeric_to(two.v, "number", 6, &r.v), TYPE_ERROR);
+  EXPECT_EQ(gtext_typed_numeric_to(two.v, "number", 6, r.out()), TYPE_ERROR);
   V mm = math(GTEXT_TYPED_MIN, {N(unit(1, "cm")), N(unit(1, "mm"))});
-  ASSERT_EQ(gtext_typed_numeric_to(mm.v, "mm", 2, &r.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to(mm.v, "mm", 2, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "1mm");
 }
 
@@ -375,18 +381,18 @@ TEST(TypedConvert, ToConvertsWithinATypeAndRefusesTheRest) {
 TEST(TypedConvert, ToSumGivesOneUnitValueForEachUnit) {
   V r;
   V mixed = math(GTEXT_TYPED_SUM, {N(unit(1, "px")), N(unit(2, "em")), N(unit(1, "in"))});
-  ASSERT_EQ(gtext_typed_numeric_to_sum(mixed.v, nullptr, nullptr, 0, &r.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to_sum(mixed.v, nullptr, nullptr, 0, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "calc(2em + 97px)") << "1in is 96px; the units sort";
   const char * units[] = {"px", "em"};
   const size_t lens[] = {2, 2};
-  ASSERT_EQ(gtext_typed_numeric_to_sum(mixed.v, units, lens, 2, &r.v), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_typed_numeric_to_sum(mixed.v, units, lens, 2, r.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(r), "calc(97px + 2em)");
   const char * only[] = {"px"};
   const size_t one[] = {2};
-  EXPECT_EQ(gtext_typed_numeric_to_sum(mixed.v, only, one, 1, &r.v), TYPE_ERROR) << "this had units that were not asked for";
+  EXPECT_EQ(gtext_typed_numeric_to_sum(mixed.v, only, one, 1, r.out()), TYPE_ERROR) << "this had units that were not asked for";
   const char * bad[] = {"lemon"};
   const size_t blen[] = {5};
-  EXPECT_EQ(gtext_typed_numeric_to_sum(mixed.v, bad, blen, 1, &r.v), GTEXT_CSS_E_SYNTAX);
+  EXPECT_EQ(gtext_typed_numeric_to_sum(mixed.v, bad, blen, 1, r.out()), GTEXT_CSS_E_SYNTAX);
 }
 
 /* ---- serialization --------------------------------------------------------------------------------------------------------------------------------- */
