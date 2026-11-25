@@ -353,7 +353,7 @@ TEST(TypedConvert, ToConvertsWithinATypeAndRefusesTheRest) {
   EXPECT_NEAR(gtext_typed_unit_value(cm.v), 2.54, 1e-12);
   V rad;
   ASSERT_EQ(gtext_typed_numeric_to(unit(180, "deg").v, "rad", 3, rad.out()), GTEXT_CSS_OK);
-  EXPECT_NEAR(gtext_typed_unit_value(rad.v), M_PI, 1e-12);
+  EXPECT_NEAR(gtext_typed_unit_value(rad.v), 3.14159265358979323846 /* pi: M_PI is not standard C++ */, 1e-12);
   V s;
   ASSERT_EQ(gtext_typed_numeric_to(unit(1500, "ms").v, "s", 1, s.out()), GTEXT_CSS_OK);
   EXPECT_EQ(str(s), "1.5s");
