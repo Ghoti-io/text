@@ -631,6 +631,9 @@ static GTEXT_CSS_Status item_same(const GTEXT_CSS_Declaration_Block * b, const b
   if (it->opaque || it->important != important || it->outcome != outcome) {
     return GTEXT_CSS_OK;
   }
+  if (it->set && set && it->set->authored != set->authored) {
+    return GTEXT_CSS_OK;   /* the same text written by a Typed OM object and by a string is not the same declaration: one reifies as the object, the other as the parsed value */
+  }
   if (outcome == GTEXT_CSS_PROP_RESULT_WIDE) {
     *same = it->wide == wide;
     return GTEXT_CSS_OK;

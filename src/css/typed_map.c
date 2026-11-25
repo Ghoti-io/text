@@ -25,6 +25,7 @@
 
 #include "css_internal.h"
 #include "css_registry_internal.h"
+#include "css_value_internal.h"
 #include "cssom_computed_internal.h"
 #include "cssom_internal.h"
 #include "typed_internal.h"
@@ -104,7 +105,7 @@ static GTEXT_CSS_Status prop_open(GTEXT_CSSOM_Decl * decl, const char * property
       p->name = NULL;
       return GTEXT_CSS_E_TYPE_ERROR;
     }
-    p->shorthand = (info.flags & GTEXT_CSS_PROP_SHORTHAND) != 0;
+    p->shorthand = (info.flags & GTEXT_CSS_PROP_SHORTHAND) != 0 && info.longhand_count != 1;   /* (a logical property maps to one physical one: a longhand to Typed OM) */
     p->list_valued = !p->shorthand && grammar_is_comma_list(info.grammar);
   }
   return GTEXT_CSS_OK;
@@ -134,6 +135,86 @@ static GTEXT_CSS_Status declared(GTEXT_CSSOM_Decl * decl, const prop * p, char *
       gtext_css_value_set_free(set);
     }
   }
+  return st;
+}
+
+/* ---- the properties whose values no class holds ------------------------------------------------------------------------------------------------------ */
+
+/// What a value of a property is when it was not set as a Typed OM object. The draft gives these properties no rule, and "not all internal representations are simple enough"; Chromium 156 keeps
+/// them as values of more than one part (a list or a pair), so a value that a string or a style sheet wrote is a CSSStyleValue even when it is one keyword or one number, and a value that was set
+/// as an object is that object again (the pinned properties/ pages; Firefox 158 has no Typed OM).
+typedef enum {
+  AS_USUAL,             ///< The rules of the value (typed_reify.c).
+  AS_STYLE,             ///< A CSSStyleValue of the whole value; so is the computed value.
+  AS_STYLE_SPECIFIED,   ///< A CSSStyleValue of the whole value as declared; the computed value by the rules.
+  AS_STYLE_UNLESS_IDENT ///< An identifier alone is a CSSKeywordValue; anything else (a number, `span 2`) is a CSSStyleValue, computed too.
+} value_class;
+
+static value_class value_class_of(const char * name) {
+  static const struct {
+    const char * name;
+    value_class is;
+  } table[] = {
+    {"border-image-repeat", AS_STYLE},
+    {"column-rule-color", AS_STYLE},
+    {"column-rule-style", AS_STYLE},
+    {"column-rule-width", AS_STYLE},
+    {"grid-column-end", AS_STYLE_UNLESS_IDENT},
+    {"grid-column-start", AS_STYLE_UNLESS_IDENT},
+    {"grid-row-end", AS_STYLE_UNLESS_IDENT},
+    {"grid-row-start", AS_STYLE_UNLESS_IDENT},
+    {"paint-order", AS_STYLE_SPECIFIED},
+    {"row-rule-color", AS_STYLE},
+    {"row-rule-style", AS_STYLE},
+    {"row-rule-width", AS_STYLE},
+  };
+  for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+    if (strcmp(name, table[i].name) == 0) {
+      return table[i].is;
+    }
+  }
+  return AS_USUAL;
+}
+
+/// Whether the value reified is one that stays whatever the property is: a CSS-wide keyword, or a value with a var().
+static bool is_whole_value(const GTEXT_Typed_Value * v) {
+  return v->kind == GTEXT_TYPED_UNPARSED || (v->kind == GTEXT_TYPED_KEYWORD && gtext_css_wide_keyword_lookup(v->text, v->text_length) != GTEXT_CSS_WIDE_NONE);
+}
+
+/// Replace the list by one CSSStyleValue of `text`.
+static GTEXT_CSS_Status as_style_value(const GTEXT_Allocator * allocator, const prop * p, const char * text, size_t length, GTEXT_Typed_Value *** out, size_t * count) {
+  const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
+  GTEXT_Typed_Value * whole = NULL;
+  GTEXT_CSS_Status st = gtext_typed_style_new(allocator, p->name, p->length, text, length, &whole);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  GTEXT_Typed_Value ** one = gtext_allocator_calloc(a, 1, sizeof *one);
+  if (!one) {
+    gtext_typed_release(whole);
+    return GTEXT_CSS_E_OOM;
+  }
+  one[0] = whole;
+  gtext_typed_list_free(allocator, *out, *count);
+  *out = one;
+  *count = 1;
+  return GTEXT_CSS_OK;
+}
+
+/// Whether the declaration of the property was set as a Typed OM object (css_decl_set_property_as()).
+static GTEXT_CSS_Status declared_as_object(GTEXT_CSSOM_Decl * decl, const prop * p, bool * authored) {
+  *authored = false;
+  if (p->shorthand) {
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_CSS_Value_Set * set = NULL;
+  GTEXT_CSS_Wide_Keyword wide = GTEXT_CSS_WIDE_NONE;
+  bool important = false, found = false;
+  const GTEXT_CSS_Status st = gtext_cssom_decl_value_set(decl, p->name, p->length, &set, &wide, &important, &found);
+  if (st == GTEXT_CSS_OK && set) {
+    *authored = set->authored;
+  }
+  gtext_css_value_set_free(set);
   return st;
 }
 
@@ -174,6 +255,25 @@ GTEXT_CSS_Status gtext_typed_map_get_all(const GTEXT_Allocator * allocator, GTEX
   *count = 0;
   if (st == GTEXT_CSS_OK && present) {
     st = reify_text(&p, allocator, text, length, true, out, count);
+    bool authored = false;
+    if (st == GTEXT_CSS_OK && *count) {
+      st = declared_as_object(decl, &p, &authored);
+    }
+    if (st == GTEXT_CSS_OK && *count && !authored && !is_whole_value((*out)[0])) {
+      const value_class is = value_class_of(p.name);
+      const GTEXT_Typed_Value * first = (*out)[0];
+      /* a list whose items no class holds is one CSSStyleValue of the whole list: setting what get() gave on another element then keeps every item, which the pinned properties/ pages ask of
+         text-shadow, will-change and anchor-scope (whose items are names); the first item alone would lose the rest */
+      const bool whole_list = p.list_valued && *count > 1 && (first->kind == GTEXT_TYPED_STYLE || strcmp(p.name, "anchor-scope") == 0);
+      if (whole_list || is == AS_STYLE || is == AS_STYLE_SPECIFIED || (is == AS_STYLE_UNLESS_IDENT && (*count > 1 || first->kind != GTEXT_TYPED_KEYWORD))) {
+        st = as_style_value(allocator, &p, text, length, out, count);
+      }
+    }
+    if (st != GTEXT_CSS_OK) {
+      gtext_typed_list_free(allocator, *out, *count);
+      *out = NULL;
+      *count = 0;
+    }
   }
   gtext_cssom_buffer_free(p.a, text);
   prop_free(&p);
@@ -299,7 +399,7 @@ static GTEXT_CSS_Status internal_text(const prop * p, const GTEXT_Typed_Map_Arg 
   const GTEXT_Typed_Value * v = arg->value;
   char * s = NULL;
   size_t n = 0;
-  GTEXT_CSS_Status st = gtext_typed_to_string(v, &s, &n);
+  GTEXT_CSS_Status st = v->kind >= GTEXT_TYPED_TRANSFORM && v->kind <= GTEXT_TYPED_MATRIX ? typed_transform_serialize_decl(v, true, &s, &n) : gtext_typed_to_string(v, &s, &n);
   if (st != GTEXT_CSS_OK) {
     return st;
   }
@@ -313,7 +413,36 @@ static GTEXT_CSS_Status internal_text(const prop * p, const GTEXT_Typed_Map_Arg 
   else if (p->custom) {
     put(out, s, n);
   }
+  else if (p->shorthand && gtext_typed_is_numeric(v) && typed_shorthand_is_style_value(p->name, p->length)) {
+    /* a shorthand is made of the values of its longhands: a number, a length or a calculation is not a value of it (the pinned margin.html and background.html: set() throws a TypeError) */
+    st = GTEXT_CSS_E_TYPE_ERROR;
+  }
   else {
+    bool number_type = false;
+    if (gtext_typed_is_numeric(v) && gtext_typed_numeric_matches(v, GTEXT_TYPED_BASE_COUNT, false, &number_type) != GTEXT_CSS_OK) {
+      number_type = false;
+    }
+    if (number_type) {
+      /* "A CSSNumericValue matches what its type matches": a number is not a length, though the text `0` is one (the literal zero of a <length>); the value matches when the calculation of it
+         does (a number is what a calculation of numbers is) */
+      text_buf probe = {p->a, NULL, 0, 0, false};
+      put(&probe, "calc(", 5);
+      put(&probe, s, n);
+      put(&probe, ")", 1);
+      st = probe.oom ? GTEXT_CSS_E_OOM : valid_text(p, probe.data, probe.len);
+      if (st == GTEXT_CSS_OK) {
+        /* the number itself, or, where the grammar limits the range and the number is outside it, the calculation of it ("wrapping it in a fresh CSSMathSum") */
+        if (valid_text(p, s, n) == GTEXT_CSS_OK) {
+          put(out, s, n);
+        }
+        else {
+          put(out, probe.data, probe.len);
+        }
+      }
+      gtext_allocator_free(p->a, probe.data);
+      gtext_typed_string_free(&v->alloc, s);
+      return st;
+    }
     st = valid_text(p, s, n);
     if (st == GTEXT_CSS_E_TYPE_ERROR && v->kind == GTEXT_TYPED_UNIT) {
       /* "If any component of property's CSS grammar has a limited numeric range, and the corresponding part of value is a CSSUnitValue that is outside of that range, replace that value with the
@@ -356,10 +485,10 @@ static GTEXT_CSS_Status check_association(const prop * p, const GTEXT_Typed_Map_
   return GTEXT_CSS_OK;
 }
 
-static GTEXT_CSS_Status write(GTEXT_CSSOM_Decl * decl, const prop * p, const char * text, size_t length) {
+static GTEXT_CSS_Status write(GTEXT_CSSOM_Decl * decl, const prop * p, const char * text, size_t length, bool authored) {
   GTEXT_CSSOM_Outcome outcome;
   memset(&outcome, 0, sizeof outcome);
-  const GTEXT_CSS_Status st = gtext_cssom_decl_set_property(decl, p->name, p->length, text, length, "", 0, &outcome);
+  const GTEXT_CSS_Status st = css_decl_set_property_as(decl, p->name, p->length, text, length, "", 0, authored, &outcome);
   if (st != GTEXT_CSS_OK) {
     return st == GTEXT_CSS_E_UNSUPPORTED ? GTEXT_CSS_E_TYPE_ERROR : st;
   }
@@ -371,6 +500,17 @@ static GTEXT_CSS_Status write(GTEXT_CSSOM_Decl * decl, const prop * p, const cha
   default:
     return GTEXT_CSS_OK;
   }
+}
+
+/// Whether every value is a Typed OM object of a class of its own (not a string, not a plain CSSStyleValue): the declaration then holds the objects, which are not rewritten into a canonical
+/// form and are reified as they were set.
+static bool all_objects(const GTEXT_Typed_Map_Arg * values, size_t count) {
+  for (size_t i = 0; i < count; i++) {
+    if (!values[i].value || values[i].value->kind == GTEXT_TYPED_STYLE) {
+      return false;
+    }
+  }
+  return count > 0;
 }
 
 /// The values joined with ", " into `out` (appended).
@@ -407,6 +547,13 @@ GTEXT_CSS_Status gtext_typed_map_set(GTEXT_CSSOM_Decl * decl, const char * prope
       st = GTEXT_CSS_E_TYPE_ERROR;   /* two or more values and an unparsed one: the var() disables splitting */
     }
   }
+  for (size_t i = 0; i < count && st == GTEXT_CSS_OK && count >= 2; i++) {
+    /* "the presence of var() in the string-based OM disables all syntax parsing, including splitting into individual iterations ... This step's restriction preserves the same semantics": a string
+       that holds a var() is refused as an unparsed value is (the pinned set.tentative.html, and Chromium) */
+    if (!values[i].value) {
+      st = append_check(&p, &values[i]);
+    }
+  }
   if (st == GTEXT_CSS_OK && count == 0) {
     st = gtext_cssom_decl_remove_property(decl, p.name, p.length, NULL, NULL, NULL);
   }
@@ -414,7 +561,7 @@ GTEXT_CSS_Status gtext_typed_map_set(GTEXT_CSSOM_Decl * decl, const char * prope
     text_buf t = {p.a, NULL, 0, 0, false};
     st = join(&p, values, count, &t);
     if (st == GTEXT_CSS_OK) {
-      st = write(decl, &p, t.data ? t.data : "", t.len);
+      st = write(decl, &p, t.data ? t.data : "", t.len, all_objects(values, count));
     }
     gtext_allocator_free(p.a, t.data);
   }
@@ -468,7 +615,7 @@ GTEXT_CSS_Status gtext_typed_map_append(GTEXT_CSSOM_Decl * decl, const char * pr
     }
     st = join(&p, values, count, &t);
     if (st == GTEXT_CSS_OK) {
-      st = write(decl, &p, t.data ? t.data : "", t.len);
+      st = write(decl, &p, t.data ? t.data : "", t.len, !present && all_objects(values, count));
     }
     gtext_allocator_free(p.a, t.data);
   }
@@ -585,6 +732,21 @@ GTEXT_CSS_Status gtext_typed_computed_get_all(const GTEXT_Allocator * allocator,
         pv.named = id;
         pv.set = (GTEXT_CSS_Value_Set *)set;   /* borrowed from the style for this call; never freed here */
         st = typed_reify_iterations(a, name, strlen(name), &pv, true, true, out, count);
+        const value_class is = value_class_of(p.name);
+        if (st == GTEXT_CSS_OK && *count && !is_whole_value((*out)[0]) && (is == AS_STYLE || (is == AS_STYLE_UNLESS_IDENT && (*out)[0]->kind != GTEXT_TYPED_KEYWORD))) {
+          char * text = NULL;
+          size_t length = 0;
+          st = gtext_cssom_decl_get_property_value(decl, p.name, p.length, &text, &length);
+          if (st == GTEXT_CSS_OK) {
+            st = as_style_value(a, &p, text, length, out, count);
+          }
+          gtext_cssom_buffer_free(p.a, text);
+          if (st != GTEXT_CSS_OK) {
+            gtext_typed_list_free(a, *out, *count);
+            *out = NULL;
+            *count = 0;
+          }
+        }
       }
     }
   }

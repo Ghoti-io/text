@@ -54,6 +54,8 @@ GTEXT_INTERNAL_API GTEXT_CSS_Status typed_rectify(const GTEXT_Allocator * alloca
 
 /// The serialization of a transform value or component (typed_transform.c); the text is allocated with the value's allocator.
 GTEXT_INTERNAL_API GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * value, char ** out, size_t * length);
+/// As typed_transform_serialize(); with `declaration` the text is the one written into a declaration (a perspective length is wrapped in calc() only when it is below 0).
+GTEXT_INTERNAL_API GTEXT_CSS_Status typed_transform_serialize_decl(const GTEXT_Typed_Value * value, bool declaration, char ** out, size_t * length);
 
 /// The serialization of a color value (typed_color.c); the text is allocated with the value's allocator.
 GTEXT_INTERNAL_API GTEXT_CSS_Status typed_color_serialize(const GTEXT_Typed_Value * value, char ** out, size_t * length);
@@ -70,6 +72,10 @@ GTEXT_INTERNAL_API GTEXT_CSS_Status typed_fragments_need_comment(const GTEXT_All
     bool * need);
 
 /// `gtext_typed_reify_all()`, with the choice of splitting a top-level comma list into iterations (a shorthand is one value whatever it holds).
+/// Whether a shorthand is a CSSStyleValue as a whole: the draft's list has no rule for it, or has "reify as a CSSStyleValue". A shorthand with another rule (a property the list has from before it
+/// was made a shorthand, such as text-align) is reified by it.
+GTEXT_INTERNAL_API bool typed_shorthand_is_style_value(const char * property, size_t length);
+
 GTEXT_INTERNAL_API GTEXT_CSS_Status typed_reify_iterations(const GTEXT_Allocator * allocator, const char * property, size_t property_length, const GTEXT_CSS_Property_Value * value, bool computed,
     bool split, GTEXT_Typed_Value *** out, size_t * count);
 

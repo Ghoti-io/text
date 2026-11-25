@@ -406,6 +406,7 @@ static qn_result qualified_name(P * p, const V * v, size_t * pos, size_t hi, boo
   s->ns_prefix = (GTEXT_CSS_String){NULL, 0};
   s->ns_uri = (GTEXT_CSS_String){NULL, 0};
   s->ns_from_default = false;
+  s->ns_is_default = false;
   if (pfx == PFX_ANY) {
     s->ns_kind = GTEXT_CSS_NS_ANY;
   }
@@ -427,6 +428,9 @@ static qn_result qualified_name(P * p, const V * v, size_t * pos, size_t hi, boo
     s->ns_kind = GTEXT_CSS_NS_UNSPECIFIED;
   }
   if (!is_attr) {
+    if (pfx == PFX_NAME && p->ns && p->ns->default_uri && s->ns_uri.data && strlen(p->ns->default_uri) == s->ns_uri.length && memcmp(p->ns->default_uri, s->ns_uri.data, s->ns_uri.length) == 0) {
+      s->ns_is_default = true;
+    }
     if (pfx == PFX_NONE && p->ns && p->ns->default_uri) {
       s->ns_uri = sdup(p, p->ns->default_uri, strlen(p->ns->default_uri));
       s->ns_from_default = true;

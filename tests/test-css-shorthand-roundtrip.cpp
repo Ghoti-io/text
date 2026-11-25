@@ -262,8 +262,11 @@ TEST(CssShorthandRoundTrip, TheCasesTheReviewFoundAreWrittenWithTheValuesTheBloc
   EXPECT_EQ(Block(R(), "max-lines: auto; block-ellipsis: no-ellipsis; continue: -webkit-legacy").css(), "line-clamp: auto no-ellipsis -webkit-legacy;");
   EXPECT_EQ(Block(R(), "max-lines: 3; block-ellipsis: no-ellipsis; continue: -webkit-legacy").css(), "line-clamp: 3 no-ellipsis -webkit-legacy;");
   EXPECT_EQ(Block(R(), "max-lines: auto; block-ellipsis: ellipsis; continue: -webkit-legacy").css(), "line-clamp: auto -webkit-legacy;");
-  // a longhand holds a name that is also a keyword of another component: the names are written one by one
-  EXPECT_EQ(Block(R(), "animation: none; animation-name: auto").css().find("animation:"), std::string::npos);
+  // the name is also a keyword of other components (duration and timeline): they are written, though initial, so that the third `auto` is the name
+  EXPECT_EQ(Block(R(), "animation: none; animation-name: auto").css(), "animation: auto auto auto;");
+  EXPECT_EQ(Block(R(), "animation: auto auto auto").css(), "animation: auto auto auto;");
+  EXPECT_EQ(Block(R(), "animation: none; animation-name: ease").css(), "animation: ease ease;");
+  EXPECT_EQ(Block(R(), "animation: none; animation-name: infinite").css(), "animation: 1 infinite;");
   // font-synthesis-position is a longhand of the shorthand (consolidate.tsv, append-longhand), so a `none` of it is the omission of `position`
   EXPECT_EQ(Block(R(), "font-synthesis: weight style small-caps; font-synthesis-position: none").css(), "font-synthesis: weight style small-caps;");
   EXPECT_EQ(Block(R(), "font-synthesis: weight style small-caps; font-synthesis-position: auto").css(), "font-synthesis: weight style small-caps position;");

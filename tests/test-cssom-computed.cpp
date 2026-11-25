@@ -42,6 +42,23 @@ const char * kPage =
 
 /* ---- the first steps ------------------------------------------------------------------------------------------------------------------------------------- */
 
+/* An element with no shadow has a computed box-shadow of none, though its color longhand is a color: both browsers write `none`. */
+TEST(CssomComputed, TheBoxShadowOfNoShadowIsNone) {
+  Cs m("<!DOCTYPE html><html><head><style>div{display:block} #a{box-shadow: initial; color: red}</style></head><body><div id=a>x</div></body></html>");
+  Decl a = m.computed("#a");
+  EXPECT_EQ(get(a.d, "box-shadow"), "none");
+}
+
+/* A computed background whose position is the initial one is written without it: the computed longhands keep the origin edge (`left 0%`), and a shorthand leaves out what omitting changes
+   nothing (CSSOM; Firefox writes the same, `rgb(0, 0, 255)`). */
+TEST(CssomComputed, TheBackgroundShorthandLeavesOutAnInitialPosition) {
+  Cs m("<!DOCTYPE html><html><head><style>#a{background:blue} #b{background:url(x.png) right 10px bottom 20px, red}</style></head><body><p id=a>x</p><p id=b>y</p></body></html>");
+  Decl a = m.computed("#a");
+  EXPECT_EQ(get(a.d, "background"), "rgb(0, 0, 255)");
+  Decl b = m.computed("#b");
+  EXPECT_EQ(get(b.d, "background"), "url(\"x.png\") right 10px bottom 20px, rgb(255, 0, 0)");
+}
+
 /* CSSOM, 7.2: "If obj is not null, and elt is connected, part of the flat tree, and its shadow-including root has a browsing context which either doesn't have a browsing context
    container, or whose browsing context container is being rendered, set decls to a list of all longhand properties that are supported CSS properties". */
 TEST(CssomComputed, ARenderedElementHasEverySupportedLonghandAndNothingElse) {

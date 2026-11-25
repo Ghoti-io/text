@@ -86,6 +86,14 @@ class BreakSignal(Exception):
     pass
 
 
+NATIVE_HELPERS = frozenset(('assert_style_value_equals', 'assert_style_value_array_equals', 'assert_style_value_array_unordered_equals', 'assert_numeric_type_equals', 'assert_color_channel_approx_equals',
+                            'assert_matrix_approx_equals'))
+
+
+class TryRethrow(Exception):
+    pass
+
+
 class ContinueSignal(Exception):
     pass
 
@@ -131,13 +139,38 @@ class Native:
 
 class Rt:
     """A value only the library can give: a register of the runner. ``kind``: s (string), n (number), b (boolean), sn (string or null), any."""
-    __slots__ = ('reg', 'kind', 'time', 'lit')
+    __slots__ = ('reg', 'kind', 'time', 'lit', 'count', 'made', 'cls', 'known', 'dirty')
 
-    def __init__(self, reg, kind, time=False, lit=None):
+    def __init__(self, reg, kind, time=False, lit=None, count=None, made=False, cls=None, known=None):
+        self.cls = cls   # the class a constructor or a factory made (`new CSSUnitValue(...)`, `CSS.px(...)`), which `instanceof` is answered from
+        self.known = known   # what the page wrote of it that it can read back while no one changes it: {'value': 1.0, 'unit': 'px'} of a unit value, {'value': 'auto'} of a keyword
+        self.dirty = False
+        self.made = made   # a Typed OM object a constructor made: it is an object, never undefined or null
+        self.count = count   # a Typed OM list made by `new CSSTransformValue([...])` or `new CSSUnparsedValue([...])` from an array the page wrote: how many items it has, which `for ... of` needs
         self.reg = reg
         self.kind = kind
         self.time = time   # a time of the document timeline (``tlnow``): a number that the page may add to and subtract from (``calc``), because a time the runner reads is the one number the model gives
         self.lit = lit   # a string made by ``scat``: the text of its constant parts, which the page's own `url(` check (``sanitizeUrls``) can be answered from; None for any other register   # a time of the document timeline (``tlnow``): a number that the page may add to and subtract from (``calc``), because a time the runner reads is the one number the model gives
+
+
+class JSet:
+    """`new Set(...)`: an insertion-ordered collection of values that are the page's own (strings, numbers, booleans); a value only the library knows is not a member the evaluator can compare."""
+    def __init__(self, items=()):
+        self.items = []
+        for x in items:
+            self.add(x)
+
+    def find(self, v):
+        if isinstance(v, Rt) or isinstance(v, Host):
+            raise Unmodeled('js-set-member')
+        for i, x in enumerate(self.items):
+            if same_value(x, v):
+                return i
+        return -1
+
+    def add(self, v):
+        if self.find(v) < 0:
+            self.items.append(v)
 
 
 class Regex:
@@ -583,9 +616,9 @@ class HostCSS(Host):
 
 # the ops that change the tree, an attribute, a style attribute or a rule: after one the runner's document is no longer a parse of a prefix of the markup
 SHEET_OPS = {'sheetof', 'nsheets', 'sheetat', 'newsheet', 'replacesync', 'rlen', 'ruleat', 'rparent', 'rsheet', 'rstyle', 'omedia', 'kfind', 'ownernode', 'ownerrule', 'rattr', 'rtype',
-             'shattr', 'insertrule', 'deleterule', 'addrule', 'removerule', 'appendrule', 'rset', 'sdisabled', 'mtext', 'mlen', 'mitem', 'mset', 'mappend', 'mdelete', 'rinst', 'rpcount', 'rparam', 'sinst', 'sfarr', 'klen', 'kat', 'adoptset',
+             'shattr', 'insertrule', 'deleterule', 'rclear', 'flushdoc', 'addrule', 'removerule', 'appendrule', 'rset', 'sdisabled', 'mtext', 'mlen', 'mitem', 'mset', 'mappend', 'mdelete', 'rinst', 'rpcount', 'rparam', 'sinst', 'sfarr', 'klen', 'kat', 'adoptset',
              'adoptpush', 'adoptn', 'adoptat', 'rnsheets', 'rsheetat', 'radoptset', 'radoptpush', 'radoptn', 'radoptat', 'try', 'endtry'}
-MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'ssetv', 'sattrset', 'scsstext', 'sremove',
+MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'ssetv', 'sattrset', 'sattrsetv', 'scsstext', 'scsstextv', 'sremove',
                 'create', 'ctext', 'ccomment', 'cfrag', 'attach', 'clone', 'append', 'prepend', 'replacechildren', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'before', 'after',
                 'replacewith', 'tcset', 'dset', 'ihset', 'ihsetu'}
 
@@ -1173,6 +1206,14 @@ class Interp:
         """`assert_class_string(object, class_string, description)`: `Object.prototype.toString.call(object)` is `[object <class_string>]`. Of an Animation the class is the library's (a CSSAnimation or a
         CSSTransition), which only it knows."""
         self.need_test()
+        if len(a) >= 2 and isinstance(a[0], Rt) and a[0].kind == 'T' and isinstance(a[1], str):
+            # a Typed OM object: its class string is its interface's name (``yclass``)
+            r = self.new_reg()
+            self.emit('yclass', r, operand(a[0]), 'tag')   # the tag of Object.prototype.toString, which undefined and null have and constructor.name does not
+            r2 = self.new_reg()
+            self.emit('scat', r2, 's:[object ', 'r:' + r, 's:]')   # `Object.prototype.toString.call(object)`, which the harness compares with "[object <class_string>]"
+            self.runtime_assert('assert_equals', [Rt(r2, 's'), '[object %s]' % a[1]], self.desc(a, 2))
+            return UNDEF
         if len(a) < 2 or not isinstance(a[0], HostAnim) or not isinstance(a[1], str):
             raise Unmodeled('harness-assert_class_string-argument')
         msg = self.desc(a, 2)
@@ -1949,7 +1990,10 @@ class Interp:
         self.depth += 1
         try:
             self.hoist(node[2], scope)
-            for st in node[2]:
+            body = node[2]
+            for i, st in enumerate(body):
+                if self.choice_of_returns(body, i, scope):
+                    break
                 self.exec(st, scope)
         except ReturnSignal as r:
             return r.value
@@ -1958,6 +2002,28 @@ class Interp:
         return UNDEF
 
     depth = 0
+
+    def choice_of_returns(self, body, i, scope):
+        """`if (c) return A; return B;`, the end of a function, where the library has `c`: the function returns what the runner picks (``select``), which asks the same as the page does since
+        neither value may do more than ask. Raises ReturnSignal when the two statements are that choice; False when they are not."""
+        st = body[i]
+        if st[0] != 'if' or st[3] is not None or len(body) != i + 2 or body[i + 1][0] != 'ret':
+            return False
+        then = st[2]
+        if then[0] == 'block' and len(then[1]) == 1:
+            then = then[1][0]
+        if then[0] != 'ret' or then[1] is None or body[i + 1][1] is None:
+            return False
+        test, negate = st[1], False
+        if isinstance(test, tuple) and test[0] == 'un' and test[1] == '!':
+            test, negate = test[2], True
+        v = self.eval(test, scope)
+        if not (isinstance(v, Rt) and v.kind in ('b', 's', 'any')):
+            if truthy(v) != negate:
+                raise ReturnSignal(self.eval(then[1], scope))
+            raise ReturnSignal(self.eval(body[i + 1][1], scope))
+        first, second = self.pure_operand(then[1], scope), self.pure_operand(body[i + 1][1], scope)
+        raise ReturnSignal(self.select(v, second, first) if negate else self.select(v, first, second))
 
     def hoist(self, body, scope):
         for st in body:
@@ -2012,11 +2078,43 @@ class Interp:
         else:
             raise Unmodeled('js-pattern')
 
+    def clear_rules(self, st, scope):
+        """`while (s.cssRules.length) s.deleteRule(0);`, the cleanup that empties a sheet: how many rules there are is a fact of the library, so the loop is one op of the runner (``rclear``).
+        True when the statement is that loop."""
+        cond, body = st[1], st[2]
+        if body[0] == 'block' and len(body[1]) == 1:
+            body = body[1][0]
+        if not (cond[0] == 'mem' and cond[2] == 'length' and cond[1][0] == 'mem' and cond[1][2] == 'cssRules' and body[0] == 'expr' and body[1][0] == 'call'):
+            return False
+        call = body[1]
+        if call[1] != ('mem', cond[1][1], 'deleteRule', False) or call[2] != [('num', 0.0)]:
+            return False
+        sheet = self.eval(cond[1][1], scope)
+        if not (isinstance(sheet, HostObj) and sheet.kind == 'sheet'):   # (a sheet that is not there throws in the runner as in the page)
+            return False
+        self.emit('rclear', sheet.name)
+        return True
+
+    LAYOUT_FLUSHES = frozenset(('offsetTop', 'offsetLeft', 'offsetWidth', 'offsetHeight'))
+
+    def layout_flush(self, e, scope):
+        """`document.body.offsetTop;`, a statement that reads a used geometry and drops it: the page does it to bring the styles up to date, which is a style change event of the element and
+        needs no layout (the runner reads a computed value and drops it)."""
+        if not (e[0] == 'mem' and e[2] in self.LAYOUT_FLUSHES and not e[3]):
+            return False
+        el = self.eval(e[1], scope)
+        if not isinstance(el, HostElem) or el.nullable:
+            raise Unmodeled('dom-element-' + e[2])
+        self.emit('flushdoc')
+        return True
+
     # ---- statements ----
     def exec(self, st, scope):
         self.tick()
         k = st[0]
-        if k == 'expr':
+        if k == 'expr' and self.layout_flush(st[1], scope):
+            pass
+        elif k == 'expr':
             v = self.eval(st[1], scope)
             if isinstance(v, Rt) and self.ops and self.ops[-1][0] == 'sattr' and self.ops[-1][1] == v.reg and len(self.ops[-1]) == 4:
                 # a read of a style whose value the statement drops: it brings the style up to date (a style change event) and asserts nothing, so it needs no layout
@@ -2067,8 +2165,16 @@ class Interp:
                 seq = list(it)
             elif isinstance(it, JArr):
                 seq = list(it)
+            elif isinstance(it, JSet):
+                seq = list(it.items)
             elif isinstance(it, JObj) and it.get('__entries__') is not None:
                 seq = list(it['__entries__'])
+            elif isinstance(it, Rt) and it.kind == 'T' and it.count is not None:
+                seq = []
+                for i in range(it.count):
+                    r = self.new_reg()
+                    self.emit('yidx', r, operand(it), str(i))
+                    seq.append(Rt(r, 'T'))   # the items of a list the page wrote: each one is read at its index
             elif isinstance(it, HostList) and it.kind == 'static' and it.known is not None:
                 seq = [list_get(self, it, str(i), False) for i in range(len(it.known))]   # the elements the markup has, each one an `elem` of the list at its index
             else:
@@ -2101,6 +2207,8 @@ class Interp:
                     continue
                 except BreakSignal:
                     break
+        elif k == 'while' and self.clear_rules(st, scope):
+            pass
         elif k == 'while':
             while truthy(self.eval(st[1], scope)):
                 self.tick()
@@ -2127,6 +2235,8 @@ class Interp:
             raise ContinueSignal()
         elif k == 'throw':
             v = self.eval(st[1], scope)
+            if isinstance(v, JObj) and v.get('__try_error__') is True:
+                raise TryRethrow()   # `throw e` of the catch clause of a runtime `try`: what the body threw is the test's failure
             raise JSThrow(v)
         elif k == 'try':
             self.exec_try(st, scope)
@@ -2148,7 +2258,8 @@ class Interp:
             return True
         k = node[0]
         if k in ('ret', 'break', 'continue', 'throw', 'try', 'fdecl', 'unsup', 'forof', 'forin', 'for', 'while', 'dowhile', 'switch'):
-            return False
+            if not (k == 'throw' and getattr(self, 'allow_throw', False)):
+                return False
         if k == 'var' and node[1] == 'var':
             return False
         if k in ('asg', 'upd'):
@@ -2165,13 +2276,33 @@ class Interp:
             if isinstance(callee, tuple) and callee[0] == 'id':
                 if callee[1] in ('test', 'setup', 'add_completion_callback', 'done'):
                     return False
-                fn = self.funcs.get(callee[1])
+                fn = self.funcs.get(callee[1]) if callee[1] not in NATIVE_HELPERS else None   # (a helper the runner performs is not the page's JavaScript)
                 if fn is not None:
                     inner = set()
                     declared_names(fn, inner)
                     if not self.guard_safe(fn, inner, depth + 1):
                         return False
         return all(self.guard_safe(x, declared, depth) for x in node[1:] if isinstance(x, (tuple, list)))
+
+    @classmethod
+    def member_roots(cls, node):
+        """The variables whose members the statements assign (`a.b = c`, `a['b'][0] += 1`)."""
+        out = set()
+        if isinstance(node, list):
+            for x in node:
+                out |= cls.member_roots(x)
+        elif isinstance(node, tuple):
+            if node and node[0] in ('asg', 'upd'):
+                t = node[2] if node[0] == 'asg' else node[3]
+                if isinstance(t, tuple) and t[0] in ('mem', 'idx'):
+                    while isinstance(t, tuple) and t[0] in ('mem', 'idx'):
+                        t = t[1]
+                    if isinstance(t, tuple) and t[0] == 'id':
+                        out.add(t[1])
+            for x in node[1:]:
+                if isinstance(x, (tuple, list)):
+                    out |= cls.member_roots(x)
+        return out
 
     def exec_guarded(self, st, v, negate, scope):
         """`if (x)` where x is a node that may not exist or a value only the library knows: the statements become ops that the runner runs or skips by whether the node is there."""
@@ -2181,6 +2312,13 @@ class Interp:
             declared_names(st[3], declared)
         if not self.guard_safe([st[2]] + ([st[3]] if st[3] is not None else []), declared):
             raise Unmodeled('host-node-may-be-null' if isinstance(v, (HostElem, HostObj)) else 'computed-value-expression')
+        for blk in [st[2]] + ([st[3]] if st[3] is not None else []):
+            for root in self.member_roots(blk):
+                held = scope.lookup(root) if root not in declared else None
+                if held is not None and isinstance(held.vars.get(root), (JObj, JArr)):
+                    # an object or an array of the page that the guarded statements write into (`tests['x'] = 'y'` under `if (CSS.supports(..))`): what it holds afterwards is the library's to say,
+                    # and the evaluator, which reads it later, has no way to hold both
+                    raise Unmodeled('computed-value-expression')
         self.emit('iffalse' if negate else 'iftrue', operand(v))
         self.guard_depth += 1
         try:
@@ -2238,8 +2376,34 @@ class Interp:
                     # since whether it runs is not known here
                     declared = set()
                     declared_names(blk, declared)
-                    if handler is None or handler != ('block', []) or fin is not None or not self.guard_safe(blk, declared):
+                    if handler is None or fin is not None or not self.guard_safe(blk, declared):
                         raise Unmodeled('host-op-in-try')
+                    if handler != ('block', []):
+                        # a catch clause that does something: the runner says whether the body threw (``try R``), and the clause is the ops under that register
+                        self.allow_throw = True
+                        try:
+                            safe = not self.try_depth and self.guard_safe(handler, declared)
+                        finally:
+                            self.allow_throw = False
+                        if not safe:
+                            raise Unmodeled('host-op-in-try')
+                        r = self.new_reg()
+                        self.ops.insert(n0, ('try', r))
+                        self.emit('endtry')
+                        self.emit('iftrue', 'r:' + r)
+                        self.guard_depth += 1
+                        try:
+                            inner = Scope(scope)
+                            if param is not None:
+                                self.bind(param, JObj(message=UNDEF, name='Error', __try_error__=True), inner, 'let')
+                            try:
+                                self.exec(handler, inner)
+                            except TryRethrow:
+                                self.emit('rethrow')
+                        finally:
+                            self.guard_depth -= 1
+                        self.emit('endif')
+                        return
                     self.ops.insert(n0, ('try',))
                     self.emit('endtry')
             except (JSThrow,) as t:
@@ -2319,6 +2483,10 @@ class Interp:
         that keeps the text of the constant parts (``Rt.lit``)."""
         ops, lit = [], []
         for x in parts:
+            if isinstance(x, Rt) and x.kind == 'T':
+                r = self.new_reg()
+                self.emit('ycall', r, operand(x), 'toString')   # a Typed OM object in a string is its `toString()`
+                x = Rt(r, 's')
             if isinstance(x, Rt):
                 if x.kind not in ('s', 'sn', 'n', 'b', 'any'):
                     raise Unmodeled('computed-value-expression')
@@ -2424,12 +2592,39 @@ class Interp:
             v = self.eval(x, scope)
         return v
 
+    # the ops that only ask: evaluating an operand that makes none but these changes nothing, so it can be made whether or not the page would reach it
+    PURE_OPS = frozenset(('cmp', 'not', 'select', 'scat', 'smeth', 'csssupports', 'csssupportsc', 'csssupportsv', 'rattr', 'rlen', 'getattr', 'style', 'elem', 'sattr', 'sget', 'scss'))
+
+    def pure_operand(self, expr, scope):
+        """The value of an operand that the page evaluates only on one side of a value the library has: made here either way, which is the same only if it asks and does nothing else."""
+        n0 = len(self.ops)
+        v = self.eval(expr, scope)
+        if any(op[0] not in self.PURE_OPS for op in self.ops[n0:]) or not isinstance(v, (Rt, str, float, bool)):
+            raise Unmodeled('computed-value-expression')
+        return v
+
+    def select(self, test, a, b):
+        """`test ? a : b` where the library has `test`: the runner picks (``select``)."""
+        if self.try_depth:
+            raise Unmodeled('computed-value-expression')
+        def kind(x):
+            return x.kind if isinstance(x, Rt) else 's' if isinstance(x, str) else 'b' if isinstance(x, bool) else 'n'
+        r = self.new_reg()
+        self.emit('select', r, operand(test), operand(a), operand(b))
+        return Rt(r, kind(a) if kind(a) == kind(b) else 'any')
+
     def e_cond(self, e, scope):
-        return self.eval(e[2], scope) if truthy(self.eval(e[1], scope)) else self.eval(e[3], scope)
+        v = self.eval(e[1], scope)
+        if isinstance(v, Rt) and v.kind in ('b', 's', 'any'):
+            return self.select(v, self.pure_operand(e[2], scope), self.pure_operand(e[3], scope))
+        return self.eval(e[2], scope) if truthy(v) else self.eval(e[3], scope)
 
     def e_log(self, e, scope):
         op = e[1]
         a = self.eval(e[2], scope)
+        if op in ('&&', '||') and isinstance(a, Rt) and a.kind in ('b', 's', 'any'):
+            b = self.pure_operand(e[3], scope)
+            return self.select(a, b, a) if op == '&&' else self.select(a, a, b)
         if op == '&&':
             return self.eval(e[3], scope) if truthy(a) else a
         if op == '||':
@@ -2501,6 +2696,8 @@ class Interp:
                 r = self.new_reg()
                 self.emit('sinst', r, a.name, b.name)
                 return Rt(r, 'b')
+            if isinstance(a, Rt) and a.kind == 'T' and a.cls and isinstance(b, HostCtor) and b.name in TYPED_CLASSES:
+                return typed_is_a(a.cls, b.name)   # the class the page made it with is the answer
             if isinstance(a, Rt) and a.kind == 'T' and isinstance(b, HostCtor) and b.name in TYPED_CLASSES:
                 r = self.new_reg()
                 self.emit('yinst', r, operand(a), b.name)
@@ -2513,6 +2710,8 @@ class Interp:
             r = self.new_reg()
             self.emit('cmp', r, {'===': 'eq', '!==': 'ne', '==': 'leq', '!=': 'lne'}[op], operand(a), operand(b))
             return Rt(r, 'b')
+        if op in ('===', '!==', '==', '!=') and ((isinstance(a, Rt) and a.made and (b is UNDEF or b is None)) or (isinstance(b, Rt) and b.made and (a is UNDEF or a is None))):
+            return op in ('!==', '!=')   # an object a constructor made is neither undefined nor null
         if isinstance(a, Rt) or isinstance(b, Rt):
             if op in ('===', '!==') and any(isinstance(x, Rt) and x.kind in ('s', 'n', 'b') for x in (a, b)) and any(isinstance(x, (JObj, JArr, Func, Native)) for x in (a, b)):
                 # a string, a number or a boolean is never identical to an object of the page (`isNeutralKeyframe(value)` compares a keyframe's value with the object that stands for no value)
@@ -2528,6 +2727,14 @@ class Interp:
             if op == '+' and (is_string_like(a) or is_string_like(b)):
                 # a string with a value only the library has in it: the runner makes the text (``scat``), a number as ECMAScript writes it
                 return self.concat([a, b])
+            if op in ('<', '>', '<=', '>=') and all(isinstance(x, float) or (isinstance(x, Rt) and x.kind in ('n', 'T')) for x in (a, b)):   # (a `T` is the member of a typed object, which is a number when it is compared)
+                r = self.new_reg()
+                self.emit('cmp', r, {'<': 'lt', '>': 'gt', '<=': 'le', '>=': 'ge'}[op], operand(a), operand(b))
+                return Rt(r, 'b')
+            if op in ('-', '*', '/') and all(isinstance(x, float) or (isinstance(x, Rt) and x.kind in ('n', 'T')) for x in (a, b)) and not all(is_number_like(x) for x in (a, b)):
+                r = self.new_reg()
+                self.emit('calc', r, op, operand(a), operand(b))   # (a member of a typed object that the page divides or multiplies is a number)
+                return Rt(r, 'n')
             if op in ('+', '-', '*', '/') and all(is_number_like(x) for x in (a, b)):
                 # a number the library gave, or a time of the timeline, that the page does arithmetic on (`document.timeline.currentTime - 100 * MS_PER_SEC`, `av * 0.25` of a length that
                 # `parseFloat(getComputedStyle(..))` read): the runner computes it (``calc``), as a number of the same kind
@@ -2695,6 +2902,11 @@ class Interp:
         if e[3] and (obj is None or obj is UNDEF):
             return UNDEF
         key = self.eval(e[2], scope)
+        if isinstance(key, Rt) and key.kind == 'n' and isinstance(obj, HostRuleList):
+            # `cssRules[cssRules.length - 1]`: the runner reads the index from the register
+            n = self.new_node('o')
+            self.emit('ruleat', n, obj.owner, 'r:' + key.reg, 'undefined')
+            return HostObj(n, 'rule')
         if isinstance(key, Rt):
             raise Unmodeled('computed-value-expression')
         if isinstance(key, float):
@@ -2766,8 +2978,8 @@ class Interp:
             return self.loop.new_promise(args[0] if args else UNDEF)
         if name == 'EventWatcher':
             return self.new_event_watcher(args)
-        if name == 'Set' and (not args or isinstance(args[0], JArr)):
-            raise Unmodeled('js-set')
+        if name == 'Set' and (not args or args[0] is UNDEF or args[0] is None or isinstance(args[0], (JArr, JSet))):
+            return JSet(list(args[0].items) if args and isinstance(args[0], JSet) else list(args[0]) if args and isinstance(args[0], JArr) else [])
         if name == 'Map':
             raise Unmodeled('js-map')
         raise Unmodeled('js-new-' + (name or 'expression'))
@@ -2824,14 +3036,23 @@ class Interp:
                 r = self.new_reg()
                 self.emit('smeth', r, operand(obj), 'length')
                 return Rt(r, 'n')
+            if key in ('slice', 'toLowerCase', 'toUpperCase') and for_call:
+                def cut(i, args, obj=obj, key=key):
+                    # `slice(start[, end])` with numbers the page knows, and the two case foldings, which take no argument
+                    if (key != 'slice' and args) or (key == 'slice' and (len(args) > 2 or not all(isinstance(x, float) and x == int(x) for x in args))):
+                        raise Unmodeled('computed-value-expression')
+                    r = i.new_reg()
+                    i.emit('smeth', r, operand(obj), key, *[operand(x) for x in args])
+                    return Rt(r, 's')
+                return BoundMethod(cut)
             if key in self.STRING_METHODS and for_call:
                 kind = self.STRING_METHODS[key]
                 def call(i, args, obj=obj, key=key, kind=kind):
                     want = 0 if key in ('trim', 'trimStart', 'trimEnd') else 1
-                    if len(args) != want or (want and not isinstance(args[0], str)):
+                    if len(args) != want or (want and not (isinstance(args[0], str) or (isinstance(args[0], Rt) and args[0].kind in ('s', 'any')))):
                         raise Unmodeled('computed-value-expression')   # a position, or an argument the page has not folded: the method is the page's guess to fold
                     r = i.new_reg()
-                    i.emit('smeth', r, operand(obj), key, *(['s:' + args[0]] if want else []))
+                    i.emit('smeth', r, operand(obj), key, *([operand(args[0])] if want else []))
                     return Rt(r, kind)
                 return BoundMethod(call)
         if isinstance(obj, Rt) and obj.kind == 'T':
@@ -2844,6 +3065,31 @@ class Interp:
             return self.host_get(obj, key, for_call)
         if isinstance(obj, str):
             return get_string_member(self, obj, key, for_call)
+        if isinstance(obj, JSet):
+            if key == 'size' and not for_call:
+                return float(len(obj.items))
+            if key == 'add':
+                return BoundMethod(lambda i, args, o=obj: (o.add(args[0] if args else UNDEF), o)[1])
+            if key == 'has':
+                return BoundMethod(lambda i, args, o=obj: o.find(args[0] if args else UNDEF) >= 0)
+            if key == 'delete':
+                def delete(i, args, o=obj):
+                    k = o.find(args[0] if args else UNDEF)
+                    if k >= 0:
+                        del o.items[k]
+                    return k >= 0
+                return BoundMethod(delete)
+            if key == 'clear':
+                return BoundMethod(lambda i, args, o=obj: (o.items.clear(), UNDEF)[1])
+            if key in ('values', 'keys'):
+                return BoundMethod(lambda i, args, o=obj: JArr(list(o.items)))
+            if key == 'forEach':
+                def each(i, args, o=obj):
+                    for v in list(o.items):
+                        i.call(args[0], UNDEF, [v, v, o])
+                    return UNDEF
+                return BoundMethod(each)
+            return UNDEF
         if isinstance(obj, JArr):
             return get_array_member(self, obj, key, for_call)
         if isinstance(obj, JObj):
@@ -3288,7 +3534,13 @@ def array_static(interp, key):
 
 def number_static(interp, key):
     if key == 'isInteger':
-        return BoundMethod(lambda i, a: isinstance(a[0], float) and a[0] == a[0] and a[0] not in (math.inf, -math.inf) and a[0] == int(a[0]))
+        def is_int(i, a):
+            if a and isinstance(a[0], Rt) and a[0].kind in ('n', 'T'):
+                r = i.new_reg()
+                i.emit('mfn', r, 'isInteger', operand(a[0]))
+                return Rt(r, 'b')
+            return isinstance(a[0], float) and a[0] == a[0] and a[0] not in (math.inf, -math.inf) and a[0] == int(a[0])
+        return BoundMethod(is_int)
     if key == 'isNaN':
         return BoundMethod(lambda i, a: isinstance(a[0], float) and a[0] != a[0])
     if key == 'parseFloat':
@@ -3553,6 +3805,10 @@ def test_get(interp, t, key, for_call):
 def math_get(interp, m, key, for_call):
     if key in MATH:
         def f(i, a):
+            if a and isinstance(a[0], Rt) and a[0].kind in ('n', 'T'):
+                r = i.new_reg()
+                i.emit('mfn', r, key, operand(a[0]))   # `Math.round(x)` of a number only the library has: the runner computes it
+                return Rt(r, 'n')
             return float(MATH[key](to_num(a[0]) if a else math.nan))
         return BoundMethod(f)
     if key in ('max', 'min'):
@@ -3862,6 +4118,10 @@ def css_get(interp, c, key, for_call):
             if not a:
                 raise Unmodeled('host-CSS-supports-argument')   # a TypeError of the page
             r = i.new_reg()
+            if any(isinstance(x, Rt) and x.kind in ('s', 'any') for x in a[:2]):
+                # a condition made of a string the library gave: the runner reads the registers (``csssupportsv``)
+                i.emit('csssupportsv', r, *[operand(x if isinstance(x, Rt) else to_str(x)) for x in a[:2]])
+                return Rt(r, 'b')
             args = [to_str(x) for x in a[:2]]
             i.emit('csssupports', r, *args)
             return Rt(r, 'b')
@@ -3878,7 +4138,7 @@ def css_get(interp, c, key, for_call):
         def f(i, a, key=key):
             r = i.new_reg()
             i.emit('yst', r, 'CSS', key, *[typed_arg(i, x) for x in a])
-            return Rt(r, 'T')
+            return Rt(r, 'T', made=True, cls='CSSUnitValue', known={'value': a[0], 'unit': key.lower()} if len(a) == 1 and isinstance(a[0], float) else None)
         return BoundMethod(f)
     raise Unmodeled('host-CSS-' + key)
 
@@ -4019,12 +4279,19 @@ def style_set(interp, st, key, value):
         # the computed declaration is read-only: the assignment is an error in strict mode, and a no-op otherwise; the runner decides by the library
         pass
     if key == 'cssText':
+        if isinstance(value, Rt):
+            interp.emit('scsstextv', st.name, operand(value))
+            return
         interp.emit('scsstext', st.name, null_empty(value))
         return
     if key in ('marginTrim', 'margin-trim') and not st.computed:
         # margin-trim changes the used margins of the children, which a getComputedStyle() of a margin reads back (the resolved value of a margin is its used value) and which no layout here
         # has: the page and the replay of its program (the same page, with the program in the place of its scripts) answer differently in the browsers
         raise Unmodeled('host-style-margin-trim')
+    if isinstance(value, Rt):
+        # a string the library gave, which the page writes back (`div.style[property] = readValue`): the runner reads the register
+        interp.emit('sattrsetv', st.name, key, operand(value))
+        return
     interp.emit('sattrset', st.name, key, null_empty(value))
 
 
@@ -4138,6 +4405,9 @@ def rulelist_get(interp, lst, key, for_call):
 
 RULE_WRITABLE = {'selectorText', 'keyText', 'cssText', 'name', 'system', 'symbols', 'additiveSymbols', 'negative', 'prefix', 'suffix', 'range', 'pad', 'speakAs', 'fallback', 'fontFamily'}
 RULE_NON_ATTRS = {'cssRules', 'style', 'media', 'parentRule', 'parentStyleSheet', 'type', 'insertRule', 'deleteRule', 'appendRule', 'findRule'}
+# the constants of the CSSRule interface (CSSOM and the specifications that add to it): every rule object has them, whatever its type
+RULE_CONSTANTS = {'STYLE_RULE': 1.0, 'CHARSET_RULE': 2.0, 'IMPORT_RULE': 3.0, 'MEDIA_RULE': 4.0, 'FONT_FACE_RULE': 5.0, 'PAGE_RULE': 6.0, 'KEYFRAMES_RULE': 7.0, 'KEYFRAME_RULE': 8.0,
+                  'MARGIN_RULE': 9.0, 'NAMESPACE_RULE': 10.0, 'COUNTER_STYLE_RULE': 11.0, 'SUPPORTS_RULE': 12.0, 'FONT_FEATURE_VALUES_RULE': 14.0}
 
 
 def obj_get(interp, ob, key, for_call):
@@ -4259,9 +4529,12 @@ def obj_get(interp, ob, key, for_call):
             n = interp.new_node('o')
             interp.emit('kat', n, ob.name, key)
             return HostObj(n, 'rule')
+        if key in RULE_CONSTANTS:
+            return RULE_CONSTANTS[key]
         r = interp.new_reg()
         interp.emit('rattr', r, ob.name, key)
-        return Rt(r, 'any')
+        # (the attributes whose IDL type is a string are strings, with the string methods that other types share the names of, `slice` among them)
+        return Rt(r, 's' if key in ('selectorText', 'cssText', 'keyText', 'conditionText', 'name') else 'any')
     raise Unmodeled('dom-object-' + key)
 
 
@@ -4770,14 +5043,39 @@ def typed_arg(interp, v):
     return operand(v)
 
 
+TYPED_PARENT = {'CSSKeywordValue': 'CSSStyleValue', 'CSSNumericValue': 'CSSStyleValue', 'CSSUnitValue': 'CSSNumericValue', 'CSSMathValue': 'CSSNumericValue', 'CSSMathSum': 'CSSMathValue',
+                'CSSMathProduct': 'CSSMathValue', 'CSSMathNegate': 'CSSMathValue', 'CSSMathInvert': 'CSSMathValue', 'CSSMathMin': 'CSSMathValue', 'CSSMathMax': 'CSSMathValue', 'CSSMathClamp': 'CSSMathValue',
+                'CSSUnparsedValue': 'CSSStyleValue', 'CSSVariableReferenceValue': None, 'CSSImageValue': 'CSSStyleValue', 'CSSTransformValue': 'CSSStyleValue', 'CSSTranslate': 'CSSTransformComponent',
+                'CSSRotate': 'CSSTransformComponent', 'CSSScale': 'CSSTransformComponent', 'CSSSkew': 'CSSTransformComponent', 'CSSSkewX': 'CSSTransformComponent', 'CSSSkewY': 'CSSTransformComponent',
+                'CSSPerspective': 'CSSTransformComponent', 'CSSMatrixComponent': 'CSSTransformComponent', 'CSSColorValue': 'CSSStyleValue', 'CSSRGB': 'CSSColorValue', 'CSSHSL': 'CSSColorValue',
+                'CSSHWB': 'CSSColorValue', 'CSSLab': 'CSSColorValue', 'CSSLCH': 'CSSColorValue', 'CSSOKLab': 'CSSColorValue', 'CSSOKLCH': 'CSSColorValue', 'CSSColor': 'CSSColorValue',
+                'DOMMatrix': 'DOMMatrixReadOnly', 'StylePropertyMap': 'StylePropertyMapReadOnly'}
+
+
+def typed_is_a(cls, ancestor):
+    """`value instanceof ancestor` of an object made as `cls`: the interfaces of the Typed OM inherit as the IDL says."""
+    while cls is not None:
+        if cls == ancestor:
+            return True
+        cls = TYPED_PARENT.get(cls)
+    return False
+
+
 def typed_new(interp, name, args):
     """`new CSSUnitValue(1, 'px')` and the other constructors: the runner makes the object (an illegal constructor, a type that does not fit, is the TypeError of the page)."""
     r = interp.new_reg()
     interp.emit('ynew', r, name, *[typed_arg(interp, a) for a in args])
-    return Rt(r, 'T')
+    known = None
+    if name == 'CSSUnitValue' and len(args) == 2 and isinstance(args[0], float) and isinstance(args[1], str):
+        known = {'value': args[0], 'unit': args[1].lower()}   # a unit is ASCII lower case in the object (`new CSSUnitValue(1, 'Hz').unit` is 'hz')
+    elif name == 'CSSKeywordValue' and len(args) == 1 and isinstance(args[0], str):
+        known = {'value': args[0]}
+    return Rt(r, 'T', made=True, cls=name, known=known, count=len(args[0]) if name in ('CSSTransformValue', 'CSSUnparsedValue') and len(args) == 1 and isinstance(args[0], JArr) else None)
 
 
 def typed_get(interp, obj, key, for_call):
+    if obj.known is not None and not obj.dirty and not for_call and key in obj.known:
+        return obj.known[key]   # the page wrote it and no one has changed it
     if key == 'constructor' and not for_call:
         r = interp.new_reg()
         interp.emit('yclass', r, operand(obj))
@@ -4803,6 +5101,7 @@ def typed_get(interp, obj, key, for_call):
 
 def typed_set(interp, obj, key, value):
     interp.need_test_or_top()
+    obj.dirty = True
     if isinstance(key, float):
         interp.emit('yidxset', operand(obj), js_num_str(key), typed_arg(interp, value))
         return
@@ -5595,7 +5894,7 @@ HARNESS_SRC = ('testharness.js', 'testharnessreport.js')
 
 # The helper scripts of the pinned pages that the evaluator runs as part of the page, by base name: their source is read from the pin next to the page, and what a helper function does that the
 # evaluator cannot fold (a loop on a read, a try with a finally) is a native of MODELED_HELPER_NATIVES, which the helper's own declaration does not replace.
-MODELED_HELPER_FILES = ('css/css-typed-om/resources/testhelper.js', 'css/css-mixins/resources/utils.js', 'css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
+MODELED_HELPER_FILES = ('css/css-typed-om/resources/testhelper.js', 'css/css-typed-om/the-stylepropertymap/properties/resources/testsuite.js', 'css/css-mixins/resources/utils.js', 'css/mediaqueries/resources/matchmedia-utils.js', 'css/support/interpolation-testcommon.js', 'css/css-transitions/support/helper.js', 'css/css-animations/support/testcommon.js', 'web-animations/testcommon.js')
 # Where the evaluator reads a helper differently from the browsers, and why: interpolation-testcommon.js makes an `<a>` at load (`var anchor = document.createElement('a')`) that only `sanitizeUrls` uses, to
 # resolve the addresses of url() values, which the evaluator does not model (sanitizeUrls is native, and refuses a value that has one); a node made at load would leave the markup stale for every later script.
 # testhelper.js (css-typed-om) makes the rule of a declared StylePropertyMap with `cssRules[insertRule(...)]`: `insertRule(rule)` at its default index 0 returns 0, so the page's index is 0, which the evaluator does not know
@@ -5652,6 +5951,8 @@ def evaluate_page(rel, text, wpt=None):
     # `scripts` holds the inline ones in `scan.scripts`; src scripts show as empty text with a src attribute
     inline = [(a, t, mark) for a, t, mark in scan.scripts if not a.get('src')]
     for a, t, mark in scan.scripts:
+        if a.get('src') and wpt and not os.path.exists(os.path.normpath(os.path.join(wpt, a['src'].split('?')[0].lstrip('/')) if a['src'].startswith('/') else os.path.join(wpt, os.path.dirname(rel), a['src'].split('?')[0]))):
+            continue   # a script the pin does not have is a 404 in the browsers too (css-typed-om pages still link a `comparisons.js` that was merged into testhelper.js): nothing of it is defined
         if a.get('src') and os.path.basename(a['src'].split('?')[0]) not in ('testharness.js', 'testharnessreport.js') + MODELED_HELPERS:
             return unread('helper-script:' + a['src'])
         if a.get('src') and os.path.basename(a['src'].split('?')[0]) in MODELED_HELPERS and not is_modeled_helper(wpt, rel, a['src']):
@@ -5703,7 +6004,16 @@ def evaluate_page(rel, text, wpt=None):
             if it.queued and any(e2 > end for (a2, _, _), e2 in zip(scan.scripts, scan.script_ends) if not a2.get('src')):
                 return unread('top-level:promise-test-before-later-script')   # a test that waits would be running while the next script runs
             it.run_queued()
-        except (Unmodeled, JSThrow, BreakSignal, ContinueSignal, ReturnSignal, RecursionError) as e:
+        except JSThrow:
+            if from_helper:
+                return unread('top-level:JSThrow')
+            # an exception no one catches ends that script and no more: the statements after it do not run, the tests it had made stand (the harness reports the error beside them), and the
+            # scripts after it run (a page of the properties/ battery whose `syntax` the helper does not know throws after its first tests)
+            it.in_helper = False
+            if it.loop.outstanding():
+                return unread('top-level:wait-pending')
+            it.run_queued()
+        except (Unmodeled, BreakSignal, ContinueSignal, ReturnSignal, RecursionError) as e:
             return unread('top-level:%s' % (getattr(e, 'construct', None) or type(e).__name__))   # a top-level statement the evaluator cannot run: the set of tests is not known
     res.ops = it.ops
     res.tests = it.tests

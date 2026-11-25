@@ -78,6 +78,9 @@ static bool put_string(W * w, const GTEXT_CSS_String * s) {
 static void ser_list(W * w, const GTEXT_CSS_Selector_List * l);
 
 static void ser_ns(W * w, const GTEXT_CSS_Simple * s) {
+  if (s->ns_is_default) {
+    return;   /* CSSOM: a prefix that maps to the default namespace is not written */
+  }
   switch (s->ns_kind) {
   case GTEXT_CSS_NS_ANY: puts_(w, "*|"); break;
   case GTEXT_CSS_NS_NONE: puts_(w, "|"); break;
@@ -228,15 +231,30 @@ static void ser_simple(W * w, const GTEXT_CSS_Simple * s) {
   }
 }
 
+/// Whether the simple selectors after the first are `:host`, `:host()` and `:host-context()` alone.
+static bool only_host_pseudo_classes(const GTEXT_CSS_Compound * c) {
+  for (size_t i = 1; i < c->simple_count; i++) {
+    const GTEXT_CSS_Simple * s = &c->simples[i];
+    if (s->kind != GTEXT_CSS_SIMPLE_PSEUDO_CLASS || (s->pseudo != GTEXT_CSS_SEL_PC_HOST && s->pseudo != GTEXT_CSS_SEL_PC_HOST_FN && s->pseudo != GTEXT_CSS_SEL_PC_HOST_CONTEXT_FN)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 static void ser_compound(W * w, const GTEXT_CSS_Compound * c) {
   for (size_t i = 0; i < c->simple_count; i++) {
     const GTEXT_CSS_Simple * s = &c->simples[i];
     if (i == 0 && s->kind == GTEXT_CSS_SIMPLE_UNIVERSAL && c->simple_count > 1) {
-      // a universal selector that other simple selectors follow is not written, unless it is what keeps the default namespace off them
-      if (s->ns_kind == GTEXT_CSS_NS_UNSPECIFIED && s->ns_from_default) {
-        puts_(w, "*");
+      // CSSOM: a universal selector that other simple selectors follow is not written when its namespace is what leaving it out means (no namespace asked for, or the default one): the compound
+      // then has the implied universal selector of the default namespace. A compound of `:host` and its kin alone has none (Selectors 4, "featureless"), so there the `*` is kept: it says what
+      // leaving it out would not.
+      if ((s->ns_kind == GTEXT_CSS_NS_UNSPECIFIED && s->ns_from_default) || s->ns_is_default) {
+        if (only_host_pseudo_classes(c)) {
+          puts_(w, "*");
+        }
       }
-      else if (s->ns_kind == GTEXT_CSS_NS_NAMED || s->ns_kind == GTEXT_CSS_NS_NONE) {
+      else if (s->ns_kind != GTEXT_CSS_NS_UNSPECIFIED) {
         ser_simple(w, s);
       }
       continue;

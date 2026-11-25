@@ -750,9 +750,11 @@ test(() => {
   try { s.insertRule("@page {}"); } catch (e) {}
 }, "swallowed at run time");
 </script>
-=== a-catch-with-statements-around-an-op-is-not-modeled
+=== a-catch-with-statements-around-an-op-is-run-under-a-register
 tests 1
-outcome 0 unmodeled:host-op-in-try
+outcome 0 ok
+has endtry
+has iftrue|
 ---
 <!DOCTYPE html><title>t</title><script>
 test(() => {
@@ -1913,4 +1915,129 @@ test(() => {
   assert_equals(s.cssRules[0]?.selectorText, "a");
   assert_false(s.cssRules[0]?.cssText === "x");
 }, "f");
+</script>
+=== a-string-the-library-gave-is-written-back-into-a-style
+tests 1
+outcome 0 ok
+has sattrsetv|
+has scsstextv|
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "10px";
+  const read = d.style.width;
+  d.style.height = read;
+  d.style.cssText = read == "10px" ? d.style.cssText : "";
+  assert_equals(d.style.cssText, "width: 10px; height: 10px;");
+}, "write back");
+</script>
+=== a-string-of-the-library-is-cut-and-folded-by-the-runner
+tests 1
+outcome 0 ok
+has smeth|r2|r:r1|slice|n:0|n:3$
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.color = "green";
+  const c = d.style.color;
+  assert_equals(c.slice(0, 3), "gre");
+  assert_equals(c.slice(-2).toUpperCase(), "EN");
+}, "cut");
+</script>
+=== a-value-chosen-by-a-value-of-the-library-is-chosen-by-the-runner
+tests 1
+outcome 0 ok
+has select|
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+function pick(e) {
+  if (e.style.width == "1px") return "one";
+  return "other";
+}
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "2px";
+  assert_equals(pick(d), "other");
+  assert_equals(d.style.width == "2px" ? "two" : "not", "two");
+  assert_equals(d.style.height || "none", "none");
+}, "choose");
+</script>
+=== a-choice-whose-operand-changes-the-page-is-not-modeled
+tests 1
+outcome 0 unmodeled:computed-value-expression
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "2px";
+  d.style.width == "2px" ? d.style.setProperty("height", "1px") : "";
+}, "choose");
+</script>
+=== a-rule-at-an-index-the-library-counts-is-read-by-the-runner
+tests 1
+outcome 0 ok
+has ruleat|o3|o2|r:r2|undefined$
+has rclear|
+---
+<!DOCTYPE html><title>t</title><style id="s">a { color: red; } b { color: green; }</style><script>
+const s = document.getElementById("s").sheet;
+test(t => {
+  t.add_cleanup(() => { while (s.cssRules.length) s.deleteRule(0); });
+  assert_equals(s.cssRules[s.cssRules.length - 1].selectorText, "b");
+}, "last");
+</script>
+=== a-ternary-of-the-library-picks-between-two-strings
+tests 1
+outcome 0 ok
+has select|
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "2px";
+  assert_equals(d.style.width == "2px" ? "two" : "not", "two");
+}, "choose");
+</script>
+=== a-choice-whose-operand-assigns-is-not-modeled
+tests 1
+outcome 0 unmodeled:computed-value-expression
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "2px";
+  assert_equals(d.style.width == "2px" ? (d.style.height = "1px") : "no", "1px");
+}, "choose");
+</script>
+=== a-used-geometry-read-and-dropped-is-a-style-flush
+tests 1
+outcome 0 ok
+has flushdoc
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  document.body.offsetTop;
+  assert_equals(getComputedStyle(document.getElementById("d")).display, "block");
+}, "flush");
+</script>
+=== a-used-geometry-the-page-reads-is-not-modeled
+tests 1
+outcome 0 unmodeled:dom-element-offsetTop
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  assert_equals(document.body.offsetTop, 0);
+}, "read");
+</script>
+=== a-guarded-write-into-an-object-of-the-page-leaves-it-unread
+unread
+---
+<!DOCTYPE html><title>t</title><script>
+const tests = {};
+if (CSS.supports("width: 1px")) {
+  tests.a = "b";
+}
+for (let k in tests) test(() => {}, k);
 </script>

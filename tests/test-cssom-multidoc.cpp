@@ -175,6 +175,32 @@ TEST(CssomMultidoc, WhatOneDocumentHandsAnotherIsRefusedWhereItMustBeAndNeverAcc
   EXPECT_EQ(gtext_cssom_scope_adopted_count(scope_b), 0u);
 }
 
+// Shape 5 of the two-document questions (both browsers answer the same, tools/oracle/css_cssom_gen.py): a sheet filled by replace() is adopted by its document and by a shadow tree of it, and
+// by no other document or shadow tree of one.
+TEST(CssomMultidoc, AReplacedSheetIsAdoptedByItsOwnDocumentAndShadowTreesAlone) {
+  World a, b;
+  Constructed k(*a.doc, "");
+  ASSERT_EQ(gtext_cssom_sheet_replace_begin(k.s), GTEXT_CSS_OK);
+  ASSERT_EQ(gtext_cssom_sheet_replace_complete(k.s, "p{color:red}", 12, nullptr), GTEXT_CSS_OK);
+  int ha = 0, hb = 0;
+  GTEXT_CSSOM_Scope_Options o = gtext_cssom_scope_options_default();
+  o.shadow = true;
+  GTEXT_CSSOM_Scope * sa = nullptr;
+  GTEXT_CSSOM_Scope * sb = nullptr;
+  o.handle = &ha;
+  ASSERT_EQ(gtext_cssom_scope_new(a.d(), &o, &sa), GTEXT_CSS_OK);
+  o.handle = &hb;
+  ASSERT_EQ(gtext_cssom_scope_new(b.d(), &o, &sb), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_cssom_scope_adopted_set(gtext_cssom_document_scope(a.d()), &k.s, 1, nullptr), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_cssom_scope_adopted_set(sa, &k.s, 1, nullptr), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_cssom_scope_adopted_set(sb, &k.s, 1, nullptr), GTEXT_CSS_E_NOT_ALLOWED);
+  EXPECT_EQ(gtext_cssom_scope_adopted_set(gtext_cssom_document_scope(b.d()), &k.s, 1, nullptr), GTEXT_CSS_E_NOT_ALLOWED);
+  EXPECT_EQ(gtext_cssom_scope_adopted_count(sb), 0u);
+  EXPECT_EQ(gtext_cssom_scope_adopted_count(sa), 1u);
+  gtext_cssom_scope_release(sa);
+  gtext_cssom_scope_release(sb);
+}
+
 TEST(CssomMultidoc, ReleasingOneDocumentLeavesTheOtherWholeAndFreesWhatIsOnlyTheFirstOnes) {
   FaultAllocator fa;
   {

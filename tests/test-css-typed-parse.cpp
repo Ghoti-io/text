@@ -309,7 +309,10 @@ TEST(TypedParse, Transforms) {
 
 TEST(TypedParse, ReifiesTheIterationsWithTheRules) {
   EXPECT_EQ(parse_all("transition-property", "opacity, width"), "CSSStyleValue(opacity) | CSSStyleValue(width)") << "the draft gives transition-property no rule";
-  EXPECT_EQ(parse_all("transition-timing-function", "ease, linear"), "CSSStyleValue(ease) | CSSStyleValue(linear)");
+  EXPECT_EQ(parse_all("transition-timing-function", "ease, linear"), "CSSKeywordValue(ease) | CSSKeywordValue(linear)") << "the draft gives it no rule: a keyword is an identifier";
+  EXPECT_EQ(parse_one("flex-flow", "row"), "CSSStyleValue(row)") << "a shorthand is a CSSStyleValue as a whole";
+  EXPECT_EQ(parse_one("text-align", "start"), "CSSKeywordValue(start)") << "a shorthand the draft's list has a rule for (from before it was one) is reified by the rule";
+  EXPECT_EQ(parse_all("box-shadow", "1px 1px red, 2px 2px blue"), "CSSStyleValue(red 1px 1px, blue 2px 2px)") << "and a shorthand with a rule is still one value, whatever commas it holds";
   EXPECT_EQ(parse_one("opacity", "0.5"), "CSSUnitValue(0.5)");
   EXPECT_EQ(parse_one("display", "BLOCK"), "CSSKeywordValue(block)") << "the grammar's keyword, as the library parses it";
 }

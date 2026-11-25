@@ -167,6 +167,36 @@ TEST(CssomInline, TheAttributeIsWrittenByTheCssTextSetterWhetherOrNotItChangedAn
   EXPECT_EQ(f.doc.events.back().element, ea()) << "an inline style's event names its element";
 }
 
+// What attribute-changed-callback.html observes of an element's StylePropertyMap: each call that changes the declarations writes the `style` attribute once, with the new text, and a call
+// that changes nothing (an append() of no values) writes nothing.
+TEST(CssomInline, EveryChangeThroughTheTypedMapWritesTheAttributeOnce) {
+  Fixture f;
+  Decl d(f.style(ea()));
+  auto set = [&](const char * property, const char * text) {
+    GTEXT_Typed_Map_Arg a = {nullptr, text, strlen(text)};
+    EXPECT_EQ(gtext_typed_map_set(d.d, property, strlen(property), &a, 1), GTEXT_CSS_OK) << property;
+  };
+  size_t sets = f.attrs.sets;
+  set("display", "block");
+  EXPECT_EQ(f.attrs.sets, sets + 1);
+  EXPECT_EQ(f.attrs.get(ea()), "display: block;");
+  set("margin", "10px");
+  EXPECT_EQ(f.attrs.sets, sets + 2);
+  set("transition-duration", "1s");
+  set("--my-var", "hello");
+  sets = f.attrs.sets;
+  GTEXT_Typed_Map_Arg two = {nullptr, "2s", 2};
+  EXPECT_EQ(gtext_typed_map_append(d.d, "transition-duration", 19, &two, 1), GTEXT_CSS_OK);
+  EXPECT_EQ(f.attrs.sets, sets + 1);
+  EXPECT_EQ(gtext_typed_map_append(d.d, "transition-duration", 19, nullptr, 0), GTEXT_CSS_OK);
+  EXPECT_EQ(f.attrs.sets, sets + 1) << "an append of no values changes nothing";
+  EXPECT_EQ(gtext_typed_map_delete(d.d, "--my-var", 8), GTEXT_CSS_OK);
+  EXPECT_EQ(f.attrs.sets, sets + 2);
+  EXPECT_EQ(gtext_typed_map_clear(d.d), GTEXT_CSS_OK);
+  EXPECT_EQ(f.attrs.sets, sets + 3);
+  EXPECT_EQ(f.attrs.get(ea()), "");
+}
+
 // "the write-back updates the remembered string so it does not re-parse its own write (the specification's mutation guard)".
 TEST(CssomInline, ADeclarationNeverParsesItsOwnWrite) {
   Fixture f;

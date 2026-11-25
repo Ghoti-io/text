@@ -38,6 +38,8 @@
  *   D2                           a second document on the same registry (an iframe of the page, 640 by 400; the first is 1280 by 800); an op whose first argument is @2 runs in it
  *                                (S @2 css, MM @2 text, AD @2 list, ...). The sheets of both are numbered together, in the order they were made; the current sheet is a document's own.
  *   DIS 0|1                      sheet.disabled = ...                AD list   document.adoptedStyleSheets = [the sheets at these creation indexes]
+ *   RA text                      sheet.replace(text), awaited: the two synchronous halves of it
+ *   SH                           a shadow root on a new element of the document, which becomes the document's current one      ADS list   shadowRoot.adoptedStyleSheets = [...]
  *   MM text                      matchMedia(text): "media|matches"
  *   H css body                   a document: <style>css</style> and the body markup inside an element with display: none (so that a resolved value is the computed one); its sheet is the
  *                                current one. GC selector property  getComputedStyle(document.querySelector(selector)).getPropertyValue(property)
@@ -219,6 +221,7 @@ struct World {
     return shared ? shared->sheets : sheets;
   }
   GTEXT_CSSOM_Sheet * current = nullptr;
+  GTEXT_CSSOM_Scope * shadow = nullptr;   ///< The current shadow root (SH).
   /* a Markup document, for the ops H and GC */
   GTEXT_Markup_Document * markup = nullptr;
   GTEXT_CSS_Markup_Adapter * adapter = nullptr;
@@ -276,6 +279,8 @@ void close_world(World & w) {
   }
   (void)second;
   gtext_cssom_markup_binding_free(w.binding);
+  gtext_cssom_scope_release(w.shadow);
+  w.shadow = nullptr;
   gtext_cssom_document_release(w.doc);
   gtext_css_conditions_free(w.conditions);
   gtext_css_markup_adapter_free(w.adapter);
@@ -340,7 +345,31 @@ std::string run_op(World & w, const std::vector<std::string> & f, GTEXT_CSS_Regi
   if (op == "DIS") {
     return w.current ? name(gtext_cssom_sheet_set_disabled(w.current, f[1] == "1", &o)) : "TypeError";
   }
-  if (op == "AD") {
+  if (op == "RA") {
+    if (!w.current) {
+      return "TypeError";
+    }
+    const GTEXT_CSS_Status begun = gtext_cssom_sheet_replace_begin(w.current);
+    return begun != GTEXT_CSS_OK ? name(begun) : name(gtext_cssom_sheet_replace_complete(w.current, f[1].data(), f[1].size(), &o));
+  }
+  if (op == "SH") {
+    static char hosts[64];
+    static size_t made = 0;
+    GTEXT_CSSOM_Scope_Options so = gtext_cssom_scope_options_default();
+    so.handle = &hosts[made++ % sizeof hosts];   // a handle is a name for the tree, never read
+    so.shadow = true;
+    GTEXT_CSSOM_Scope * scope = nullptr;
+    const GTEXT_CSS_Status st = gtext_cssom_scope_new(w.doc, &so, &scope);
+    if (st == GTEXT_CSS_OK) {
+      gtext_cssom_scope_release(w.shadow);
+      w.shadow = scope;
+    }
+    return name(st);
+  }
+  if (op == "AD" || op == "ADS") {
+    if (op == "ADS" && !w.shadow) {
+      return "TypeError";
+    }
     std::vector<GTEXT_CSSOM_Sheet *> list;
     size_t at = 0;
     while (at < f[1].size()) {
@@ -354,7 +383,7 @@ std::string run_op(World & w, const std::vector<std::string> & f, GTEXT_CSS_Regi
       }
       at = comma + 1;
     }
-    return name(gtext_cssom_scope_adopted_set(gtext_cssom_document_scope(w.doc), list.data(), list.size(), &o));
+    return name(gtext_cssom_scope_adopted_set(op == "AD" ? gtext_cssom_document_scope(w.doc) : w.shadow, list.data(), list.size(), &o));
   }
   if (op == "MM") {
     GTEXT_CSSOM_Media_Query_List * l = nullptr;

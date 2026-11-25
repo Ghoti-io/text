@@ -203,6 +203,7 @@ def event_regs(regs, ev, etype):
 # the assertions are the helper file's own functions (css/css-typed-om/resources/testhelper.js, which the replay page keeps loaded).
 YOPS = {'ynew', 'yst', 'ycall', 'yget', 'yset', 'yidx', 'yidxset', 'yiter', 'yarr', 'yobj', 'ymap', 'yinst', 'yclass', 'yassert_sv_eq', 'yassert_sv_arr', 'yassert_sv_unordered', 'yassert_nt', 'yassert_matrix',
         'yassert_channel'}
+TRY_REGS = []   # the registers of the open `try R` ops, innermost last
 MAP_SOURCE = {}   # the style declaration variable -> the JavaScript expression of the map it stands for, set by the op that made the declaration
 
 
@@ -232,10 +233,14 @@ def translate_typed(n, a):
     if n == 'yinst':
         return '%s = (%s instanceof %s);' % (Rg(a[0]), lit(a[1]), a[2])
     if n == 'yclass':
+        if len(a) > 2 and a[2] == 'tag':
+            return '%s = Object.prototype.toString.call(%s).slice(8, -1);' % (Rg(a[0]), lit(a[1]))
         return '%s = %s.constructor.name;' % (Rg(a[0]), lit(a[1]))
     fn = {'yassert_sv_eq': 'assert_style_value_equals', 'yassert_sv_arr': 'assert_style_value_array_equals', 'yassert_sv_unordered': 'assert_style_value_array_unordered_equals',
           'yassert_nt': 'assert_numeric_type_equals', 'yassert_matrix': 'assert_matrix_approx_equals', 'yassert_channel': 'assert_color_channel_approx_equals'}[n]
     extra = ', 1e-6' if n == 'yassert_matrix' else ''
+    if n == 'yassert_sv_eq' and len(a) > 2:
+        extra = ', ' + lit(a[2])   # the page's tolerance
     return '%s(%s, %s%s);' % (fn, lit(a[0]), lit(a[1]), extra)
 
 
@@ -323,6 +328,10 @@ def translate(op):
         return '%s = isNaN(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'sattrset':
         return '%s[%s] = %s;' % (S(a[0]), jstr(a[1]), jstr(a[2]))
+    if n == 'sattrsetv':
+        return '%s[%s] = %s;' % (S(a[0]), jstr(a[1]), lit(a[2]))
+    if n == 'scsstextv':
+        return '%s.cssText = %s;' % (S(a[0]), lit(a[1]))
     if n == 'scsstext':
         return '%s.cssText = %s;' % (S(a[0]), jstr(a[1]))
     if n == 'sremove':
@@ -513,7 +522,8 @@ def translate(op):
     if n == 'rlen':
         return '%s = %s.cssRules.length;' % (Rg(a[0]), O(a[1]))
     if n == 'ruleat':
-        return '%s = %s.cssRules%s;' % (O(a[0]), O(a[1]), '[%s]' % a[2] if a[3] == 'undefined' else '.item(%s)' % a[2])
+        index = Rg(a[2][2:]) if a[2].startswith('r:') else a[2]
+        return '%s = %s.cssRules%s;' % (O(a[0]), O(a[1]), '[%s]' % index if a[3] == 'undefined' else '.item(%s)' % index)
     if n == 'klen':
         return '%s = %s.length;' % (Rg(a[0]), O(a[1]))
     if n == 'kat':
@@ -541,6 +551,8 @@ def translate(op):
         return '%s = %s[%s];' % (Rg(a[0]), O(a[1]), jstr(a[2]))
     if n == 'insertrule':
         return '%s = %s.insertRule(%s);' % (Rg(a[0]), O(a[1]), ', '.join([jstr(a[2])] + ([idx_arg(a[3])] if idx_arg(a[3]) else [])))
+    if n == 'rclear':
+        return 'while (%s.cssRules.length) %s.deleteRule(0);' % (O(a[0]), O(a[0]))
     if n in ('deleterule', 'removerule'):
         arg = jstr(a[1][2:]) if a[1].startswith('s:') else a[1][2:]
         return '%s.%s(%s);' % (O(a[0]), 'deleteRule' if n == 'deleterule' else 'removeRule', arg)
@@ -591,9 +603,18 @@ def translate(op):
                 'try { sheet.insertRule("@media " + query + "{}", 0); return sheet.cssRules.length == 1 && sheet.cssRules[0].media.mediaText != "not all"; } '
                 'finally { while (sheet.cssRules.length) sheet.deleteRule(0); style.remove(); } })(%s);') % (Rg(a[0]), jstr(a[1]))
     if n == 'try':
+        if a:
+            TRY_REGS.append(a[0])
+            return '%s = false; try {' % Rg(a[0])
+        TRY_REGS.append(None)
         return 'try {'
     if n == 'endtry':
+        reg = TRY_REGS.pop() if TRY_REGS else None
+        if reg is not None:
+            return '} catch (e) { %s = true; R.tm = e; }' % Rg(reg)   # a `try R`: R says whether the body threw, and `rethrow` throws what it did
         return '} catch (e) {}'
+    if n == 'rethrow':
+        return 'throw R.tm;'
     if n == 'throws':
         return 'assert_throws_%s(%s, function () {' % (a[0], jstr(a[1]) if a[0] == 'dom' else a[1])
     if n == 'endthrows':
@@ -608,9 +629,17 @@ def translate(op):
         return '%s = window.normalizeValue(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'cssescape':
         return '%s = CSS.escape(%s);' % (Rg(a[0]), jstr(a[1]))
+    if n == 'csssupportsv':
+        return '%s = CSS.supports(%s);' % (Rg(a[0]), ', '.join(lit(x) for x in a[1:]))
+    if n == 'flushdoc':
+        return 'document.body.offsetTop;'
+    if n == 'select':
+        return '%s = (%s ? %s : %s);' % (Rg(a[0]), lit(a[1]), lit(a[2]), lit(a[3]))
     if n == 'cmp':
-        sym = {'eq': '===', 'ne': '!==', 'leq': '==', 'lne': '!='}[a[1]]
+        sym = {'eq': '===', 'ne': '!==', 'leq': '==', 'lne': '!=', 'lt': '<', 'gt': '>', 'le': '<=', 'ge': '>='}[a[1]]
         return '%s = (%s %s %s);' % (Rg(a[0]), lit(a[2]), sym, lit(a[3]))
+    if n == 'mfn':
+        return '%s = %s;' % (Rg(a[0]), ('Number.isInteger(%s)' if a[1] == 'isInteger' else 'Math.' + a[1] + '(%s)') % lit(a[2]))
     if n == 'not':
         return '%s = !%s;' % (Rg(a[0]), lit(a[1]))
     if n == 'fail':
@@ -809,15 +838,20 @@ def replay_page(html, ends_to_spans, ops, plant=None):
     if plant:
         ops = apply_plant(ops, plant)
     pieces, last = [], 0
+    carried = []   # the ops of a helper script (src) that made objects at its top level: they are the first of the next inline script (the helper runs as it is in the page too)
     for end, body in script_bodies(ops):
         if end not in ends_to_spans:
             if all(op[0] == 'doc' for op in body):
                 continue   # a modeled helper script (src): it runs as it is, and defines functions that no op calls
-            raise ValueError('no inline script ends at byte %d' % end)
+            carried += [op for op in body if op[0] not in ('script', 'doc')]
+            continue
         a, b = ends_to_spans[end]
         pieces.append(html[last:a])
-        pieces.append('\n' + translate_script(body))
+        pieces.append('\n' + translate_script(carried + list(body)))
+        carried = []
         last = b
+    if carried:
+        raise ValueError('the top-level ops of a helper script, and no inline script after it')
     pieces.append(html[last:])
     return ''.join(pieces)
 

@@ -309,6 +309,43 @@ static GTEXT_CSS_Status parse_pending(const GTEXT_CSS_Registry * registry, const
   return st;
 }
 
+/** Whether the value is the keyword, in any case. */
+static bool keyword_is(const GTEXT_CSS_Value * v, const char * word) {
+  const size_t n = strlen(word);
+  if (v->kind != GTEXT_CSS_VAL_KEYWORD || v->text.length != n) {
+    return false;
+  }
+  for (size_t i = 0; i < n; i++) {
+    const char c = v->text.data[i];
+    if ((c >= 'A' && c <= 'Z' ? (char)(c + 32) : c) != word[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** Paged Media 3, `size` of `@page`: a <page-size> alone is the portrait sheet of that name, so `letter portrait` says nothing `letter` does not, and is that one value (CSSOM, "omit/replace
+ * them"; both browsers). */
+static void drop_the_portrait_of_a_page_size(GTEXT_CSS_Property_Value * out) {
+  GTEXT_CSS_Value * root = out->set ? (GTEXT_CSS_Value *)gtext_css_value_set_root(out->set) : NULL;
+  if (!root || root->kind != GTEXT_CSS_VAL_LIST || root->child_count != 2) {
+    return;
+  }
+  static const char * const sizes[] = {"a5", "a4", "a3", "b5", "b4", "jis-b5", "jis-b4", "letter", "legal", "ledger"};
+  for (size_t at = 0; at < 2; at++) {
+    if (!keyword_is(&root->children[at], "portrait")) {
+      continue;
+    }
+    for (size_t i = 0; i < sizeof sizes / sizeof *sizes; i++) {
+      if (keyword_is(&root->children[1 - at], sizes[i])) {
+        const GTEXT_CSS_Value kept = root->children[1 - at];
+        *root = kept;
+        return;
+      }
+    }
+  }
+}
+
 /** Sets `*fall_through` when the name is no descriptor of an at-rule that also takes properties: the caller then parses it as a property. */
 static GTEXT_CSS_Status parse_descriptor(const GTEXT_CSS_Registry * registry, const char * name, size_t name_length,
     const GTEXT_CSS_Component_Value * values, size_t count, const GTEXT_CSS_Property_Options * options,
@@ -357,7 +394,11 @@ static GTEXT_CSS_Status parse_descriptor(const GTEXT_CSS_Registry * registry, co
   if (state != GTEXT_CSS_GRAMMAR_OK) {
     return GTEXT_CSS_E_UNSUPPORTED;
   }
-  return run_match(registry, compiled, values, count, options, false, false, 0, NULL, 0, out);
+  st = run_match(registry, compiled, values, count, options, false, false, 0, NULL, 0, out);
+  if (st == GTEXT_CSS_OK && out->outcome == GTEXT_CSS_PROP_RESULT_VALID && info.name_length == 4 && memcmp(info.name, "size", 4) == 0) {
+    drop_the_portrait_of_a_page_size(out);
+  }
+  return st;
 }
 
 /// Whether a property writes a bare `0` as a number although its grammar offers a length first: the outsets of a border image and of a mask border
@@ -961,7 +1002,7 @@ GTEXT_CSS_Status gtext_css_property_value_serialize(const GTEXT_CSS_Property_Val
     if (!root) {
       return GTEXT_CSS_OK; /* a value of nothing (an empty custom property) */
     }
-    if (value->canonical && value->outcome == GTEXT_CSS_PROP_RESULT_VALID) {
+    if (value->canonical && value->outcome == GTEXT_CSS_PROP_RESULT_VALID && !value->set->authored) {
       char * text = NULL;
       size_t length = 0;
       const GTEXT_CSS_Status st = serialize_canonical(value, options, root, &text, &length);
@@ -1003,7 +1044,7 @@ GTEXT_CSS_Status gtext_css_property_value_serialize_buffer(const GTEXT_CSS_Prope
   if (value->outcome == GTEXT_CSS_PROP_RESULT_VALID || value->outcome == GTEXT_CSS_PROP_RESULT_PENDING) {
     const GTEXT_CSS_Value * root = gtext_css_value_set_root(value->set);
     if (root) {
-      if (value->canonical && value->outcome == GTEXT_CSS_PROP_RESULT_VALID) {
+      if (value->canonical && value->outcome == GTEXT_CSS_PROP_RESULT_VALID && !value->set->authored) {
         return serialize_canonical(value, options, root, out, out_length);
       }
       return gtext_css_serialize_value_buffer(root, options, out, out_length);

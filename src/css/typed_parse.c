@@ -148,6 +148,19 @@ GTEXT_CSS_Status gtext_typed_parse(const GTEXT_Allocator * allocator, const GTEX
       /* 4 and 5. Subdivide into iterations (a shorthand is one; so is a custom property), and reify each. */
       GTEXT_CSS_Property_Info info;
       const bool shorthand = pv.property && gtext_css_registry_property_info(registry, pv.property, &info) && info.longhand_count > 0;
+      /* a logical property (border-inline-start-width) is made of one longhand, the physical one it maps to: it is a longhand to Typed OM (the pinned logical.html reads its keywords and lengths) */
+      const bool one_value_of_its_own = shorthand && info.longhand_count == 1;
+      if (shorthand && !one_value_of_its_own && pv.outcome == GTEXT_CSS_PROP_RESULT_VALID && typed_shorthand_is_style_value(name, property_length)) {
+        /* a shorthand is made of the values of its longhands, which no Typed OM class holds: "reified as a CSSStyleValue", whatever a rule of the draft's list says of the name (the list has
+           `vertical-align`, `flex-flow`, `mask` ... from before they were shorthands; the pinned properties/ pages expect a CSSStyleValue of each) */
+        st = gtext_typed_style_new(a, name, property_length, text ? text : "", length, &one);
+        if (st == GTEXT_CSS_OK) {
+          st = single(one, out, count, a);
+        }
+        gtext_css_property_value_free(&pv);
+        gtext_allocator_free(a, name);
+        return st;
+      }
       GTEXT_Typed_Value ** list = NULL;
       size_t n = 0;
       st = typed_reify_iterations(a, name, property_length, &pv, false, !shorthand, &list, &n);

@@ -238,6 +238,10 @@ def two_document_documents():
     docs.append({"g": "two-docs", "ops": [["D2"], ["C"], ["U", "@2", "0"], ["R", "@2", "a{color:red}"], ["I", "@2", "", 0, "b{}"], ["V", "0", "cssText"], ["DIS", "1"], ["AD", "@2", "0"], ["AD", "0"]]})
     docs.append({"g": "two-docs", "ops": [["D2"], ["S", "@2", "a{}"], ["S", "@2", "b{}"], ["U", "0"], ["V", "", "cssText"], ["U", "@2", "1"], ["DIS", "@2", "1"], ["DIS", "1"]]})
     # an op in a second document that was never made, and a second one made twice
+    # shape 5: a sheet filled by replace(), then adopted by its document, by a shadow root of it, and by the other document and its shadow root (NotAllowedError)
+    docs.append({"g": "two-docs", "ops": [["D2"], ["C"], ["RA", "a{color:red}"], ["V", "0", "cssText"], ["SH"], ["AD", "0"], ["ADS", "0"], ["SH", "@2"], ["ADS", "@2", "0"], ["AD", "@2", "0"], ["ADS", "0"], ["ADS", ""]]})
+    docs.append({"g": "two-docs", "ops": [["D2"], ["C", "@2"], ["RA", "@2", "b{} @import url(x.css);"], ["V", "@2", "0", "cssText"], ["SH"], ["SH", "@2"], ["ADS", "@2", "0"], ["ADS", "0"], ["AD", "0"], ["RA", "@2", "c{}"], ["V", "0", "cssText"], ["ADS", "@2", "0,0"]]})
+    docs.append({"g": "two-docs", "ops": [["D2"], ["S", "a{}"], ["RA", "b{}"], ["SH"], ["ADS", "0"], ["V", "", "cssText"]]})
     docs.append({"g": "two-docs", "ops": [["S", "a{}"], ["S", "@2", "a{}"], ["MM", "@2", "print"], ["D2"], ["S", "@2", "b{}"], ["D2"], ["S", "@2", "c{}"], ["I", "@2", "", 0, "d{}"], ["MM", "@2", "(width: 640px)"]]})
     return docs
 

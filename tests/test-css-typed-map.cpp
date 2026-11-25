@@ -300,6 +300,115 @@ TEST(TypedMap, Append) {
   EXPECT_EQ(append(v, "transition-duration", {value(h(unit(1, "s")))}), "<TypeError>") << "a value with var()";
 }
 
+// margin.html and background.html: a shorthand is not a number, a length or a calculation; a number is not a length though the text 0 is one; a list of what no class holds is one value
+TEST(TypedMap, ShorthandsAndNumbersAndListsOfUnsupportedValues) {
+  Hold h;
+  Map m("");
+  EXPECT_EQ(set(m, "margin", {value(h(px(1)))}), "<TypeError>") << "a shorthand takes no length";
+  EXPECT_EQ(set(m, "margin-top", {value(h(unit(0, "number")))}), "<TypeError>") << "the number 0 is not a length";
+  EXPECT_EQ(set(m, "margin-top", {value(h(px(0)))}), "ok");
+  EXPECT_EQ(set(m, "orphans", {value(h(unit(-3.14, "number")))}), "ok") << "out of the range of the grammar: wrapped in a calculation";
+  EXPECT_EQ(m.get("orphans"), "CSSMathValue(calc(-3.14))");
+  Map l("will-change: contents, foo, scroll-position");
+  EXPECT_EQ(l.get("will-change"), "CSSStyleValue(contents, foo, scroll-position)") << "every item, which setting it on another element keeps";
+  EXPECT_EQ(l.all("will-change"), "[CSSStyleValue(contents, foo, scroll-position)]");
+}
+
+// A value set as an object is kept as the object has it and is that object again; the same text written by a string is parsed and written in its canonical form (opacity.html, column-rule-width.html,
+// paint-order.html, grid-start-end.html, background-size.html, logical.html, set.tentative.html).
+TEST(TypedMap, AValueSetAsAnObjectIsKeptAsAuthored) {
+  Hold h;
+  Map m("");
+  EXPECT_EQ(set(m, "opacity", {value(h(unit(3.14, "percent")))}), "ok");
+  EXPECT_EQ(m.css(), "opacity: 3.14%;");
+  EXPECT_EQ(m.get("opacity"), "CSSUnitValue(3.14%)");
+  EXPECT_EQ(set(m, "opacity", {text("3.14%")}), "ok");
+  EXPECT_EQ(m.css(), "opacity: 0.0314;") << "a string is parsed, and the specified value written in its canonical form";
+  EXPECT_EQ(m.get("opacity"), "CSSUnitValue(0.0314)");
+
+  Map w("column-rule-width: thin");
+  EXPECT_EQ(w.get("column-rule-width"), "CSSStyleValue(thin)") << "a value a style sheet wrote is a value of the whole list";
+  V thin = nullptr;
+  ASSERT_EQ(gtext_typed_keyword_new(nullptr, "thin", 4, &thin), GTEXT_CSS_OK);
+  EXPECT_EQ(set(w, "column-rule-width", {value(h(thin))}), "ok");
+  EXPECT_EQ(w.css(), "column-rule-width: thin;");
+  EXPECT_EQ(w.get("column-rule-width"), "CSSKeywordValue(thin)") << "the same text, set as an object, is that object";
+  EXPECT_EQ(set(w, "column-rule-width", {text("thin")}), "ok");
+  EXPECT_EQ(w.get("column-rule-width"), "CSSStyleValue(thin)");
+
+  EXPECT_EQ(Map("grid-row-start: auto").get("grid-row-start"), "CSSKeywordValue(auto)");
+  EXPECT_EQ(Map("grid-row-start: 3").get("grid-row-start"), "CSSStyleValue(3)");
+  EXPECT_EQ(Map("grid-row-end: span 2").get("grid-row-end"), "CSSStyleValue(span 2)");
+  EXPECT_EQ(Map("paint-order: fill stroke").get("paint-order"), "CSSStyleValue(fill)");
+  EXPECT_EQ(Map("anchor-scope: --a, --b").get("anchor-scope"), "CSSStyleValue(--a, --b)");
+  EXPECT_EQ(Map("background-size: 3px").get("background-size"), "CSSUnitValue(3px)") << "the height of one length is auto";
+  EXPECT_EQ(Map("background-size: 3px 4px").get("background-size"), "CSSStyleValue(3px 4px)");
+  EXPECT_EQ(Map("font-size-adjust: ex-height 0.5").get("font-size-adjust"), "CSSUnitValue(0.5)");
+  EXPECT_EQ(Map("border-inline-start-width: thin").get("border-inline-start-width"), "CSSKeywordValue(thin)") << "a logical longhand is a longhand";
+  EXPECT_EQ(Map("transition-duration: 1s").get("transition-duration"), "CSSUnitValue(1s)");
+  Map v("");
+  EXPECT_EQ(set(v, "transition-duration", {text("1s"), text("var(--A)")}), "<TypeError>") << "a var() in one of two strings";
+  Map f("");
+  EXPECT_EQ(cot::set(f.decl.d, "font", "Caption").o.kind, GTEXT_CSSOM_CHANGED) << "a system font is kept as written";
+  EXPECT_EQ(f.css(), "font: caption;");
+  EXPECT_EQ(f.get("font"), "CSSStyleValue(caption)");
+}
+
+// The pinned crash tests of css-typed-om, which assert nothing but that nothing crashes: set-invalid-untyped-value-crash.html, set-css-wide-in-custom-property-crash.html, the two
+// crashtests/chrome-575201*.js, cssInvertValue-zero.html, cssTransform-Internal-value.html and perspective-typed-arithmetic-crash.html.
+TEST(TypedMap, ThePinnedCrashTests) {
+  Hold h;
+  Map m("");
+  for (const char * e : {"var()", "var(,)", "var(0)", "env()", "env(,)", "env(0)", "attr()", "attr(,)", "attr(0)", "if()", "if(,)", "if(0)", "--f()", "--f(,)", "--f(0)", "thing!!!", "var(--x) !important",
+           "if(supports(list-style-type: disc): 13px)", "if(supports(animation: a): 1px)"}) {
+    V text_value = nullptr;
+    V unparsed = nullptr;
+    ASSERT_EQ(gtext_typed_string_new(nullptr, e, strlen(e), &text_value), GTEXT_CSS_OK) << e;
+    ASSERT_EQ(gtext_typed_unparsed_new(nullptr, &text_value, 1, &unparsed), GTEXT_CSS_OK) << e;
+    gtext_typed_release(text_value);
+    set(m, "width", {value(h(unparsed))});
+    m.get("width");
+    char * out = nullptr;
+    size_t n = 0;
+    EXPECT_EQ(gtext_typed_to_string(unparsed, &out, &n), GTEXT_CSS_OK) << e;
+    gtext_typed_string_free(nullptr, out);
+  }
+  for (const char * k : {"initial", "inherit", "unset", "revert", "revert-layer"}) {
+    V v = nullptr;
+    ASSERT_EQ(gtext_typed_keyword_new(nullptr, k, strlen(k), &v), GTEXT_CSS_OK);
+    set(m, "--x", {value(h(v))});
+    m.get("--x");
+  }
+  const GTEXT_Typed_Numberish zero{0, nullptr};
+  V inverted = nullptr;
+  ASSERT_EQ(gtext_typed_math_new(nullptr, GTEXT_TYPED_INVERT, &zero, 1, &inverted), GTEXT_CSS_OK);
+  h(inverted);
+  V converted = nullptr;
+  gtext_typed_numeric_to(inverted, "number", 6, &converted);
+  gtext_typed_release(converted);
+  const GTEXT_Typed_Numberish nz{0, nullptr};
+  const GTEXT_Typed_Numberish ni{0, inverted};
+  V rotate = nullptr;
+  ASSERT_EQ(gtext_typed_rotate3d_new(nullptr, &ni, &nz, &nz, h(unit(0, "deg")), &rotate), GTEXT_CSS_OK);
+  char * out = nullptr;
+  size_t n = 0;
+  for (V v : {inverted, h(rotate)}) {
+    EXPECT_EQ(gtext_typed_to_string(v, &out, &n), GTEXT_CSS_OK);
+    gtext_typed_string_free(nullptr, out);
+  }
+  V one = h(px(1));
+  V ratio = nullptr;
+  const GTEXT_Typed_Numberish by{0, one};
+  ASSERT_EQ(gtext_typed_numeric_op(one, GTEXT_TYPED_OP_DIV, &by, 1, &ratio), GTEXT_CSS_OK);
+  V product = nullptr;
+  const GTEXT_Typed_Numberish by2{0, h(ratio)};
+  ASSERT_EQ(gtext_typed_numeric_op(one, GTEXT_TYPED_OP_MUL, &by2, 1, &product), GTEXT_CSS_OK);
+  V translate = nullptr;
+  ASSERT_EQ(gtext_typed_translate_new(nullptr, h(product), one, one, &translate), GTEXT_CSS_OK);
+  EXPECT_EQ(gtext_typed_to_string(h(translate), &out, &n), GTEXT_CSS_OK);
+  gtext_typed_string_free(nullptr, out);
+}
+
 // delete.html, delete-invalid.html, delete-shorthand.html, clear.html
 TEST(TypedMap, DeleteAndClear) {
   Map m("width: 1px; height: 2px; margin: 3px");

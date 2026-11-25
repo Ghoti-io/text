@@ -177,6 +177,19 @@ bool opaque_covers_after(const Model & m, int at, const std::string & key) {
   return false;
 }
 
+/// Whether a value of `font` is one of the six system font keywords, in any case, with white space around it.
+bool is_system_font(const std::string & value) {
+  const size_t from = value.find_first_not_of(" \t\r\n\f");
+  if (from == std::string::npos) {
+    return false;
+  }
+  std::string word = value.substr(from, value.find_last_not_of(" \t\r\n\f") + 1 - from);
+  for (char & c : word) {
+    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
+  }
+  return word == "caption" || word == "icon" || word == "menu" || word == "message-box" || word == "small-caption" || word == "status-bar";
+}
+
 /// CSSOM "set a CSS declaration" for the longhands the parse and the expansion give. `keep_important` is the list rule of cssText.
 void model_set(Model & m, const std::string & name, const std::string & value, bool important, bool keep_important) {
   GTEXT_CSS_Property_Value pv;
@@ -218,6 +231,18 @@ void model_set(Model & m, const std::string & name, const std::string & value, b
       const std::string kept = name_of(pv.property);
       gtext_css_property_value_free(&pv);
       model_opaque(m, kept, important, true);
+      return;
+    }
+    else if (ex == GTEXT_CSS_E_UNSUPPORTED && name_of(pv.property) == "font" && is_system_font(value)) {
+      // setProperty() keeps a system font as written (it names values only the host knows), in the place a declaration of `font` already has, else at the end
+      gtext_css_property_value_free(&pv);
+      const int at = find(m, "font");
+      if (at >= 0) {
+        m[at].important = important;
+      }
+      else {
+        m.push_back({"font", important, true});
+      }
       return;
     }
   }

@@ -85,7 +85,7 @@ const OPS = `async (json) => {
   // A document with a second one (the op D2: an iframe of the page, 640 by 400 where the page is 1280 by 800) runs an op in it when the op's first argument is "@2". The sheets
   // are numbered together, in the order they were made; the current sheet is a document's own.
   const sheets = [];
-  const contexts = [{ win: window, doc: document, sheet: null }];
+  const contexts = [{ win: window, doc: document, sheet: null, shadow: null }];
   let cx = contexts[0];
   const find = (path) => {
     if (path === '') {
@@ -123,7 +123,7 @@ const OPS = `async (json) => {
             f.srcdoc = '<!doctype html><title>2</title>';
             document.body.appendChild(f);
           });
-          contexts.push({ win: f.contentWindow, doc: f.contentDocument, sheet: null });
+          contexts.push({ win: f.contentWindow, doc: f.contentDocument, sheet: null, shadow: null });
         }
       } else if (k === 'S') {
         const e = cx.doc.createElement('style');
@@ -142,9 +142,19 @@ const OPS = `async (json) => {
         cx.sheet.replaceSync(op[1]);
       } else if (k === 'DIS') {
         cx.sheet.disabled = op[1] === '1';
-      } else if (k === 'AD') {
+      } else if (k === 'AD' || k === 'ADS') {
         const list = op[1] === '' ? [] : op[1].split(',').map((i) => sheets[Number(i)]).filter((x) => x);
-        cx.doc.adoptedStyleSheets = list;
+        if (k === 'ADS' && !cx.shadow) {
+          throw new TypeError('no shadow root');
+        }
+        (k === 'AD' ? cx.doc : cx.shadow).adoptedStyleSheets = list;
+      } else if (k === 'RA') {
+        await cx.sheet.replace(op[1]);
+      } else if (k === 'SH') {
+        const host = cx.doc.createElement('div');
+        host.style.display = 'none';
+        cx.doc.body.appendChild(host);
+        cx.shadow = host.attachShadow({ mode: 'open' });
       } else if (k === 'H') {
         const e = cx.doc.createElement('style');
         e.textContent = op[1] + uniq();

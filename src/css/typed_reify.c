@@ -202,6 +202,48 @@ static GTEXT_CSS_Status style_value(const GTEXT_Allocator * a, const char * prop
   return made;
 }
 
+bool typed_shorthand_is_style_value(const char * property, size_t length) {
+  const typed_property_rule * rule = find_rule(property, length);
+  return !rule || (rule->count == 1 && typed_steps[rule->first].test == TYPED_TEST_ALWAYS && typed_steps[rule->first].action == TYPED_ACTION_STYLE_VALUE);
+}
+
+/// "reify an identifier" from a value: a CSSKeywordValue of its text. A keyword of the grammar is written in lower case (ASCII), which is how it is looked up ("case-folding rules are in effect
+/// normally for that <ident>"); the spelling a grammar gives it (`optimizeSpeed`, `visiblePainted`, `sRGB`) is its canonical one in a style declaration and is not the identifier's value here
+/// (the pinned properties/ pages: `optimizespeed` set is `optimizespeed` got). A custom identifier is case-sensitive and is as written.
+static GTEXT_CSS_Status ident_value(const GTEXT_Allocator * a, const GTEXT_CSS_Value * v, GTEXT_Typed_Value ** out) {
+  if (v->kind != GTEXT_CSS_VAL_KEYWORD || v->text.length == 0 || v->text.length > 256) {
+    return gtext_typed_keyword_new(a, v->text.data, v->text.length, out);
+  }
+  char lower[256];
+  for (size_t i = 0; i < v->text.length; i++) {
+    const char c = v->text.data[i];
+    lower[i] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
+  }
+  return gtext_typed_keyword_new(a, lower, v->text.length, out);
+}
+
+/// Whether a function is an <image>: a gradient, image-set(), cross-fade(), element(), image(), paint().
+static bool is_image_function(const GTEXT_CSS_Value * v) {
+  const char * n = v->text.data;
+  const size_t l = v->text.length;
+  if (l >= 8 && memcmp(n + l - 8, "gradient", 8) == 0) {
+    return true;
+  }
+  static const char * const names[] = {"image-set", "-webkit-image-set", "cross-fade", "-webkit-cross-fade", "element", "image", "paint"};
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    if (l == strlen(names[i])) {
+      size_t k = 0;
+      while (k < l && (n[k] >= 'A' && n[k] <= 'Z' ? n[k] + 32 : n[k]) == names[i][k]) {
+        k++;
+      }
+      if (k == l) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /// "reify an image" and "reify a url": a CSSImageValue, opaque.
 static GTEXT_CSS_Status image_value(const GTEXT_Allocator * a, const GTEXT_CSS_Value * v, GTEXT_Typed_Value ** out) {
   char * text = NULL;
@@ -463,7 +505,7 @@ static GTEXT_CSS_Status transform_function(const GTEXT_Allocator * a, const GTEX
 /// of transform functions the readers understand, such as one with a calculation that needs the element.
 static GTEXT_CSS_Status transform_list(const GTEXT_Allocator * a, const GTEXT_CSS_Value * root, bool computed, GTEXT_Typed_Value ** out) {
   if (is_keyword(root)) {
-    return gtext_typed_keyword_new(a, root->text.data, root->text.length, out);   /* `none`: "reify an identifier" */
+    return ident_value(a, root, out);   /* `none`: "reify an identifier" */
   }
   const GTEXT_CSS_Value * items = root;
   size_t count = 1;
@@ -533,9 +575,36 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
     current.kind = GTEXT_CSS_VAL_KEYWORD;
     root = &current;
   }
+  if (property_length == 15 && memcmp(property, "background-size", 15) == 0 && root->kind == GTEXT_CSS_VAL_LIST && root->separator == GTEXT_CSS_SEP_SPACE && root->child_count == 2 &&
+      is_keyword(&root->children[1]) && text_is(&root->children[1], "auto") && !is_keyword(&root->children[0])) {
+    root = &root->children[0];   /* `<bg-size>` of one length is that length with a height of `auto`: the length is the value (the pinned background-size.html, and Chromium) */
+  }
+  if (property_length == 16 && memcmp(property, "font-size-adjust", 16) == 0 && root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 2 && is_keyword(&root->children[0]) &&
+      text_is(&root->children[0], "ex-height")) {
+    root = &root->children[1];   /* `ex-height`, the metric of a value that names none, is not written: `ex-height 0.5` is the number 0.5 */
+  }
   const typed_property_rule * rule = find_rule(property, property_length);
   if (!rule) {
-    /* a shorthand, a descriptor-like name, a custom property: the draft's rules name longhands, and "not all internal representations are simple enough": reified as a CSSStyleValue */
+    /* a property the draft's list does not have (it is older than the properties of the pinned tests: accent-color, column-count, hyphens ...): "reify an identifier" for a keyword and "reify a
+       numeric value" for a number, a percentage or a dimension, as the draft's rules for the properties it does list do for those values; anything else is "not simple enough": a CSSStyleValue.
+       (A shorthand is a CSSStyleValue before it gets here: its value is made of the values of its longhands.) */
+    if (is_keyword(root) || root->kind == GTEXT_CSS_VAL_CUSTOM_IDENT || root->kind == GTEXT_CSS_VAL_DASHED_IDENT) {
+      return ident_value(a, root, out);
+    }
+    if (root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 2 && is_keyword(&root->children[0]) && is_keyword(&root->children[1]) &&
+        root->children[0].text.length == root->children[1].text.length && memcmp(root->children[0].text.data, root->children[1].text.data, root->children[0].text.length) == 0) {
+      /* the same keyword written for both of two (`auto auto`, what a property of a pair of values holds for `auto`): "reify an identifier from the keyword", as the draft says for its own repeated keywords */
+      return ident_value(a, &root->children[0], out);
+    }
+    if (is_numeric(root)) {
+      const GTEXT_CSS_Status st = numeric_value(a, root, computed, out);
+      if (st != GTEXT_CSS_E_SYNTAX) {
+        return st;
+      }
+    }
+    if (root->kind == GTEXT_CSS_VAL_URL || (root->kind == GTEXT_CSS_VAL_FUNCTION && is_image_function(root))) {
+      return image_value(a, root, out);   /* an <image> is "reify an image": opaque */
+    }
     return style_value(a, property, property_length, root, out);
   }
   for (unsigned i = 0; i < rule->count; i++) {
@@ -546,7 +615,7 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
     switch (step->action) {
     case TYPED_ACTION_IDENT:
       if (is_keyword(root) || root->kind == GTEXT_CSS_VAL_CUSTOM_IDENT) {
-        return gtext_typed_keyword_new(a, root->text.data, root->text.length, out);
+        return ident_value(a, root, out);
       }
       if (step->test == TYPED_TEST_SINGLE_OR_REPEATED_KEYWORD && root->kind == GTEXT_CSS_VAL_LIST && root->child_count == 2 && is_keyword(&root->children[0])) {
         return gtext_typed_keyword_new(a, root->children[0].text.data, root->children[0].text.length, out);   /* the draft: "the same keyword repeated twice" reifies an identifier from the keyword */
@@ -561,6 +630,11 @@ static GTEXT_CSS_Status reify_one(const GTEXT_Allocator * a, const char * proper
           return st;
         }
         /* a calculation the objects cannot hold (a function the math values have no class for): "reified as a CSSStyleValue" */
+      }
+      else if (is_keyword(root) || root->kind == GTEXT_CSS_VAL_CUSTOM_IDENT) {
+        /* a keyword where the rule says "reify a numeric value": the draft's list gives a run of properties one body in the order of the list (mix-blend-mode, object-fit, offset-rotate ... share the
+           body of opacity), which is no rule for a keyword; a keyword is an identifier, as it is for a property the list does not have (the pinned properties/ pages say so) */
+        return ident_value(a, root, out);
       }
       return style_value(a, property, property_length, root, out);
     case TYPED_ACTION_STYLE_VALUE:

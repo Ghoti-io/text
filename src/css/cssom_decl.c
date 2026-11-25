@@ -306,6 +306,30 @@ GTEXT_CSS_Status gtext_cssom_decl_item(GTEXT_CSSOM_Decl * decl, size_t index, ch
   return st;
 }
 
+/// Whether the block's `name` longhand is written `value`.
+static bool longhand_says(GTEXT_CSSOM_Decl * decl, const char * name, const char * value) {
+  css_core * core = decl->obj.core;
+  GTEXT_CSS_Declaration_Item it;
+  const GTEXT_CSS_Property_Id id = gtext_css_registry_find_property(core->registry, name, strlen(name));
+  char * text = NULL;
+  size_t n = 0;
+  if (!id || !gtext_css_block_find(decl->block, id, NULL, 0, &it) || item_value_text(core, &it, &text, &n) != GTEXT_CSS_OK) {
+    return false;
+  }
+  const bool says = n == strlen(value) && memcmp(text, value, n) == 0;
+  gtext_cssom_buffer_free(&core->alloc, text);
+  return says;
+}
+
+/// The computed `box-shadow` of an element with no shadow: the computed color of a shadow that is not there is a color all the same (`currentcolor` resolved), which `none` cannot say, so the
+/// shorthand's grammar has no way to write the longhands and the shorthand would be empty. It is `none`, as both browsers write it: a color of no shadow changes nothing.
+static bool computed_no_shadow(GTEXT_CSSOM_Decl * decl, GTEXT_CSS_Property_Id id) {
+  css_core * core = decl->obj.core;
+  return decl->owner_kind == GTEXT_CSSOM_DECL_COMPUTED && gtext_css_registry_resolve_alias(core->registry, id) == gtext_css_registry_find_property(core->registry, "box-shadow", 10) &&
+      longhand_says(decl, "box-shadow-offset", "none") && longhand_says(decl, "box-shadow-blur", "0px") && longhand_says(decl, "box-shadow-spread", "0px") &&
+      longhand_says(decl, "box-shadow-position", "outset");
+}
+
 /// getPropertyValue for a resolved name, without the validation (the callers did it).
 static GTEXT_CSS_Status value_of(GTEXT_CSSOM_Decl * decl, const pref * p, char ** out, size_t * out_length) {
   css_core * core = decl->obj.core;
@@ -322,6 +346,14 @@ static GTEXT_CSS_Status value_of(GTEXT_CSSOM_Decl * decl, const pref * p, char *
     char * buf = css_core_dup(core, pos, pos_length);
     st = buf ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
     n = pos_length;
+    if (st == GTEXT_CSS_OK) {
+      *out = buf;
+    }
+  }
+  else if (p->shorthand && computed_no_shadow(decl, p->id)) {
+    char * buf = css_core_dup(core, "none", 4);
+    st = buf ? GTEXT_CSS_OK : GTEXT_CSS_E_OOM;
+    n = 4;
     if (st == GTEXT_CSS_OK) {
       *out = buf;
     }
@@ -685,7 +717,7 @@ GTEXT_CSS_Status css_decl_parse_block(css_core * core, const char * text, size_t
 
 /* ---- mutating --------------------------------------------------------------------------------------------------------------------------------------- */
 
-typedef enum { EDIT_SET, EDIT_SET_CUSTOM, EDIT_REMOVE, EDIT_REMOVE_CUSTOM } edit_op;
+typedef enum { EDIT_SET, EDIT_SET_CUSTOM, EDIT_SET_SYSTEM_FONT, EDIT_REMOVE, EDIT_REMOVE_CUSTOM } edit_op;
 
 typedef struct {
   edit_op op;
@@ -694,6 +726,7 @@ typedef struct {
   GTEXT_CSS_Property_Id id;
   const char * name;
   size_t length;
+  const char * raw;   ///< EDIT_SET_SYSTEM_FONT: the keyword.
 } edit;
 
 static GTEXT_CSS_Status run_edit(GTEXT_CSS_Declaration_Block * block, const edit * e, GTEXT_CSS_Block_Change * change, GTEXT_CSSOM_Outcome * out) {
@@ -710,6 +743,8 @@ static GTEXT_CSS_Status run_edit(GTEXT_CSS_Declaration_Block * block, const edit
   }
   case EDIT_SET_CUSTOM:
     return gtext_css_block_set_custom(block, e->name, e->length, e->value, e->important, change);
+  case EDIT_SET_SYSTEM_FONT:
+    return css_block_set_opaque_ex(block, e->id, e->raw, strlen(e->raw), e->important, false, change);
   case EDIT_REMOVE:
     return gtext_css_block_remove(block, e->id, NULL, 0, change);
   default:
@@ -959,8 +994,30 @@ GTEXT_CSS_Status gtext_cssom_decl_remove_property(GTEXT_CSSOM_Decl * decl, const
   return remove_after_begin(decl, &p, old_value, old_length, out);
 }
 
+/// The system font a value of `font` names ("caption", "icon", "menu", "message-box", "small-caption", "status-bar"), in lower case, or NULL. A system font has no longhands the library can
+/// give (they come from the environment's font table), so the declaration is kept as written, as a parsed list keeps it.
+static const char * system_font(const char * value, size_t length) {
+  static const char * const names[] = {"caption", "icon", "menu", "message-box", "small-caption", "status-bar"};
+  css_trim_value_text(&value, &length);
+  for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
+    size_t k = 0;
+    while (k < length && names[i][k] && (value[k] >= 'A' && value[k] <= 'Z' ? value[k] + 32 : value[k]) == names[i][k]) {
+      k++;
+    }
+    if (k == length && names[i][k] == '\0') {
+      return names[i];
+    }
+  }
+  return NULL;
+}
+
 GTEXT_CSS_Status gtext_cssom_decl_set_property(GTEXT_CSSOM_Decl * decl, const char * name, size_t name_length, const char * value, size_t value_length,
     const char * priority, size_t priority_length, GTEXT_CSSOM_Outcome * outcome) {
+  return css_decl_set_property_as(decl, name, name_length, value, value_length, priority, priority_length, false, outcome);
+}
+
+GTEXT_CSS_Status css_decl_set_property_as(GTEXT_CSSOM_Decl * decl, const char * name, size_t name_length, const char * value, size_t value_length,
+    const char * priority, size_t priority_length, bool authored, GTEXT_CSSOM_Outcome * outcome) {
   GTEXT_CSSOM_Outcome local;
   GTEXT_CSSOM_Outcome * out = outcome ? outcome : &local;
   if (!decl || (!name && name_length) || (!value && value_length) || (!priority && priority_length)) {
@@ -1033,9 +1090,19 @@ GTEXT_CSS_Status gtext_cssom_decl_set_property(GTEXT_CSSOM_Decl * decl, const ch
     return GTEXT_CSS_OK;
   }
   /* 7. onwards: "Let updated be false" ... set a CSS declaration for the property, or for each longhand of a shorthand. */
+  if (authored && pv.set && !p.shorthand && !p.custom && pv.outcome == GTEXT_CSS_PROP_RESULT_VALID) {
+    pv.set->authored = true;
+  }
   edit e;
   memset(&e, 0, sizeof e);
   e.op = p.custom ? EDIT_SET_CUSTOM : EDIT_SET;
+  const GTEXT_CSS_Property_Id font = gtext_css_registry_find_property(core->registry, "font", 4);
+  if (p.shorthand && gtext_css_registry_resolve_alias(core->registry, p.id) == font) {
+    e.raw = system_font(value, value_length);
+    if (e.raw) {
+      e.op = EDIT_SET_SYSTEM_FONT;
+    }
+  }
   e.value = &pv;
   e.important = priority_length != 0;
   e.id = p.id;

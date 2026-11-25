@@ -411,7 +411,7 @@ GTEXT_CSS_Status css_item_text(const GTEXT_CSS_Registry * registry, const GTEXT_
   }
   GTEXT_CSS_Property_Info info;
   uint8_t rules = 0;
-  if (outcome == GTEXT_CSS_PROP_RESULT_VALID && gtext_css_registry_property_info(registry, property, &info)) {
+  if (outcome == GTEXT_CSS_PROP_RESULT_VALID && !set->authored && gtext_css_registry_property_info(registry, property, &info)) {
     rules = css_canon_rules_of(info.name, info.name_length);
   }
   if (!rules) {
@@ -1842,7 +1842,9 @@ static int accepts(anyctx * a, size_t h, size_t from, size_t to) {
   if (st == GTEXT_CSS_E_OOM) {
     a->x->status = st;
   }
-  int rank = ok ? 2 : 0;
+  /* Animations 1: "keywords that are valid for properties other than animation-name, whose values were not found earlier in the shorthand, must be accepted for those properties rather than for
+     animation-name": every value of the name, its keyword `none` too, comes after what another longhand takes */
+  int rank = ok ? (name_is(a->x->registry, a->ids[h], "animation-name") ? 1 : 2) : 0;
   if (ok) {
     const GTEXT_CSS_Value * r = gtext_css_value_set_root(pv.set);
     while (r && r->kind == GTEXT_CSS_VAL_LIST && r->child_count) {

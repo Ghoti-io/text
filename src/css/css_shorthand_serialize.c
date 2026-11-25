@@ -1136,6 +1136,54 @@ static bool range_layer_text(const char * start, const char * end, tbuf * out) {
   return !out->oom;
 }
 
+/// Whether the longhand of `animation` would take `name`, the text of an animation name, as a value of its own.
+static bool takes_the_name(sctx * c, GTEXT_CSS_Property_Id longhand, const char * name) {
+  static const struct {
+    const char * longhand;
+    const char * keywords;
+  } table[] = {
+    {"animation-timing-function", " linear ease ease-in ease-out ease-in-out step-start step-end "},
+    {"animation-iteration-count", " infinite "},
+    {"animation-direction", " normal reverse alternate alternate-reverse "},
+    {"animation-fill-mode", " none forwards backwards both "},
+    {"animation-play-state", " running paused "},
+    {"animation-duration", " auto "},
+    {"animation-timeline", " auto none "},
+  };
+  const size_t n = strlen(name);
+  if (!n || strchr(name, ' ') || strcmp(name, "none") == 0) {
+    return false;
+  }
+  for (size_t i = 0; i < sizeof table / sizeof *table; i++) {
+    if (!nm(c, longhand, table[i].longhand)) {
+      continue;
+    }
+    for (const char * at = table[i].keywords; (at = strstr(at, name)) != NULL; at += n) {
+      if (at[-1] == ' ' && at[n] == ' ') {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/// Whether a position's offset on one axis is written from an edge (`right 10px`).
+static bool offset_from_an_edge(const char * t) {
+  static const char * const edges[] = {"left ", "right ", "top ", "bottom ", "x-start ", "x-end ", "y-start ", "y-end "};
+  for (size_t i = 0; i < sizeof edges / sizeof *edges; i++) {
+    if (strncmp(t, edges[i], strlen(edges[i])) == 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether the offset is a <length-percentage> alone: no keyword, no edge.
+static bool bare_offset(const char * t) {
+  return (t[0] >= '0' && t[0] <= '9') || t[0] == '-' || t[0] == '+' || t[0] == '.' || strncmp(t, "calc(", 5) == 0 || strncmp(t, "min(", 4) == 0 || strncmp(t, "max(", 4) == 0 ||
+      strncmp(t, "clamp(", 6) == 0;
+}
+
 static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, stext * out) {
   const size_t nh = d->nlong;
   char *** per = gtext_allocator_calloc(&c->alloc, nh ? nh : 1, sizeof *per);
@@ -1257,8 +1305,15 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
     if (pair_layers) {
       const char * ix = initial_serialized(c, d->ids[0]);
       const char * iy = initial_serialized(c, d->ids[1]);
+      /* Backgrounds 3: in a position of three or four values every offset follows an edge, so a bare <length-percentage> beside an offset from an edge is written from its own edge */
+      if (offset_from_an_edge(per[1][li]) && bare_offset(per[0][li])) {
+        tb_puts(&lb, "left ");
+      }
       tb_puts(&lb, per[0][li]);
       tb_puts(&lb, " ");
+      if (offset_from_an_edge(per[0][li]) && bare_offset(per[1][li])) {
+        tb_puts(&lb, "top ");
+      }
       tb_puts(&lb, per[1][li]);
       all_initial = all_initial && texteq(per[0][li], ix) && texteq(per[1][li], iy);
       layer_text[li] = tb_take(&lb, NULL);
@@ -1280,6 +1335,12 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
       if (sr && nm(c, d->ids[h], sr->after)) idx_after = (int)h;
       if (sr && sr->slash1 && nm(c, d->ids[h], sr->slash1)) idx_s1 = (int)h;
     }
+    int name_h = -1;
+    for (size_t h = 0; animation_layers && h < nh; h++) {
+      if (nm(c, d->ids[h], "animation-name")) {
+        name_h = (int)h;
+      }
+    }
     /* a box-shadow layer whose offset is `none` is no shadow: it has no blur or spread to write back, whether or not the block says they were written */
     bool no_shadow = false;
     for (size_t h = 0; is_bs && h < nh; h++) {
@@ -1299,6 +1360,10 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
       const char * txt = final_only_h ? per[h][0] : per[h][li];
       const char * init = is_sh(c, d->ids[h]) ? NULL : initial_serialized(c, d->ids[h]);
       bool is_init = init && (texteq(txt, init) || zero_of_init(init, txt));
+      if (animation_layers && is_init && name_h >= 0 && (int)h != name_h && takes_the_name(c, d->ids[h], per[name_h][li])) {
+        /* Animations 1: a keyword of another property is that property's when it was not found earlier, so the property is written, though it is the default, to keep the name the name */
+        is_init = false;
+      }
       if (is_bs && !no_shadow && dfl[h] && (nm(c, d->ids[h], "box-shadow-blur") || nm(c, d->ids[h], "box-shadow-spread"))) {
         /* a blur or a spread the author wrote is written back, whatever it is (`0px` too); one that was left out is not */
         is_init = dfl[h][final_only_h ? 0 : li];
@@ -1336,6 +1401,14 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
             tb_puts(&tmp, " ");
             tb_puts(&tmp, iy);
             is_init = (tmp.data && texteq(tmp.data, txt)) || texteq(ix, txt);
+            tb_free(&tmp);
+            /* the same position with its origin keywords written (`left 0% top 0%`, which the longhands of a computed value keep) is the initial one too: leaving it out changes nothing */
+            tb_init(&tmp, &c->alloc);
+            tb_puts(&tmp, "left ");
+            tb_puts(&tmp, ix);
+            tb_puts(&tmp, " top ");
+            tb_puts(&tmp, iy);
+            is_init = is_init || (tmp.data && texteq(tmp.data, txt));
             tb_free(&tmp);
           }
         }
@@ -2019,6 +2092,34 @@ static void compute_stext(sctx * c, GTEXT_CSS_Property_Id sh, stext * t) {
 
 /* ---- the entry points ----------------------------------------------------------------------------------------------------- */
 
+/// Whether two comma lists of positions are the same but for the `edge` ("left " or "top ") that an item of one begins with and the item of the other leaves out.
+static bool same_but_edge(const char * want, const char * got, const char * edge) {
+  const size_t n = strlen(edge);
+  while (*want && *got) {
+    if (strncmp(want, edge, n) == 0 && strncmp(got, edge, n) != 0) {
+      want += n;
+    }
+    else if (strncmp(got, edge, n) == 0 && strncmp(want, edge, n) != 0) {
+      got += n;
+    }
+    while (*want && *want != ',' && *want == *got) {
+      want++;
+      got++;
+    }
+    if (*want != *got) {
+      return false;
+    }
+    if (*want == ',') {
+      if (want[1] != ' ' || got[1] != ' ') {
+        return false;
+      }
+      want += 2;
+      got += 2;
+    }
+  }
+  return !*want && !*got;
+}
+
 /// Whether the text, read as the shorthand's declaration, gives each of its longhands the value the block has. A shorthand's grammar cannot say every
 /// combination of its longhands (`box-shadow-offset: none` beside a color, a name that is also the keyword of another component, a suffix whose
 /// optional part before it is left out): the text that would be written is read back by the same parser that reads a stylesheet, and the shorthand is
@@ -2061,6 +2162,13 @@ static bool text_says_the_longhands(sctx * c, GTEXT_CSS_Property_Id sh, const ch
       /* `0ms` is the time `0s`: a duration or a delay left out of the shorthand reads back as the initial `0s` */
       if (!same) {
         same = same_but_zero_times(want, got);
+      }
+      /* an offset from the left or the top edge is the same position with its edge written or not (`left 0%` is `0%`): a computed longhand keeps the edge */
+      if (!same && nm(c, leaves[i], "background-position-x")) {
+        same = same_but_edge(want, got, "left ");
+      }
+      if (!same && nm(c, leaves[i], "background-position-y")) {
+        same = same_but_edge(want, got, "top ");
       }
       /* `normal` is the weight 400, which a computed value is */
       if (!same && nm(c, leaves[i], "font-weight")) {

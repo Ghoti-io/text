@@ -70,6 +70,7 @@ CLASSES = ('served-text', 'wpt-wrong', 'browsers-differ', 'wpt-tentative', 'ua-d
 
 # The owner of a defect: the part of the library (or of the harness around it) in which it is fixed. First match wins; a defect that matches none fails the gate.
 OWNERS = [
+    (r'^css/css-typed-om/', 'owner: src/css Typed OM (typed_reify.c, typed_map.c and their rules from tools/css/gen-typed-reify.py), or the registry data the pages read the property through'),
     (r'^css/css-pseudo/parsing/marker-supported-properties-in-animation', 'owner: animation sampling and transition sampling (a layer the library does not have: the value of a property at the middle of a paused animation or a running transition on ::marker)'),
     (r'^css/css-values/tree-counting/sibling-(index|count)-keyframe-', 'owner: animation sampling (a layer the library does not have: the value of a property under an animation at a time, here with sibling-index() in its keyframes)'),
     (r'^css/css-transforms/animation/transform-interpolation', 'owner: src/css animation sampling of transform lists (two transform lists whose functions differ in name but share a family, translateY(0%) and translateX(50%), are interpolated as a discrete pair, where CSS Transforms 1 converts both to the common primitive, translate or translate3d, and interpolates it; the midpoint is then translate(25%), as in both engines)'),
@@ -195,11 +196,37 @@ def owner_of(page, msg=''):
     return DEFAULT_OWNER
 
 
+# The interfaces of CSS Typed OM, whose TypeErrors Chromium words without the name of the exception.
+TYPED_OM_INTERFACE = r"'(StylePropertyMap(ReadOnly)?|CSS(Style|Keyword|Unit|Numeric|Unparsed|Transform|Color|Image|VariableReference)Value|CSS(Math[A-Za-z]+|Translate|Rotate|Scale|Skew[XY]?|Perspective|MatrixComponent|RGB|HSL|HWB|Lab|LCH|OKLab|OKLCH|Color))'"
+
+
+def error_class(msg, page):
+    """The answer of an assertion as two engines are compared. On a page of the Typed OM only, the kind of exception an answer names, where two engines word it differently: ours write
+    `TypeError: set`, Chromium `Failed to execute 'set' on 'StylePropertyMap': Invalid type for property` (a TypeError: WebIDL's). Other pages are compared as written: Chromium words a
+    DOMException of another name the same way there."""
+    if re.match(r'function (".*" )?did not throw$', msg, re.S):
+        return 'function did not throw'   # testharness.js writes the source text of the function it called, which the runner, having no function, does not
+    if 'typed-om' not in page:
+        return msg
+    if (msg.startswith('TypeError:') or re.match(r"Failed to (execute '[A-Za-z]+' on |set the '[A-Za-z]+' property on |construct )" + TYPED_OM_INTERFACE, msg) or msg.startswith('Invalid type for property')
+            or re.match(r'(TypeError: )?[Cc]annot read propert(y|ies) of (null|undefined)', msg)):
+        return 'TypeError'
+    return msg
+
+
+NO_TYPED_OM = 'ReferenceError: the Typed OM interfaces are not defined in this engine'
+
+
 def classify(page, ours_msg, ch, ff):
     """(class, reason) of a test that fails: ours_msg is our first failed assertion; ch, ff are the recorded (status, message) of the two engines."""
-    ours = answer(ours_msg)
+    ours = error_class(answer(ours_msg), page)
     cp, fp = ch[0] == 0, ff[0] == 0
-    ca, fa = answer(ch[1]), answer(ff[1])
+    ca, fa = error_class(answer(ch[1]), page), error_class(answer(ff[1]), page)
+    if ff[1] == NO_TYPED_OM and not cp:
+        # an engine without the Typed OM answers nothing about a page of it: the one engine that has it decides (the library answers as it does, or does not)
+        if ca == ours:
+            return 'wpt-wrong', 'chromium answers %s, as the library does (the page expects otherwise); firefox has no Typed OM' % ours
+        return 'defect', 'chromium answers %s; firefox has no Typed OM; the library answers %s' % (ca, ours)
     both = 'chromium %s, firefox %s' % ('passes' if cp else 'answers %s' % ca, 'passes' if fp else 'answers %s' % fa)
     if cp and fp:
         return 'defect', both
@@ -339,6 +366,11 @@ def main():
                         out.append('RECORD: %s did not finish in %s: %s' % (page, engine, a['error']))
                         continue
                     if not a['tests'] and a.get('status') == 1 and n:
+                        if engine == 'firefox' and page.startswith('css/css-typed-om/'):
+                            # Firefox 158 has no Typed OM: the run of such a page ends in its harness error with no test made, which is a failure of every test the page has, with the answer of
+                            # an engine that lacks the interface (a failure of ours that Chromium passes is then a defect, and is classified; it was skipped as an engine with no answer)
+                            for i in range(n):
+                                store[(page, i)] = (1, 'ReferenceError: the Typed OM interfaces are not defined in this engine')
                         continue   # the engine's run of the page ended in its harness error with no test made (Firefox has no Typed OM: the top level of the page builds its tests from interfaces it does not have)
                     if len(a['tests']) != n:
                         out.append('COUNT: %s has %d tests for the evaluator and %d for %s' % (page, n, len(a['tests']), engine))

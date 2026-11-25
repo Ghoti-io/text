@@ -1044,6 +1044,20 @@ GTEXT_CSS_Status gtext_typed_numeric_to_sum(const GTEXT_Typed_Value * self, cons
     }
     return st;
   }
+  if (nresult > 1) {
+    /* "Return a new CSSMathSum object whose values internal slot is set to result": a sum has the type of all its values, which the types of the units asked for (px and s) must add to */
+    GTEXT_Typed_Type acc;
+    bool good = type_of(result[0], &acc);
+    for (size_t i = 1; good && i < nresult; i++) {
+      GTEXT_Typed_Type t, sum;
+      good = type_of(result[i], &t) && type_add(&acc, &t, &sum);
+      acc = sum;
+    }
+    if (!good) {
+      free_array(&self->alloc, result, nresult);
+      return GTEXT_CSS_E_TYPE_ERROR;
+    }
+  }
   if (nresult == 0) {
     /* a sum of no terms cannot be made as a math value: CSSMathSum needs one; the sum of nothing is a zero of the first unit asked for, or a plain 0 */
     gtext_allocator_free(&self->alloc, result);

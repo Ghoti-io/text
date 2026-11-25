@@ -772,3 +772,57 @@ O	carr	c2	2	s:a	s:a	the body ran at every dispatch
 O	cleanup
 O	end
 #expect	fixture/a-frame-runs-the-callbacks-its-listeners-queued	0	PASS
+P	fixture/the-runner-picks-and-writes-back	0	1
+H	<!DOCTYPE html><title>t</title><div id="d"></div><script>\ntest(() => {\n  const d = document.getElementById("d");\n  d.style.width = "2px";\n  const read = d.style.width;\n  d.style.height = read;\n  assert_equals(d.style.height, "2px");\n  assert_equals(d.style.width == "2px" ? "two" : "not", "two");\n  assert_equals(d.style.width == "9px" ? "two" : "not", "not");\n  assert_equals(read.slice(0, 1), "2");\n  assert_equals(read.slice(-2), "px");\n  assert_equals(read.toUpperCase(), "2PX");\n  assert_true(CSS.supports("width", read));\n}, "write");\n</script>
+O	script	550
+O	doc	550
+O	test	0	write
+O	elem	e1	byid	d
+O	style	s2	e1
+O	sattrset	s2	width	2px
+O	style	s3	e1
+O	sattr	r1	s3	width
+O	style	s4	e1
+O	sattrsetv	s4	height	r:r1
+O	style	s5	e1
+O	sattr	r2	s5	height
+O	assert_equals	r:r2	s:2px	
+O	style	s6	e1
+O	sattr	r3	s6	width
+O	cmp	r4	leq	r:r3	s:2px
+O	select	r5	r:r4	s:two	s:not
+O	assert_equals	r:r5	s:two	
+O	style	s7	e1
+O	sattr	r6	s7	width
+O	cmp	r7	leq	r:r6	s:9px
+O	select	r8	r:r7	s:two	s:not
+O	assert_equals	r:r8	s:not	
+O	smeth	r9	r:r1	slice	n:0	n:1
+O	assert_equals	r:r9	s:2	
+O	smeth	r10	r:r1	slice	n:-2
+O	assert_equals	r:r10	s:px	
+O	smeth	r11	r:r1	toUpperCase
+O	assert_equals	r:r11	s:2PX	
+O	csssupportsv	r12	s:width	r:r1
+O	assert_true	r:r12	
+O	cleanup
+O	end
+#expect	fixture/the-runner-picks-and-writes-back	0	PASS
+P	fixture/the-runner-empties-a-sheet-and-counts-an-index	0	1
+H	<!DOCTYPE html><title>t</title><style id="s">a { color: red; } b { color: green; }</style><script>\nconst s = document.getElementById("s").sheet;\ntest(t => {\n  assert_equals(s.cssRules[s.cssRules.length - 1].selectorText, "b");\n  while (s.cssRules.length) s.deleteRule(0);\n  assert_equals(s.cssRules.length, 0);\n}, "last");\n</script>
+O	script	332
+O	doc	332
+O	elem	e1	byid	s
+O	sheetof	o2	e1
+O	test	0	last
+O	rlen	r1	o2
+O	calc	r2	-	r:r1	n:1
+O	ruleat	o3	o2	r:r2	undefined
+O	rattr	r3	o3	selectorText
+O	assert_equals	r:r3	s:b	
+O	rclear	o2
+O	rlen	r4	o2
+O	assert_equals	r:r4	n:0	
+O	cleanup
+O	end
+#expect	fixture/the-runner-empties-a-sheet-and-counts-an-index	0	PASS

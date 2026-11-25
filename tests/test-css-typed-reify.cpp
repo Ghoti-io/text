@@ -92,10 +92,18 @@ TEST(TypedReify, NumericAndKeywordProperties) {
   EXPECT_EQ(reify("margin-top", "3px"), "CSSUnitValue(3px)");
   EXPECT_EQ(reify("line-height", "normal"), "CSSKeywordValue(normal)");
   EXPECT_EQ(reify("line-height", "1.5"), "CSSUnitValue(1.5)");
-  // the draft: baseline is an identifier, "otherwise reify a numeric value", which a keyword is not (the pinned WPT page vertical-align.html expects a plain CSSStyleValue for middle)
-  EXPECT_EQ(reify("vertical-align", "baseline"), "CSSKeywordValue(baseline)");
+  // vertical-align is a shorthand since CSS Inline 3, and the pinned vertical-align.html expects a plain CSSStyleValue of every value of it
+  EXPECT_EQ(reify("vertical-align", "baseline"), "CSSStyleValue(baseline)");
   EXPECT_EQ(reify("vertical-align", "middle"), "CSSStyleValue(middle)");
-  EXPECT_EQ(reify("vertical-align", "5px"), "CSSUnitValue(5px)");
+  EXPECT_EQ(reify("vertical-align", "5px"), "CSSStyleValue(5px)");
+  // a property the draft's list has no rule for is reified by what the value is (accent-color, hyphens, column-count ...), and a keyword is written in lower case
+  EXPECT_EQ(reify("hyphens", "auto"), "CSSKeywordValue(auto)");
+  EXPECT_EQ(reify("column-count", "3"), "CSSUnitValue(3)");
+  EXPECT_EQ(reify("shape-rendering", "optimizeSpeed"), "CSSKeywordValue(optimizespeed)");
+  EXPECT_EQ(reify("border-image-source", "url(a.png)").substr(0, 13), "CSSImageValue");
+  // a run of heads of the draft's list with one body between them is not a group: mix-blend-mode is not numeric with opacity, nor outline-width an identifier with outline-style
+  EXPECT_EQ(reify("mix-blend-mode", "multiply"), "CSSKeywordValue(multiply)");
+  EXPECT_EQ(reify("outline-width", "3px"), "CSSUnitValue(3px)");
   EXPECT_EQ(reify("font-weight", "bold"), "CSSKeywordValue(bold)");
   EXPECT_EQ(reify("font-weight", "700"), "CSSUnitValue(700)");
   EXPECT_EQ(reify("font-size", "large"), "CSSKeywordValue(large)");

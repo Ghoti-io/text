@@ -208,6 +208,7 @@ typedef struct {
   size_t level_count;               ///< Their number.
   bool has_of;                      ///< `:nth-child(An+B of S)`: `list` is S.
   bool never;                       ///< Can never match: a selector a forgiving list accepted after a pseudo-element that does not allow it (`::part(a):is(:first-child)`).
+  bool ns_is_default;               ///< A type or universal selector whose named prefix stands for the default namespace: the prefix says nothing the default does not, and is not written back (CSSOM).
 } GTEXT_CSS_Simple;
 
 /**

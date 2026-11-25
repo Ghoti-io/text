@@ -49,6 +49,7 @@ struct GTEXT_CSS_Value_Set {
   GTEXT_CSS_Value_Set ** deps;     ///< Sets this one keeps alive because its values point into them (each retained once); NULL if none.
   size_t ndeps;                    ///< Their number.
   size_t depcap;                   ///< Allocated entries of `deps`.
+  bool authored;                   ///< The value was set as a Typed OM object (css_typed.h): it is written as it is, without the canonical rewriting of a specified value (css_property_canon.c).
 };
 
 /// A new, empty set with one owner. NULL when the allocator refused.

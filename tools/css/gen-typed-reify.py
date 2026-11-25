@@ -57,6 +57,21 @@ EXTRA = {
     "will-change": [("KEYWORDS", "auto", "IDENT", ""), ("ALWAYS", "", "STYLE_VALUE", "")],
 }
 
+# properties the pinned properties/ pages read differently from the draft's list, which is older than the change that made them shorthands (Chromium 156 answers as the pages do):
+# vertical-align is a shorthand of `first | last`, alignment-baseline and baseline-shift since CSS Inline 3, so its value is a CSSStyleValue as a shorthand's is (vertical-align.html);
+# animation-delay is a shorthand of animation-delay-start and -end since CSS Animations 2, and the page (animation-delay.html) reads <time> values of it as it does of a longhand.
+# font-variant-alternates is a shorthand since CSS Fonts 5 and its keyword `normal` is a keyword on the page; transition-property names properties, which no class holds (the page reads `width`, a list and `all`
+# as the base CSSStyleValue and `none` as a keyword).
+OVERRIDE = {
+    "box-shadow": [("KEYWORDS", "none", "IDENT", ""), ("ALWAYS", "", "STYLE_VALUE", "")],   # a shorthand since CSS Borders 4; the page reads `none` as a keyword
+    "text-decoration-skip": [("SINGLE_KEYWORD", "", "IDENT", ""), ("ALWAYS", "", "STYLE_VALUE", "")],   # a shorthand since CSS Text Decoration 4; the page reads its keywords as keywords
+    "overflow-clip-margin": [("SINGLE_KEYWORD", "", "IDENT", ""), ("LENGTH", "", "NUMERIC", ""), ("ALWAYS", "", "STYLE_VALUE", "")],   # a shorthand since CSS Overflow 4
+    "vertical-align": [("ALWAYS", "", "STYLE_VALUE", "")],
+    "animation-delay": [("ALWAYS", "", "NUMERIC", "")],
+    "font-variant-alternates": [("SINGLE_KEYWORD", "", "IDENT", ""), ("ALWAYS", "", "STYLE_VALUE", "")],
+    "transition-property": [("KEYWORDS", "none", "IDENT", ""), ("ALWAYS", "", "STYLE_VALUE", "")],
+}
+
 
 def clean(t):
     t = re.sub(r"\{\{CSSStyleValue\}\}", "CSSStyleValue", t)
@@ -185,7 +200,12 @@ def build():
     skipped = []
     for props, body in bodies:
         m = re.match(r"^Same as (?:for )?'([a-z-]+)'$", body)
-        for p in props:
+        # The list gives a head with no body of its own the next body ("the heads that have no body of their own share the next one", as the markup of a definition list does), which in the pinned
+        # draft is an accident of the alphabetical order and not an editorial group: mix-blend-mode, object-fit, offset-rotate, order, orphans, outline-offset ... would all read "reify a numeric
+        # value" with opacity, and outline-width "reify an identifier" with outline-style, though the pinned properties/ pages expect a length of outline-width and a keyword of object-fit. Only the
+        # head that owns the body has the rule; the others have none, and are reified by the value's type (typed_reify.c).
+        owners = props if body.startswith(": For specified values:") else props[-1:]
+        for p in owners:
             if p.startswith("unregistered") or p.startswith("registered"):
                 continue
             if m:
@@ -214,6 +234,7 @@ def build():
         if p not in EXTRA:
             raise SystemExit("gen-typed-reify: %s has no body in the draft and no entry of EXTRA" % p)
         rules[p] = EXTRA[p]
+    rules.update(OVERRIDE)
     return rules
 
 

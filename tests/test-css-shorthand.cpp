@@ -206,6 +206,31 @@ TEST(CssShorthandExpand, ASlashSeparatesTheSizeFromThePositionAndTheOutsetFromTh
   EXPECT_NE(b.find("border-image-outset=1px"), std::string::npos) << b;
 }
 
+// The initial position with its origin keywords written (what the longhands of a computed value hold) is left out of the shorthand like `0% 0%`: omitting it changes nothing (CSSOM).
+TEST(CssShorthandSerialize, AnInitialPositionWithItsOriginsWrittenIsLeftOut) {
+  EXPECT_EQ(get(Block(R(), "background: left 0% top 0% red"), "background"), "red");
+  EXPECT_EQ(get(Block(R(), "background: left 5% top 0% red"), "background"), "left 5% top 0% red") << "a position that is not the initial one stays";
+}
+
+// "keywords that are valid for properties other than animation-name, whose values were not found earlier in the shorthand, must be accepted for those properties rather than for
+// animation-name" (Animations 1), and a name that is such a keyword is written with the property's default before it, so that it reads back as the name.
+TEST(CssShorthandSerialize, AnAnimationNameThatIsAKeywordOfAnotherPropertyIsKeptApart) {
+  Block b(R(), "animation: none forwards");
+  EXPECT_NE(items_of(b).find("animation-name=forwards"), std::string::npos) << items_of(b);
+  EXPECT_NE(items_of(b).find("animation-fill-mode=none"), std::string::npos) << items_of(b);
+  EXPECT_EQ(get(b, "animation"), "none forwards");
+  EXPECT_EQ(get(Block(R(), "animation: normal reverse"), "animation"), "normal reverse");
+  EXPECT_EQ(get(Block(R(), "animation: running paused"), "animation"), "running paused") << "`paused` alone would read as the play state";
+  EXPECT_EQ(get(Block(R(), "animation: 1s myName"), "animation"), "1s myName") << "a name that is no keyword needs no default written";
+  EXPECT_EQ(get(Block(R(), "animation: running running"), "animation"), "running running");
+}
+
+// In a position of three or four values every offset follows an edge (Backgrounds 3), so a bare offset beside one from an edge is written from its own edge.
+TEST(CssShorthandSerialize, APositionBesideAnOffsetFromAnEdgeNamesItsOwnEdge) {
+  EXPECT_EQ(get(Block(R(), "background: none; background-position-x: right 10px"), "background"), "right 10px top 0%");
+  EXPECT_EQ(get(Block(R(), "background: none; background-position-y: bottom 20px"), "background"), "left 0% bottom 20px");
+}
+
 TEST(CssShorthandExpand, OnePositionValueIsTheHorizontalAndTheVerticalIsCenter) {
   EXPECT_EQ(items_of(Block(R(), "background-position: 1px")), "background-position-x=1px; background-position-y=center");
   EXPECT_EQ(items_of(Block(R(), "background-position: bottom")), "background-position-x=center; background-position-y=bottom");

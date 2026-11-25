@@ -341,7 +341,8 @@ def answer_of(message):
     if message is None:
         return None
     m = re.search(r' but got (.*)$', message, re.S)
-    return m.group(1).strip() if m else None
+    # (an assertion about an array writes the whole of both arrays after the item that differs; the item is the answer)
+    return re.sub(r' \(expected array \[.*\] got \[.*\]\)$', '', m.group(1).strip(), flags=re.S) if m else None
 
 
 def replay_index(name):
@@ -357,10 +358,16 @@ def replay_tests(entry, engine):
     return {replay_index(n): (st, msg) for n, st, msg in a['tests'] if replay_index(n) is not None}
 
 
+# What an engine without Typed OM says of an interface or a method of it that it does not have.
+NO_TYPED_OM_MESSAGE = re.compile(r'ReferenceError: CSS[A-Za-z]* is not defined|CSS\.[A-Za-z]+ is not a function|(computedStyleMap|attributeStyleMap|styleMap)( is not a function|.{0,20} is (undefined|null))')
+
+
 def replay_differences(page, page_entry, replay_entry, modeled):
     """The lines that say where the replay of a page is not the page: `modeled` is the indexes of the tests the evaluator turned into ops."""
     out = []
     for engine in ENGINES:
+        if engine == 'firefox' and page.startswith('css/css-typed-om/') and not page_entry.get(engine, {}).get('tests'):
+            continue   # Firefox 158 has no Typed OM interfaces: its run of such a page ends in the harness error with no test made, so there is nothing to hold the replay to; a page it does run is held to it
         mine = replay_tests(replay_entry, engine)
         if mine is None:
             out.append('REPLAY: %s did not finish in %s: %s' % (page, engine, replay_entry.get(engine, {}).get('error', 'no tests')))
@@ -378,6 +385,8 @@ def replay_differences(page, page_entry, replay_entry, modeled):
             if i not in run:
                 continue
             (ps, pm), (rs, rm) = run[i], mine[i]
+            if engine == 'firefox' and 'typed-om' in page and (NO_TYPED_OM_MESSAGE.search(pm or '') or NO_TYPED_OM_MESSAGE.search(rm or '')):
+                continue   # a test of the Typed OM that Firefox ran into the missing interface: which statement of the page or of the replay meets it first says nothing of the library
             if ps != rs:
                 out.append('REPLAY: %s#%d is status %d in %s and %d in its replay: the program is not the page' % (page, i, ps, engine, rs))
             elif ps == 1 and answer_of(pm) is not None and answer_of(rm) is not None and answer_of(pm) != answer_of(rm):

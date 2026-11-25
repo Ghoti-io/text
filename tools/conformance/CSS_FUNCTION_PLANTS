@@ -149,3 +149,13 @@ system-color-in-a-mix-takes-the-light-palette	css_color_compute.c	ctx->scheme ==
 system-color-alone-takes-the-light-palette	css_compute_value.c	css_st_used_scheme(st) == GTEXT_CSS_SCHEME_DARK, palette)	false, palette)	compute
 relative-origin-light-dark-left-as-written	css_color_compute.c	  opts.pick = ctx->scheme == GTEXT_CSS_SCHEME_DARK ? 1 : 0;	  opts.pick = -1;	typed-computed
 relative-calc-without-the-origin-left-as-written	css_color_serialize.c	if (b->opts && b->opts->number && b->opts->number(	if (0 && b->opts && b->opts->number && b->opts->number(	typed-computed
+typed-shorthand-takes-a-length	typed_map.c	  else if (p->shorthand && gtext_typed_is_numeric(v) && typed_shorthand_is_style_value(p->name, p->length)) {	  else if (0 && p->shorthand && gtext_typed_is_numeric(v) && typed_shorthand_is_style_value(p->name, p->length)) {	typed-map
+typed-number-is-a-length-when-it-reads-as-one	typed_map.c	    if (number_type) {\n      /* "A CSSNumericValue matches what its type matches"	    if (0 && number_type) {\n      /* "A CSSNumericValue matches what its type matches"	typed-map
+typed-list-of-unreified-items-is-its-first	typed_map.c	      if (whole_list || is == AS_STYLE	      if (0 || is == AS_STYLE	typed-map
+typed-keyword-keeps-the-grammars-case	typed_reify.c	    lower[i] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;	    lower[i] = c;	typed-reify
+typed-unlisted-property-keyword-is-a-style-value	typed_reify.c	    if (is_keyword(root) || root->kind == GTEXT_CSS_VAL_CUSTOM_IDENT || root->kind == GTEXT_CSS_VAL_DASHED_IDENT) {	    if (0) {	typed-reify
+typed-shorthand-is-reified-by-the-rules-of-a-longhand	typed_parse.c	      if (shorthand && !one_value_of_its_own && pv.outcome	      if (0 && shorthand && !one_value_of_its_own && pv.outcome	typed-parse
+typed-tosum-of-units-that-do-not-add	typed_numeric.c	    if (!good) {\n      free_array(&self->alloc, result, nresult);\n      return GTEXT_CSS_E_TYPE_ERROR;	    if (0 && !good) {\n      free_array(&self->alloc, result, nresult);\n      return GTEXT_CSS_E_TYPE_ERROR;	typed
+typed-set-object-is-not-kept-as-authored	cssom_decl.c	    pv.set->authored = true;	    pv.set->authored = false;	typed-map
+typed-list-internal-keyword-from-a-string-is-a-keyword	typed_map.c	      if (whole_list || is == AS_STYLE || is == AS_STYLE_SPECIFIED	      if (whole_list || (0 && is == AS_STYLE) || (0 && is == AS_STYLE_SPECIFIED)	typed-map
+typed-system-font-set-is-refused	cssom_decl.c	      e.op = EDIT_SET_SYSTEM_FONT;	      e.op = EDIT_SET;	typed-map

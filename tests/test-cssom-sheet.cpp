@@ -465,4 +465,41 @@ TEST(CssomSheetDump, IsDeterministicAndItsHashIsOfTheText) {
   EXPECT_EQ(gtext_cssom_sheet_dump(nullptr, nullptr), GTEXT_CSS_E_INVALID);
 }
 
+// CSSOM "serialize a simple selector": a namespace prefix that maps to the default namespace, and `*|` when there is none, say nothing and are not written; a universal selector other
+// simple selectors follow is written only when its namespace says something the implied universal selector would not.
+TEST(CssomSheetSerialize, NamespacePrefixesThatSayNothingAreNotWritten) {
+  const struct {
+    const char * prefixes;
+    const char * selector;
+    const char * written;
+  } rows[] = {
+    {"@namespace ns url(ns);", "*|*.c", ".c"},
+    {"@namespace ns url(ns);", "*|e", "e"},
+    {"@namespace ns url(ns);", "ns|*.c", "ns|*.c"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "*.c", ".c"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "*|*.c", "*|*.c"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "nsdefault|e", "e"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "nsdefault|*.c", ".c"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "nsdefault|*", "*"},
+    {"@namespace url(d); @namespace nsdefault url(d);", "*:host", "*:host"},
+  };
+  for (const auto & row : rows) {
+    cot::Doc doc;
+    cot::Sheet sheet(doc, std::string(row.prefixes) + row.selector + " {}");
+    const std::string text = cot::sheet_text(sheet.s);
+    EXPECT_NE(text.find(std::string("\n") + row.written + " { }"), std::string::npos) << row.selector << " in " << row.prefixes << ": " << text;
+  }
+}
+
+// Paged Media 3: a page size name alone is the portrait sheet, so the keyword `portrait` beside it says nothing.
+TEST(CssomSheetSerialize, ThePortraitOfAPageSizeIsNotWritten) {
+  cot::Doc doc;
+  cot::Sheet sheet(doc, "@page { size: letter portrait; } @page { size: PORTRAIT A4; } @page { size: legal landscape; } @page { size: portrait; }");
+  const std::string text = cot::sheet_text(sheet.s);
+  EXPECT_NE(text.find("size: letter;"), std::string::npos) << text;
+  EXPECT_NE(text.find("size: a4;"), std::string::npos) << text;
+  EXPECT_NE(text.find("size: legal landscape;"), std::string::npos) << text;
+  EXPECT_NE(text.find("size: portrait;"), std::string::npos) << text;
+}
+
 } // namespace

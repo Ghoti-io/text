@@ -40,11 +40,10 @@ holds its operands and was made only if their types combine: a sum, a minimum, a
 # Reifying a declaration
 
 `gtext_typed_reify()` takes a property and the value the library parsed for it (a `GTEXT_CSS_Property_Value`) and makes the object the draft's "Property-specific Rules" name. The rules are the
-draft's own sentences, read by `tools/css/gen-typed-reify.py` into the table `src/css/typed_reify_rules.h` (419 properties); the table is checked against the pinned draft, so a sentence the
+draft's own sentences, read by `tools/css/gen-typed-reify.py` into the table `src/css/typed_reify_rules.h` (the properties the draft gives a body of rules); the table is checked against the pinned draft, so a sentence the
 reader does not understand stops the build of the table rather than being skipped. A CSS-wide keyword is a keyword value for every property, a numeric value is a unit value (or a math value for a
-calculation), a property with no rule, or a value whose rule says "otherwise a CSSStyleValue", is a plain `CSSStyleValue`, and `currentcolor` is a keyword. For a computed value an absolute
-length is in the canonical unit of its type. A rule's "otherwise reify a numeric value" gives a plain `CSSStyleValue` for a keyword (`vertical-align: middle`, as the pinned `vertical-align.html` expects), and `background-repeat: repeat repeat` is the keyword `repeat`, the draft's "the same keyword repeated twice". A comma-separated list, and the kinds of object that are not here yet, answer
-`GTEXT_CSS_E_UNSUPPORTED`.
+calculation) and `currentcolor` is a keyword. A property of the draft's list with no body of its own has no rule (the list gives a run of names one body only where it says "Same as" or has the body under the name): it, and a property the list does not have, is reified by its value, a keyword as a keyword, a number, a percentage or a dimension as a numeric value, an `<image>` or a `url()` as a `CSSImageValue`. A value whose rule says "otherwise a CSSStyleValue", or that no class holds, is a plain `CSSStyleValue`. A logical longhand (`margin-block-start`) is a longhand; a shorthand is a `CSSStyleValue` of its whole text. For a computed value an absolute
+length is in the canonical unit of its type. `background-repeat: repeat repeat` is the keyword `repeat`, the draft's "the same keyword repeated twice"; one length of `background-size` is that length (the height it leaves out is `auto`), and `ex-height` in `font-size-adjust`, the metric a value has when it names none, is left out of it.
 
 # Unparsed values and `parse()`
 
@@ -89,7 +88,18 @@ A `StylePropertyMap` has no state: it is the declaration, and every call reads o
 (`getPropertyValue()`) and reified as `parse()` does, so `get()` of a property is what `parse()` of its text would give; a shorthand is there when it is written out whole, and is a plain `CSSStyleValue`;
 a partly set one is not. `set()` and `append()` follow the draft's "create an internal representation": a value is written as its serialization and checked by parsing it for the property, a unit value
 that the grammar refuses for its range is written as a `calc()` of itself, and a plain `CSSStyleValue` is valid for its own property only. A property is list-valued when its grammar has a `#` outside any
-bracket; the entries are in the order of the declaration, as the pinned `iterable.tentative.html` has it (the draft says sorted), and a shorthand's longhands are its entries.
+bracket; two or more strings with a `var()` among them are refused as two unparsed values are. the entries are in the order of the declaration, as the pinned `iterable.tentative.html` has it (the draft says sorted), and a shorthand's longhands are its entries.
+
+## Values set as objects, and the properties no class holds
+
+A longhand that `set()` or `append()` wrote from objects only (no strings, no plain `CSSStyleValue`) is kept as the objects have it: `set('opacity', CSS.percent(3.14))` writes `3.14%`, where a
+string is parsed and written in the canonical form of the specified value (`0.0314`), and the value is reified as that object again. Text written by anything else (a style sheet, `setProperty()`,
+a string given to `set()`) replaces that. Both browsers' only Typed OM, Chromium's, keeps some properties as values of more than one part, which no Typed OM class holds, and the draft gives them
+no rule; so, unless set as an object, `column-rule-*`, `row-rule-*`, `border-image-repeat` and `paint-order` are a `CSSStyleValue` of their whole text, `grid-row-start` and its three siblings are
+one unless the value is an identifier, and `anchor-scope`, `text-shadow`, `will-change` and the other lists whose items no class holds are one value of the whole list. The computed values of
+`column-rule-*`, `row-rule-*`, `border-image-repeat` and (unless an identifier) the grid lines are `CSSStyleValue`s too.
+
+A system font (`font: caption`) has no longhands the library can give, so `set()`, like `setProperty()` and a parsed list, keeps the declaration as written.
 
 # The computed map
 
@@ -98,6 +108,6 @@ values of `getComputedStyle()`: a `width` of `50%` is `CSS.percent(50)`, and a c
 increasing order with the vendor-prefixed names after the standard ones, then the custom properties that have a value in increasing code-point order; a shorthand is also there, as a plain `CSSStyleValue` of
 the text the declaration reads from the computed longhands. An element with no style (disconnected, not rendered) has no entries.
 
-# What is not here yet
+# Where the pinned pages and the library differ
 
-The scoring of the pinned pages (the interpreter that reads them, and the browsers' replay) is the last stage of the Typed OM work.
+The scoring interpreter runs the pinned `css-typed-om` pages; each failure that is not a defect is listed with the sentence that decides it in `tools/conformance/CSS_CSSOM_SCRIPT_SERVED`.

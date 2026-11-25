@@ -635,6 +635,7 @@ typedef struct {
   char * data;
   size_t len, cap;
   bool oom;
+  bool declaration;   /* the text is for a declaration, not for a person: a length is wrapped in calc() only when it is known to be below the minimum */
 } text;
 
 static void put(text * t, const char * s, size_t n) {
@@ -674,7 +675,8 @@ static void operand(text * t, const GTEXT_Typed_Value * v, bool minimum_zero) {
   bool wrap = false;
   if (minimum_zero && v->kind == GTEXT_TYPED_UNIT) {
     double px = 0;
-    wrap = in_unit(v, "px", &px) != GTEXT_CSS_OK || px < 0;
+    /* "or the relative size ... can't be determined with the available information at this time": the text a person reads says so; the text of a declaration keeps `10em`, which is not below 0px */
+    wrap = t->declaration ? gtext_typed_unit_value(v) < 0 : (in_unit(v, "px", &px) != GTEXT_CSS_OK || px < 0);
   }
   if (wrap) {
     puts_(t, "calc(");
@@ -790,8 +792,8 @@ static void component(text * t, const GTEXT_Typed_Value * c) {
   }
 }
 
-GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * v, char ** out, size_t * length) {
-  text t = {&v->alloc, NULL, 0, 0, false};
+GTEXT_CSS_Status typed_transform_serialize_decl(const GTEXT_Typed_Value * v, bool declaration, char ** out, size_t * length) {
+  text t = {&v->alloc, NULL, 0, 0, false, declaration};
   if (v->kind == GTEXT_TYPED_TRANSFORM) {
     for (size_t i = 0; i < v->count; i++) {
       if (i) {
@@ -816,4 +818,8 @@ GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * v, char ** 
   *out = t.data;
   *length = t.len;
   return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status typed_transform_serialize(const GTEXT_Typed_Value * v, char ** out, size_t * length) {
+  return typed_transform_serialize_decl(v, false, out, length);
 }

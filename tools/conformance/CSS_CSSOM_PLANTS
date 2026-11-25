@@ -592,3 +592,6 @@ exact-scope-is-not-the-threads	css_serialize.c	static _Thread_local unsigned exa
 text-decoration-inset-equal-pair-kept	css_property_canon.c	  R("text-decoration-inset", rule_pair, MODE_WHOLE),		canon
 grid-lanes-container-is-not-a-grid-container	cssom_resolved.c	 || text_is(t, n, "grid-lanes") ||\n        text_is(t, n, "inline-grid-lanes"));	);	computed
 style-of-a-pass-whose-rollback-list-failed-is-not-freed	css_style.c	      gtext_css_computed_free(style);   /* made, and not handed out: the style of a pass that failed after it is this pass's to free */\n      style = NULL;\n      fail(&b, st, NULL, 0, "the declarations to roll back could not be listed");	      fail(&b, st, NULL, 0, "the declarations to roll back could not be listed");	computedoom
+computed-box-shadow-of-no-shadow-is-empty	cssom_decl.c	  return decl->owner_kind == GTEXT_CSSOM_DECL_COMPUTED && gtext_css_registry_resolve_alias	  return 0 && decl->owner_kind == GTEXT_CSSOM_DECL_COMPUTED && gtext_css_registry_resolve_alias	computed
+computed-background-position-edge-is-not-the-same-position	css_shorthand_serialize.c	        same = same_but_edge(want, got, "left ");	        same = false;	computed
+initial-position-with-its-edges-is-written-in-the-shorthand	css_shorthand_serialize.c	            is_init = is_init || (tmp.data && texteq(tmp.data, txt));	            	computed

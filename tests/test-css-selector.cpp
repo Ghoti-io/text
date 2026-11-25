@@ -476,8 +476,8 @@ TEST(CssSelectorSimple, NamespacePrefixesNeedTheMapThatDeclaresThem) {
   EXPECT_TRUE(r.ns_from_default);
   EXPECT_EQ(std::string(r.ns_uri.data, r.ns_uri.length), "http://www.w3.org/2000/svg");
   EXPECT_EQ(d.text(), "rect, *|g, *");
-  EXPECT_EQ(written("*.a", GTEXT_CSS_SELECTOR_COMPLEX_LIST, &withdefault), "*.a") << "with a default namespace the universal selector is what keeps the others in it";
-  EXPECT_EQ(written("*|*.a", GTEXT_CSS_SELECTOR_COMPLEX_LIST, &withdefault), ".a");
+  EXPECT_EQ(written("*.a", GTEXT_CSS_SELECTOR_COMPLEX_LIST, &withdefault), ".a") << "`.a` has the implied universal selector of the default namespace (Selectors 4), so `*` says nothing";
+  EXPECT_EQ(written("*|*.a", GTEXT_CSS_SELECTOR_COMPLEX_LIST, &withdefault), "*|*.a") << "any namespace is not the default one: `.a` would ask for less";
 }
 
 TEST(CssSelectorSimple, TheNthFamilyReadsAnPlusBAndOfS) {

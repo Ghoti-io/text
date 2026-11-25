@@ -417,6 +417,7 @@ typedef struct {
   size_t nkfls, capkfls;
   struct yent ** yents;        /* the Typed OM entities of the program (the Y ops) */
   size_t nyents, capyents;
+  char * typed_layout;   /* the property a computedStyleMap() read needed a layout for, until the op that read it is done */
   struct ctl * ctls;           /* the Animations the program has touched (an Animation of the model holds the timing state of the animation) and the promises each has settled */
   size_t nctls, capctls;
 } world;
@@ -2631,6 +2632,23 @@ static int is_style_or_link(const GTEXT_Markup_Node * n) {
 }
 
 /* The sheet ops. Returns 1 when the op was one of these (its failure, if any, in *failure). */
+/* A copy of a string of a script (WTF-8) with each surrogate without a pair replaced by U+FFFD, which is three bytes too, so the length is the same. */
+static char * usv_string(const char * s, size_t n) {
+  char * out = malloc(n + 1);
+  if (!out) {
+    return NULL;
+  }
+  memcpy(out, s, n);
+  out[n] = '\0';
+  for (size_t i = 0; i + 2 < n; i++) {
+    if ((unsigned char)out[i] == 0xed && ((unsigned char)out[i + 1] & 0xe0) == 0xa0 && ((unsigned char)out[i + 2] & 0xc0) == 0x80) {
+      memcpy(out + i, "\xef\xbf\xbd", 3);
+      i += 2;
+    }
+  }
+  return out;
+}
+
 static int sheet_op(world * w, const op * o, int * program_error, char ** failure) {
   const char * name = o->f[0];
   *failure = NULL;
@@ -2738,7 +2756,21 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
       *failure = dups("TypeError: cssRules is undefined for this rule");
     }
     else {
-      put_found(w, o->f[1], OBJ_RULE, gtext_cssom_rule_list_at(list, (size_t)strtoull(o->f[3], NULL, 10)), o->f[4][0] == 'n' ? ST_NULL : ST_UNDEFINED);
+      size_t index = (size_t)strtoull(o->f[3], NULL, 10);
+      if (strncmp(o->f[3], "r:", 2) == 0) {   /* an index the program computed (`sheet.cssRules[sheet.cssRules.length - 1]`) */
+        int ok = 1;
+        value v = operand(w, o->f[3], o->l[3], &ok);
+        const double d = ok && v.kind == 'n' ? strtod(v.s, NULL) : -1;
+        if (ok) {
+          value_free(&v);
+        }
+        if (!ok) {
+          *program_error = 1;
+          return 1;
+        }
+        index = d >= 0 && d == (double)(size_t)d ? (size_t)d : (size_t)-1;
+      }
+      put_found(w, o->f[1], OBJ_RULE, gtext_cssom_rule_list_at(list, index), o->f[4][0] == 'n' ? ST_NULL : ST_UNDEFINED);
     }
     return 1;
   }
@@ -2940,6 +2972,23 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
     }
     return 1;
   }
+  if (strcmp(name, "rclear") == 0) {
+    NEEDS(2);   /* rclear SHEET: `while (sheet.cssRules.length) sheet.deleteRule(0)` */
+    OBJ(sh, 1, OBJ_SHEET);
+    const GTEXT_CSSOM_Rule_List * list;
+    st = rule_list_of(sh, &list);
+    while (st == GTEXT_CSS_OK && list && gtext_cssom_rule_list_length(list)) {
+      st = gtext_cssom_sheet_delete_rule(sh->ptr, 0, &oc);
+      sync_world(w);
+      if (st == GTEXT_CSS_OK) {
+        st = rule_list_of(sh, &list);
+      }
+    }
+    if (st != GTEXT_CSS_OK) {
+      *failure = css_exception("deleteRule", st);
+    }
+    return 1;
+  }
   if (strcmp(name, "deleterule") == 0) {
     NEEDS(3);   /* deleterule OBJ ARG: an index, or for @keyframes the text of a key */
     OBJ(ob, 1, 0);
@@ -3000,15 +3049,23 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
     NEEDS(4);   /* rset RULE NAME VALUE */
     OBJ(ru, 1, OBJ_RULE);
     st = GTEXT_CSS_OK;
+    /* the string of a script may hold a surrogate that has no pair (UTF-16), which is no code point of the UTF-8 the library reads: a CSSOMString is converted with U+FFFD in its place, as the
+       binding of a USVString does (CSS Syntax 3: "replace any ... surrogate code points with U+FFFD") */
+    char * usv = usv_string(o->f[3], o->l[3]);
+    if (!usv) {
+      *program_error = 1;
+      return 1;
+    }
     if (strcmp(o->f[2], "selectorText") == 0) {
-      st = gtext_cssom_rule_set_selector_text(ru->ptr, o->f[3], o->l[3], &oc);
+      st = gtext_cssom_rule_set_selector_text(ru->ptr, usv, o->l[3], &oc);
     }
     else if (strcmp(o->f[2], "keyText") == 0) {
-      st = gtext_cssom_rule_set_key_text(ru->ptr, o->f[3], o->l[3], &oc);
+      st = gtext_cssom_rule_set_key_text(ru->ptr, usv, o->l[3], &oc);
     }
     else if (strcmp(o->f[2], "cssText") != 0) {
-      st = gtext_cssom_rule_set_attribute(ru->ptr, o->f[2], strlen(o->f[2]), o->f[3], o->l[3], &oc);
+      st = gtext_cssom_rule_set_attribute(ru->ptr, o->f[2], strlen(o->f[2]), usv, o->l[3], &oc);
     }
+    free(usv);
     if (st == GTEXT_CSS_E_UNSUPPORTED) {
       st = GTEXT_CSS_OK;   /* a member the object does not have: script makes a property of the object, and nothing else happens */
     }
@@ -3571,6 +3628,24 @@ static char * flush_element(world * w, GTEXT_Markup_Node * el) {
     }
   }
   stamp_set(w, el);
+  return NULL;
+}
+
+/* A style change event of every element of the document, which a script causes by reading a used geometry (`document.body.offsetTop`). */
+static char * flush_document(world * w) {
+  if (!w->tracker) {
+    return NULL;
+  }
+  sync_world(w);
+  GTEXT_Markup_Node * root = gtext_markup_document_root(w->markup);
+  for (GTEXT_Markup_Node * n = gtext_markup_node_next_in_order(root, root, 0); n; n = gtext_markup_node_next_in_order(root, n, 0)) {
+    if (gtext_markup_node_kind(n) == GTEXT_MARKUP_KIND_ELEMENT) {
+      char * failed = flush_element(w, n);
+      if (failed) {
+        return failed;
+      }
+    }
+  }
   return NULL;
 }
 
@@ -4646,7 +4721,7 @@ static char * events_op(world * w, const op * o, int * program_error) {
       for (size_t i = 0; i < ca->nitems && !failure; i++) {
         const int equal = ca->kinds[i] == cb->kinds[i] && (ca->kinds[i] == 'n' ? strtod(ca->items[i], NULL) == strtod(cb->items[i], NULL) : strcmp(ca->items[i], cb->items[i]) == 0);
         if (!equal) {
-          failure = fmt("assert_array_equals: %sexpected array %s got %s", msg, expected, got);
+          failure = fmt("assert_array_equals: %s%sexpected array %s got %s", msg, *msg ? " " : "", expected, got);
         }
       }
     }
@@ -4688,7 +4763,7 @@ static char * events_op(world * w, const op * o, int * program_error) {
         const int same_kind = c->kinds[i] == wants_kinds[i];
         const int equal = same_kind && (c->kinds[i] == 'n' ? strtod(c->items[i], NULL) == strtod(want[i].s, NULL) : strcmp(c->items[i], want[i].s) == 0);
         if (!equal) {
-          failure = fmt("assert_array_equals: %sexpected array %s got %s", msg, expected, got);
+          failure = fmt("assert_array_equals: %s%sexpected array %s got %s", msg, *msg ? " " : "", expected, got);
         }
       }
     }
@@ -7115,7 +7190,7 @@ static size_t utf16_units(const char * s, size_t n, size_t bytes) {
  * StylePropertyMap of a style declaration (`style_name`: the declaration is the style's, so the map is as live as it is) or a DOMMatrix (`m`). A script value of kind `T` holds the entity's
  * id; two values of one id are one object. Ops (Y family): ynew R CLASS ARG... (a constructor), yst R CLASS METHOD ARG... (a static method; CLASS `CSS` for the factories), ycall R OBJ METHOD
  * ARG..., yget R OBJ ATTR, yset OBJ ATTR VALUE, yidx R OBJ INDEX, yidxset OBJ INDEX VALUE, yiter R OBJ (the items an iteration of OBJ gives, as an array), yarr R ITEM..., yobj R KEY VALUE...,
- * ymap R S computed|declared (the StylePropertyMap of the style declaration S), yinst R OBJ CLASS (instanceof), yclass R OBJ (constructor.name), and the assertions of the helper file:
+ * ymap R S computed|declared (the StylePropertyMap of the style declaration S), yinst R OBJ CLASS (instanceof), yclass R OBJ [tag] (constructor.name; with `tag`, the class string of Object.prototype.toString), and the assertions of the helper file:
  * yassert_sv_eq A B (assert_style_value_equals), yassert_sv_arr A B (assert_style_value_array_equals), yassert_sv_unordered A B, yassert_nt A B (assert_numeric_type_equals),
  * yassert_matrix A B EPS (assert_matrix_approx_equals), yassert_channel A B (assert_color_channel_approx_equals). A failure is `Name: what`, which assert_throws_js and assert_throws_dom take. */
 
@@ -7132,6 +7207,7 @@ typedef struct yent {
   int computed;
   double m[16];              /* Y_MATRIX */
   int is2d;
+  GTEXT_Typed_Value * link;  /* Y_MATRIX made as the `matrix` of a CSSMatrixComponent: the component (retained), which a change of a member of the matrix is written to */
 } yent;
 
 static yent * y_new(world * w, ykind kind) {
@@ -7158,6 +7234,7 @@ static void y_free_all(world * w) {
   for (size_t i = 0; i < w->nyents; i++) {
     yent * e = w->yents[i];
     gtext_typed_release(e->v);
+    gtext_typed_release(e->link);
     for (size_t k = 0; k < e->n; k++) {
       value_free(&e->items[k]);
       if (e->keys) {
@@ -7195,6 +7272,13 @@ static value y_val(const yent * e) {
 static value y_wrap(world * w, GTEXT_Typed_Value * v) {
   if (!v) {
     return val('N', "", 0);
+  }
+  for (size_t i = 0; i < w->nyents; i++) {
+    if (w->yents[i]->kind == Y_VALUE && w->yents[i]->v == v) {
+      /* the same object the script already holds: `perspective.length` is the value the page gave it, and `assert_equals` of the two is their identity; the reference taken for this wrap is given back */
+      gtext_typed_release(v);
+      return y_val(w->yents[i]);
+    }
   }
   yent * e = y_new(w, Y_VALUE);
   e->v = v;
@@ -7432,6 +7516,29 @@ static char * y_to_string(const GTEXT_Typed_Value * v, value * out) {
   return NULL;
 }
 
+/* The operand of a relational comparison as ECMAScript makes it: a number, a string read as a number, or an object of the library, whose primitive value is its toString() (a CSSUnitValue has no
+   valueOf: `number < 1` of the page's `input.to('number')` compares the text "0" with 1, which is true). */
+static double relational_number(world * w, const value * v) {
+  if (v->kind == 'n' || v->kind == 's') {
+    return strtod(v->s, NULL);
+  }
+  const yent * e = y_find(w, v);
+  if (!e || e->kind != Y_VALUE) {
+    return 0.0 / 0.0;
+  }
+  value text;
+  char * failed = y_to_string(e->v, &text);
+  if (failed) {
+    free(failed);
+    return 0.0 / 0.0;
+  }
+  char * end = NULL;
+  const double d = strtod(text.s, &end);
+  const int whole = end && end != text.s && *end == '\0';
+  value_free(&text);
+  return whole ? d : 0.0 / 0.0;
+}
+
 /* A string that came from a script value: only a string is a USVString here (a number is converted by the page's own `String()`, which the evaluator does). */
 static int y_need_string(const value * v) {
   return v->kind == 's';
@@ -7524,10 +7631,27 @@ static char * y_construct(world * w, const char * cls, const value * a, size_t n
     st = gtext_typed_keyword_new(NULL, a[0].s, a[0].n, &made);
   }
   else if (strcmp(cls, "CSSUnitValue") == 0) {
-    if (n < 2 || a[0].kind != 'n' || !y_need_string(&a[1])) {
+    double first = 0;
+    int have = 0;
+    if (n >= 1 && a[0].kind == 'n') {
+      first = strtod(a[0].s, NULL);
+      have = 1;
+    }
+    else if (n >= 1) {
+      /* a double argument is converted by ToNumber: an object is its string (the toString() of a numeric value is its number, `new CSSUnitValue(number, 'number')` reads) */
+      GTEXT_Typed_Value * obj = y_tv(w, &a[0]);
+      value text;
+      if (obj && y_to_string(obj, &text) == NULL) {
+        char * end = NULL;
+        first = strtod(text.s, &end);
+        have = end && *end == '\0' && end != text.s;
+        value_free(&text);
+      }
+    }
+    if (n < 2 || !have || !y_need_string(&a[1])) {
       return y_type_error("CSSUnitValue takes a number and a string");
     }
-    st = gtext_typed_unit_new(NULL, strtod(a[0].s, NULL), a[1].s, a[1].n, &made);
+    st = gtext_typed_unit_new(NULL, first, a[1].s, a[1].n, &made);
   }
   else if (y_math_kind(cls) != GTEXT_TYPED_KEYWORD) {
     const GTEXT_Typed_Kind kind = y_math_kind(cls);
@@ -7695,10 +7819,12 @@ static char * y_construct(world * w, const char * cls, const value * a, size_t n
     }
     const GTEXT_Typed_Channel * p[4] = {NULL, NULL, NULL, NULL};
     for (size_t i = 0; i < n && i < 4; i++) {
-      if (a[i].kind == 'u') {
-        continue;   /* undefined: the argument is not there */
+      if (a[i].kind == 'u' && i >= 3) {
+        continue;   /* undefined: the optional alpha is not there */
       }
-      if (!y_channel(w, &a[i], &c[i])) {
+      value undef = val('s', "undefined", 9);
+      /* a channel that is undefined converts as WebIDL converts it to a string, "undefined": a keyword (the pinned cssHSL.html expects the CSSKeywordValue) */
+      if (!y_channel(w, a[i].kind == 'u' ? &undef : &a[i], &c[i])) {
         return fmt("SyntaxError: %s: a channel is a number, a string or a value", cls);
       }
       p[i] = &c[i];
@@ -7999,12 +8125,6 @@ static char * y_get(world * w, yent * e, const char * attr, value * out) {
         slot = GTEXT_TYPED_SLOT_AX;
       }
       GTEXT_Typed_Value * item = gtext_typed_component_get(v, slot);
-      if (item && gtext_typed_kind(item) == GTEXT_TYPED_KEYWORD && k == GTEXT_TYPED_PERSPECTIVE) {
-        size_t n = 0;
-        const char * s = gtext_typed_keyword_value(item, &n);
-        *out = val('s', s, n);   /* the length of a perspective that is none is the string */
-        return NULL;
-      }
       if (item) {
         *out = y_wrap(w, gtext_typed_retain(item));
         return NULL;
@@ -8014,6 +8134,10 @@ static char * y_get(world * w, yent * e, const char * attr, value * out) {
       double m[16];
       gtext_typed_matrix_get(v, m);
       *out = y_matrix_val(w, m, gtext_typed_component_is_2d(v));
+      yent * made = y_find(w, out);
+      if (made) {
+        made->link = gtext_typed_retain(v);   /* "matrix" is the component's own matrix: a change of it is the component's */
+      }
       return NULL;
     }
   }
@@ -8058,6 +8182,31 @@ static char * y_get(world * w, yent * e, const char * attr, value * out) {
 
 static char * y_set(world * w, yent * e, const char * attr, const value * v) {
   GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  if (e->kind == Y_MATRIX) {
+    static const char * const names[16] = {"m11", "m12", "m13", "m14", "m21", "m22", "m23", "m24", "m31", "m32", "m33", "m34", "m41", "m42", "m43", "m44"};
+    static const struct { const char * n; int i; } twod[] = {{"a", 0}, {"b", 1}, {"c", 4}, {"d", 5}, {"e", 12}, {"f", 13}};
+    int index = -1;
+    for (int i = 0; i < 16; i++) {
+      if (strcmp(attr, names[i]) == 0) {
+        index = i;
+      }
+    }
+    for (size_t i = 0; i < 6; i++) {
+      if (strcmp(attr, twod[i].n) == 0) {
+        index = twod[i].i;
+      }
+    }
+    if (index >= 0 && v->kind == 'n') {
+      e->m[index] = strtod(v->s, NULL);
+      if (index != 0 && index != 1 && index != 4 && index != 5 && index != 12 && index != 13 && e->m[index] != (index == 10 || index == 15 ? 1 : 0)) {
+        e->is2d = 0;   /* a member that only a 3D matrix has is set to something other than its 2D value */
+      }
+      if (e->link) {
+        gtext_typed_matrix_set(e->link, e->m);
+      }
+    }
+    return NULL;
+  }
   if (e->kind != Y_VALUE) {
     return NULL;   /* a member the page makes on a plain object or an array is the page's own */
   }
@@ -8096,7 +8245,12 @@ static char * y_set(world * w, yent * e, const char * attr, const value * v) {
         GTEXT_Typed_Numberish nb;
         GTEXT_Typed_Value * tmp = NULL;
         if (!y_numberish(w, v, &nb)) {
-          if (v->kind == 's' && k == GTEXT_TYPED_PERSPECTIVE) {
+          GTEXT_Typed_Value * given = k == GTEXT_TYPED_PERSPECTIVE ? y_tv(w, v) : NULL;
+          if (given && gtext_typed_kind(given) == GTEXT_TYPED_KEYWORD) {
+            nb.number = 0;
+            nb.value = given;   /* a CSSKeywordValue (none) is a length of a perspective */
+          }
+          else if (v->kind == 's' && k == GTEXT_TYPED_PERSPECTIVE) {
             st = gtext_typed_keyword_new(NULL, v->s, v->n, &tmp);
             nb.number = 0;
             nb.value = tmp;
@@ -8506,6 +8660,30 @@ static char * y_style_ready(world * w, style * var) {
   return NULL;
 }
 
+/* computedStyleMap() gives computed values, which need no layout, but two things make a computed value depend on one: anchor() and anchor-size() (CSS Anchor Positioning 1: they resolve at
+   computed-value time to the position or size of the anchor box), and position-try-fallbacks, whose chosen fallback changes the insets and sizes by whether the box overflows. The library has no
+   layout and gives the value as declared: such a read is a layout read, never credited and never failed. */
+static int y_needs_layout(world * w, style * s, const char * prop) {
+  static const char * const tried[] = {"left", "right", "top", "bottom", "width", "height"};
+  int needs = 0;
+  char * text = NULL;
+  size_t length = 0;
+  if (gtext_cssom_decl_get_property_value(s->decl, prop, strlen(prop), &text, &length) == GTEXT_CSS_OK && text) {
+    needs = strstr(text, "anchor(") != NULL || strstr(text, "anchor-size(") != NULL;
+  }
+  gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), text);
+  for (size_t i = 0; !needs && i < sizeof tried / sizeof *tried; i++) {
+    if (strcmp(prop, tried[i]) == 0) {
+      char * fallbacks = NULL;
+      if (gtext_cssom_decl_get_property_value(s->decl, "position-try-fallbacks", 22, &fallbacks, &length) == GTEXT_CSS_OK && fallbacks) {
+        needs = length != 0 && strcmp(fallbacks, "none") != 0;
+      }
+      gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), fallbacks);
+    }
+  }
+  return needs;
+}
+
 /* A call of a method of the map of a declaration. */
 static char * y_map_call(world * w, yent * e, const op * outer, const char * method, const value * a, size_t n, value * out, int * program_error) {
   (void)outer;
@@ -8534,6 +8712,9 @@ static char * y_map_call(world * w, yent * e, const op * outer, const char * met
   const size_t plen = prop ? a[0].n : 0;
   if (strcmp(method, "get") == 0 || strcmp(method, "getAll") == 0) {
     if (e->computed) {
+      if (!w->typed_layout && y_needs_layout(w, s, prop)) {
+        w->typed_layout = dups(prop);
+      }
       st = strcmp(method, "get") == 0 ? GTEXT_CSS_OK : gtext_typed_computed_get_all(NULL, s->decl, prop, plen, &list, &count);
       if (strcmp(method, "get") == 0) {
         GTEXT_Typed_Value * one = NULL;
@@ -8691,11 +8872,184 @@ static char * y_map_call(world * w, yent * e, const op * outer, const char * met
   return fmt("TypeError: %s is not a function", method);
 }
 
+/* r = a * b of two 4x4 matrices written as DOMMatrix writes them (m11, m12, m13, m14 are the first column) */
+static void y_mat_mul(const double a[16], const double b[16], double r[16]) {
+  for (int col = 0; col < 4; col++) {
+    for (int row = 0; row < 4; row++) {
+      double sum = 0;
+      for (int k = 0; k < 4; k++) {
+        sum += a[k * 4 + row] * b[col * 4 + k];
+      }
+      r[col * 4 + row] = sum;
+    }
+  }
+}
+
+/* the geometry interfaces' transforms of a matrix (translate, scale, rotateAxisAngle, skewX, skewY; the Self forms change the matrix, the others make one): this x the transform */
+static int y_matrix_method(const char * method, const double * x, size_t nx, const double cur[16], int cur2d, double out[16], int * out2d, int * self) {
+  char base[40];
+  const size_t ml = strlen(method);
+  *self = 0;
+  if (ml > 4 && strcmp(method + ml - 4, "Self") == 0 && ml - 4 < sizeof base) {
+    memcpy(base, method, ml - 4);
+    base[ml - 4] = '\0';
+    *self = 1;
+  }
+  else if (ml < sizeof base) {
+    memcpy(base, method, ml + 1);
+  }
+  else {
+    return 0;
+  }
+  double t[16];
+  y_identity(t);
+  int is2d = cur2d;
+  const double rad = 3.14159265358979323846 / 180.0;
+  if (strcmp(base, "translate") == 0) {
+    const double tx = nx > 0 ? x[0] : 0, ty = nx > 1 ? x[1] : 0, tz = nx > 2 ? x[2] : 0;
+    t[12] = tx;
+    t[13] = ty;
+    t[14] = tz;
+    if (tz != 0) {
+      is2d = 0;
+    }
+  }
+  else if (strcmp(base, "scale") == 0) {
+    const double sx = nx > 0 ? x[0] : 1, sy = nx > 1 ? x[1] : sx, sz = nx > 2 ? x[2] : 1;
+    const double ox = nx > 3 ? x[3] : 0, oy = nx > 4 ? x[4] : 0, oz = nx > 5 ? x[5] : 0;
+    double tr[16], sc[16], un[16], tmp[16];
+    y_identity(tr);
+    tr[12] = ox;
+    tr[13] = oy;
+    tr[14] = oz;
+    y_identity(sc);
+    sc[0] = sx;
+    sc[5] = sy;
+    sc[10] = sz;
+    y_identity(un);
+    un[12] = -ox;
+    un[13] = -oy;
+    un[14] = -oz;
+    y_mat_mul(tr, sc, tmp);
+    y_mat_mul(tmp, un, t);
+    if (sz != 1 || oz != 0) {
+      is2d = 0;
+    }
+  }
+  else if (strcmp(base, "rotateAxisAngle") == 0 && nx >= 4) {
+    double ax = x[0], ay = x[1], az = x[2];
+    const double len = sqrt(ax * ax + ay * ay + az * az);
+    if (len != 0) {
+      ax /= len;
+      ay /= len;
+      az /= len;
+      const double a = x[3] * rad / 2, sq = sin(a), cq = cos(a);
+      const double qx = ax * sq, qy = ay * sq, qz = az * sq, qw = cq;
+      t[0] = 1 - 2 * (qy * qy + qz * qz);
+      t[1] = 2 * (qx * qy + qz * qw);
+      t[2] = 2 * (qx * qz - qy * qw);
+      t[4] = 2 * (qx * qy - qz * qw);
+      t[5] = 1 - 2 * (qx * qx + qz * qz);
+      t[6] = 2 * (qy * qz + qx * qw);
+      t[8] = 2 * (qx * qz + qy * qw);
+      t[9] = 2 * (qy * qz - qx * qw);
+      t[10] = 1 - 2 * (qx * qx + qy * qy);
+      if (ax != 0 || ay != 0) {
+        is2d = 0;
+      }
+    }
+  }
+  else if (strcmp(base, "skewX") == 0) {
+    t[4] = tan((nx > 0 ? x[0] : 0) * rad);
+  }
+  else if (strcmp(base, "skewY") == 0) {
+    t[1] = tan((nx > 0 ? x[0] : 0) * rad);
+  }
+  else {
+    return 0;
+  }
+  y_mat_mul(cur, t, out);
+  *out2d = is2d;
+  return 1;
+}
+
 static char * y_call(world * w, const op * o, yent * e, const char * method, const value * a, size_t n, value * out, int * program_error) {
   if (e->kind == Y_MAP) {
     return y_map_call(w, e, o, method, a, n, out, program_error);
   }
   if (e->kind == Y_MATRIX) {
+    {
+      double xs[8];
+      size_t nx = 0;
+      for (size_t i = 0; i < n && nx < 8; i++) {
+        if (a[i].kind == 'n') {
+          xs[nx++] = strtod(a[i].s, NULL);
+        }
+      }
+      double r[16];
+      int r2d = 0, self = 0;
+      const size_t ml = strlen(method);
+      const int is_self = ml > 4 && strcmp(method + ml - 4, "Self") == 0;
+      const int mul = strcmp(method, "multiply") == 0 || strcmp(method, "multiplySelf") == 0;
+      if (mul && n == 1) {
+        double o2[16];
+        int o2d = 0;
+        if (!y_matrix_of(w, &a[0], o2, &o2d)) {
+          return y_type_error("multiply takes a DOMMatrix");
+        }
+        y_mat_mul(e->m, o2, r);
+        r2d = e->is2d && o2d;
+        if (is_self) {
+          memcpy(e->m, r, sizeof r);
+          e->is2d = r2d;
+          *out = y_val(e);
+        }
+        else {
+          *out = y_matrix_val(w, r, r2d);
+        }
+        return NULL;
+      }
+      if (nx == n && (strcmp(method, "rotate") == 0 || strcmp(method, "rotateSelf") == 0)) {
+        /* rotate(rotX, rotY, rotZ): with one argument it is a rotation about z; the rotations are post-multiplied about z, then y, then x */
+        double rx = nx > 0 ? xs[0] : 0, ry = nx > 1 ? xs[1] : 0, rz = nx > 2 ? xs[2] : 0;
+        if (nx == 1) {
+          rz = rx;
+          rx = 0;
+        }
+        double cur[16], tmp[16];
+        memcpy(cur, e->m, sizeof cur);
+        int cur2d = e->is2d;
+        const double axes[3][4] = {{0, 0, 1, rz}, {0, 1, 0, ry}, {1, 0, 0, rx}};
+        for (int k = 0; k < 3; k++) {
+          int d = 0, sflag = 0;
+          if (axes[k][3] != 0) {
+            y_matrix_method("rotateAxisAngle", axes[k], 4, cur, cur2d, tmp, &d, &sflag);
+            memcpy(cur, tmp, sizeof cur);
+            cur2d = d;
+          }
+        }
+        if (is_self) {
+          memcpy(e->m, cur, sizeof cur);
+          e->is2d = cur2d;
+          *out = y_val(e);
+        }
+        else {
+          *out = y_matrix_val(w, cur, cur2d);
+        }
+        return NULL;
+      }
+      if (nx == n && y_matrix_method(method, xs, nx, e->m, e->is2d, r, &r2d, &self)) {
+        if (self) {
+          memcpy(e->m, r, sizeof r);
+          e->is2d = r2d;
+          *out = y_val(e);
+        }
+        else {
+          *out = y_matrix_val(w, r, r2d);
+        }
+        return NULL;
+      }
+    }
     if (strcmp(method, "toString") == 0) {
       char b[1200];
       snprintf(b, sizeof b, "[object DOMMatrix]");
@@ -8870,6 +9224,16 @@ static char * y_run(world * w, const op * o, testrun * t, int * program_error) {
     }
     else {
       failure = y_call(w, o, e, o->f[3], args, nargs, &out, program_error);
+      if (w->typed_layout) {
+        if (t->layout) {
+          free(w->typed_layout);
+        }
+        else {
+          t->layout = 1;
+          t->layout_property = w->typed_layout;
+        }
+        w->typed_layout = NULL;
+      }
     }
     value_free(&target);
   }
@@ -8918,7 +9282,10 @@ static char * y_run(world * w, const op * o, testrun * t, int * program_error) {
     else if (strcmp(name, "yclass") == 0) {
       const char * actual = target.kind == 'T' ? y_class_name(w, &target) : NULL;
       out = actual ? y_str(actual) : target.kind == 's' ? y_str("String") : target.kind == 'n' ? y_str("Number") : target.kind == 'b' ? y_str("Boolean") : val('u', "", 0);
-      if (!actual && (target.kind == 'N' || target.kind == 'u')) {
+      if (o->n > 3 && strcmp(o->f[3], "tag") == 0 && (target.kind == 'N' || target.kind == 'u')) {
+        out = y_str(target.kind == 'N' ? "Null" : "Undefined");   /* the class string of Object.prototype.toString.call() */
+      }
+      else if (!actual && (target.kind == 'N' || target.kind == 'u')) {
         failure = fmt("TypeError: cannot read properties of %s (reading 'constructor')", target.kind == 'N' ? "null" : "undefined");
       }
     }
@@ -8965,7 +9332,17 @@ static char * y_run(world * w, const op * o, testrun * t, int * program_error) {
     value a = operand(w, o->f[1], o->l[1], &ok1);
     value b = operand(w, o->f[2], o->l[2], &ok2);
     if (strcmp(name, "yassert_sv_eq") == 0) {
-      failure = y_sv_equal(w, &a, &b, 1e-5, 0);
+      /* assert_style_value_equals(a, b, epsilon): the page's tolerance when it gives one (the default of the helper is 1e-5) */
+      double eps = 1e-5;
+      if (o->n > 3) {
+        int ok3 = 1;
+        value e3 = operand(w, o->f[3], o->l[3], &ok3);
+        if (ok3 && e3.kind == 'n') {
+          eps = strtod(e3.s, NULL);
+        }
+        value_free(&e3);
+      }
+      failure = y_sv_equal(w, &a, &b, eps, 0);
     }
     else if (strcmp(name, "yassert_sv_arr") == 0) {
       failure = y_value_array_equal(w, &a, &b, 0);
@@ -9013,7 +9390,7 @@ static int op_is_quiet(const char * name) {
   static const char * const names[] = {"elem", "gcs", "style", "sget", "sattr", "sprio", "sitem", "slen", "scss", "getattr", "hasattr", "classhas", "cmp", "not", "assert_equals", "assert_not_equals",
                                        "assert_true", "assert_false", "assert_in_array", "assert_approx_equals", "assert_greater_than", "assert_less_than", "assert_greater_than_equal",
                                        "assert_less_than_equal", "nread", "contains", "matches", "child", "nchildren", "qlen", "tcget", "ihget", "ohget", "tlnow", "cget", "clen", "carr", "carr2", "test",
-                                       "fail", "smeth", "sset", "ssetv", "sattrset", "scat", "isnan"};
+                                       "fail", "select", "smeth", "sset", "ssetv", "sattrset", "sattrsetv", "scat", "isnan"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
       return 1;
@@ -9464,6 +9841,32 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     if (s->node && !s->computed) { dirty_end(w, s->node); }
     return st == GTEXT_CSS_OK ? NULL : status_failure("style attribute", st);
   }
+  if (strcmp(name, "sattrsetv") == 0 || strcmp(name, "scsstextv") == 0) {
+    /* sattrsetv S NAME VALUE / scsstextv S VALUE: `style[name] = value` and `style.cssText = value` with a value that is a register (a string the library gave the page, which it writes back);
+       null is the empty string ([LegacyNullToEmptyString]) */
+    const int text = name[1] == 'c';
+    NEED(text ? 3 : 4);
+    STYLE(s, 1);
+    value a = operand(w, o->f[text ? 2 : 3], o->l[text ? 2 : 3], &ok);
+    size_t vn = 0;
+    char * vt = ok ? (a.kind == 'N' ? dups("") : js_to_string(&a, &vn)) : NULL;
+    value_free(&a);
+    if (!vt) {
+      *program_error = 1;
+      return fmt("%s: a value that the program did not make, or that is not one a string is made of", name);
+    }
+    GTEXT_CSS_Status st = GTEXT_CSS_OK;
+    if (text) {
+      st = gtext_cssom_decl_set_css_text(s->decl, vt, vn, NULL);
+    }
+    else if (gtext_cssom_decl_has_attribute(s->decl, o->f[2], o->l[2])) {
+      if (s->node && !s->computed) { dirty_begin(w); } else { w->stamp++; }
+      st = gtext_cssom_decl_idl_set(s->decl, o->f[2], o->l[2], vt, vn, NULL);
+      if (s->node && !s->computed) { dirty_end(w, s->node); }
+    }
+    free(vt);
+    return st == GTEXT_CSS_OK ? NULL : status_failure(text ? "cssText" : "style attribute", st);
+  }
   if (strcmp(name, "scsstext") == 0) {
     NEED(3);
     STYLE(s, 1);
@@ -9595,6 +9998,41 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   if (strcmp(name, "script") == 0) {
     return NULL;   /* where a script ends in the page: the replay of the oracle puts the ops of a script back where the script was */
   }
+  if (strcmp(name, "flushdoc") == 0) {
+    return flush_document(w);
+  }
+  if (strcmp(name, "csssupportsv") == 0) {
+    /* csssupportsv R A [B]: CSS.supports() with operands, some of them registers */
+    if (o->n != 3 && o->n != 4) {
+      *program_error = 1;
+      return dups("csssupportsv has the wrong number of fields");
+    }
+    value v[2];
+    char * text[2] = {NULL, NULL};
+    size_t length[2] = {0, 0};
+    for (size_t k = 0; k + 2 < o->n; k++) {
+      v[k] = operand(w, o->f[2 + k], o->l[2 + k], &ok);
+      text[k] = ok ? js_to_string(&v[k], &length[k]) : NULL;
+      if (ok) {
+        value_free(&v[k]);
+      }
+      if (!text[k]) {
+        free(text[0]);
+        *program_error = 1;
+        return dups("csssupportsv: a value that is not one a string is made of");
+      }
+    }
+    bool result = false;
+    const GTEXT_CSS_Status st = o->n == 3 ? gtext_css_conditions_supports_text(w->conditions, text[0], length[0], &result)
+                                          : gtext_css_conditions_supports(w->conditions, text[0], text[1], &result);
+    free(text[0]);
+    free(text[1]);
+    if (st != GTEXT_CSS_OK) {
+      return status_failure("CSS.supports", st);
+    }
+    put_reg(w, o->f[1], val('b', result ? "true" : "false", result ? 4 : 5));
+    return NULL;
+  }
   if (strcmp(name, "csssupports") == 0) {
     /* CSS.supports(conditionText) with one argument, CSS.supports(property, value) with two (the extra arguments of a call are ignored by the binding) */
     if (o->n != 3 && o->n != 4) {
@@ -9629,7 +10067,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   if (strcmp(name, "smeth") == 0) {
     /* smeth R A METHOD [ARG]: a method of String.prototype that the page calls on a string the library gave (`getComputedStyle(e).getPropertyValue('--x').trim()`): trim, trimStart, trimEnd,
        startsWith, endsWith, includes and indexOf (one argument, a string), and `length` (the number of UTF-16 code units) */
-    if (o->n < 4 || o->n > 5) {
+    if (o->n < 4 || o->n > (strcmp(o->f[3], "slice") == 0 ? 6 : 5)) {
       *program_error = 1;
       return dups("smeth has the wrong number of fields");
     }
@@ -9665,6 +10103,55 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         to = start;
       }
       put_reg(w, o->f[1], val('s', a.s + from, to - from));
+    }
+    else if (strcmp(m, "slice") == 0) {
+      /* `slice(start, end)` of ECMAScript, in UTF-16 code units: negative counts from the end, absent is the whole rest */
+      const long units = (long)utf16_units(a.s, a.n, a.n);
+      long at[2] = {0, units};
+      for (size_t k = 4; k < o->n && k < 6; k++) {
+        value b = operand(w, o->f[k], o->l[k], &ok);
+        if (!ok || b.kind != 'n') {
+          value_free(&a);
+          if (ok) {
+            value_free(&b);
+          }
+          *program_error = 1;
+          return dups("smeth slice: an argument that is not a number");
+        }
+        long v = (long)strtod(b.s, NULL);
+        value_free(&b);
+        v = v < 0 ? units + v : v;
+        at[k - 4] = v < 0 ? 0 : v > units ? units : v;
+      }
+      size_t from = 0, to = 0;
+      for (size_t i = 0; i <= a.n; i++) {
+        if (i < a.n && ((unsigned char)a.s[i] & 0xc0) == 0x80) {
+          continue;
+        }
+        const long u = (long)utf16_units(a.s, a.n, i);
+        if (u <= at[0]) {
+          from = i;
+        }
+        if (u <= at[1]) {
+          to = i;
+        }
+      }
+      put_reg(w, o->f[1], val('s', a.s + from, to > from ? to - from : 0));
+    }
+    else if (strcmp(m, "toLowerCase") == 0 || strcmp(m, "toUpperCase") == 0) {
+      /* of ASCII letters, which are the ones the pages' strings of CSS text hold; any other letter is not folded here */
+      char * folded = dupn(a.s, a.n);
+      for (size_t i = 0; i < a.n; i++) {
+        if ((unsigned char)folded[i] >= 0x80) {
+          free(folded);
+          value_free(&a);
+          *program_error = 1;
+          return dups("smeth: a case folding of a character outside ASCII is not made here");
+        }
+        folded[i] = (char)(m[2] == 'L' ? tolower((unsigned char)folded[i]) : toupper((unsigned char)folded[i]));
+      }
+      put_reg(w, o->f[1], val('s', folded, a.n));
+      free(folded);
     }
     else if (strcmp(m, "length") == 0) {
       char num[32];
@@ -9802,6 +10289,45 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     put_reg(w, o->f[1], take_string(w, norm, outn));
     return NULL;
   }
+  if (strcmp(name, "mfn") == 0) {
+    NEED(4);
+    value x = operand(w, o->f[3], o->l[3], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("mfn: an operand the program did not make");
+    }
+    const double v = x.kind == 'n' || x.kind == 's' ? strtod(x.s, NULL) : 0.0 / 0.0;
+    value_free(&x);
+    if (strcmp(o->f[2], "isInteger") == 0) {
+      const int res = v == v && v - v == 0.0 && v == floor(v);
+      put_reg(w, o->f[1], val('b', res ? "true" : "false", res ? 4 : 5));
+      return NULL;
+    }
+    double r = v;
+    if (strcmp(o->f[2], "round") == 0) {
+      r = v == v && v - v == 0.0 ? floor(v + 0.5) : v;
+    }
+    else if (strcmp(o->f[2], "floor") == 0) {
+      r = floor(v);
+    }
+    else if (strcmp(o->f[2], "ceil") == 0) {
+      r = ceil(v);
+    }
+    else if (strcmp(o->f[2], "abs") == 0) {
+      r = fabs(v);
+    }
+    else if (strcmp(o->f[2], "trunc") == 0) {
+      r = trunc(v);
+    }
+    else if (strcmp(o->f[2], "sign") == 0) {
+      r = v > 0 ? 1 : v < 0 ? -1 : v;
+    }
+    else if (strcmp(o->f[2], "sqrt") == 0) {
+      r = sqrt(v);
+    }
+    put_reg(w, o->f[1], y_num(r));
+    return NULL;
+  }
   if (strcmp(name, "cmp") == 0) {
     NEED(5);
     value a = operand(w, o->f[3], o->l[3], &ok), b;
@@ -9814,6 +10340,17 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       value_free(&a);
       *program_error = 1;
       return dups("cmp: an operand the program did not make");
+    }
+    if (strcmp(o->f[2], "lt") == 0 || strcmp(o->f[2], "gt") == 0 || strcmp(o->f[2], "le") == 0 || strcmp(o->f[2], "ge") == 0) {
+      /* a relational comparison of two numbers (a NaN is none of them) */
+      const double x = relational_number(w, &a), y = relational_number(w, &b);
+      const int lt = x < y, gt = x > y, le = x <= y, ge = x >= y;
+      const int res = o->f[2][0] == 'l' ? (o->f[2][1] == 't' ? lt : le) : (o->f[2][1] == 't' ? gt : ge);
+      put_reg(w, o->f[1], val('b', res ? "true" : "false", res ? 4 : 5));
+      inherit_taint(w, o->f[1], o->f[3], o->f[4]);
+      value_free(&a);
+      value_free(&b);
+      return NULL;
     }
     int eq = same(&a, &b);
     if ((o->f[2][0] == 'l') && !eq) {
@@ -9831,6 +10368,26 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     inherit_taint(w, o->f[1], o->f[3], o->f[4]);
     value_free(&a);
     value_free(&b);
+    return NULL;
+  }
+  if (strcmp(name, "select") == 0) {
+    /* select R TEST A B: `TEST ? A : B`, and `a || b`, `a && b`, where the test is a value the library gave */
+    NEED(5);
+    value c = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("select: an operand the program did not make");
+    }
+    const int truthy = c.kind == 'b' ? strcmp(c.s, "true") == 0 : c.kind == 's' ? c.n > 0 : c.kind == 'n' ? strtod(c.s, NULL) != 0 && strtod(c.s, NULL) == strtod(c.s, NULL) : c.kind == 'T';
+    value_free(&c);
+    const size_t chosen = truthy ? 3 : 4;
+    value v = operand(w, o->f[chosen], o->l[chosen], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("select: an operand the program did not make");
+    }
+    put_reg(w, o->f[1], v);
+    inherit_taint(w, o->f[1], o->f[2], o->f[chosen]);
     return NULL;
   }
   if (strcmp(name, "not") == 0) {
@@ -9884,7 +10441,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       if (same_as(&vals[0], &vals[1], 1)) {
         char g[400];
         fmt_value(&vals[0], g, sizeof g);
-        result = fmt("assert_not_equals: %sgot disallowed value %s", msg, g);
+        result = fmt("assert_not_equals: %s%sgot disallowed value %s", msg, *msg ? " " : "", g);
       }
     }
     else if ((strcmp(name, "assert_true") == 0 || strcmp(name, "assert_false") == 0) && nv == 1) {
@@ -9892,7 +10449,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       if (!(vals[0].kind == 'b' && (strcmp(vals[0].s, "true") == 0) == want)) {
         char g[400];
         fmt_value(&vals[0], g, sizeof g);
-        result = fmt("%s: %sexpected %s got %s", name, msg, want ? "true" : "false", g);
+        result = fmt("%s: %s%sexpected %s got %s", name, msg, *msg ? " " : "", want ? "true" : "false", g);
       }
     }
     else if (strcmp(name, "assert_in_array") == 0 && nv >= 2) {
@@ -9903,7 +10460,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       if (!found) {
         char g[400];
         fmt_value(&vals[0], g, sizeof g);
-        result = fmt("assert_in_array: %svalue %s not in array", msg, g);
+        result = fmt("assert_in_array: %s%svalue %s not in array", msg, *msg ? " " : "", g);
       }
     }
     else if (strcmp(name, "assert_approx_equals") == 0 && nv == 3) {
@@ -9913,7 +10470,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         for (int k = 0; k < 3; k++) {
           fmt_value(&vals[k], g[k], sizeof g[k]);
         }
-        result = fmt("assert_approx_equals: %sexpected %s +/- %s but got %s", msg, g[1], g[2], g[0]);
+        result = fmt("assert_approx_equals: %s%sexpected %s +/- %s but got %s", msg, *msg ? " " : "", g[1], g[2], g[0]);
       }
     }
     else if (nv == 2 && (strcmp(name, "assert_greater_than") == 0 || strcmp(name, "assert_less_than") == 0 || strcmp(name, "assert_greater_than_equal") == 0 ||
@@ -9929,7 +10486,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         fmt_value(&vals[0], g[0], sizeof g[0]);
         fmt_value(&vals[1], g[1], sizeof g[1]);
         const char * what = strcmp(name, "assert_greater_than") == 0 ? "greater than" : strcmp(name, "assert_less_than") == 0 ? "less than" : strcmp(name, "assert_greater_than_equal") == 0 ? "greater than or equal to" : "less than or equal to";
-        result = fmt("%s: %sexpected a number %s %s but got %s", name, msg, what, g[1], g[0]);
+        result = fmt("%s: %s%sexpected a number %s %s but got %s", name, msg, *msg ? " " : "", what, g[1], g[0]);
       }
     }
     else {
@@ -9969,7 +10526,7 @@ typedef struct {
   char * each_node, * each_list;
   /* `throws KIND NAME` ... `endthrows`: the ops between are the function of assert_throws_dom() or assert_throws_js(); the first failure among them is the exception, and the rest is skipped */
   int exp_active, exp_ignore;
-  char * exp_kind, * exp_name, * exp_msg;
+  char * exp_kind, * exp_name, * exp_msg, * exp_reg, * try_msg;   /* try_msg: what the last `try R` body threw, for `rethrow` */   /* `try R`: R receives whether the body threw */
 } program;
 
 /* ---- the document as a script sees it -------------------------------------------------------------------------------------------------- */
@@ -10092,6 +10649,12 @@ static int program_open(program * p, size_t extent) {
       }
       put_style(nw, s->name, d, s->computed, e ? e->node : NULL, s->elem_name, s->pseudo);
     }
+    /* the Typed OM objects of the earlier scripts are the page's still (a map names its style, which is carried above) */
+    nw->yents = ow->yents;
+    nw->nyents = ow->nyents;
+    nw->capyents = ow->capyents;
+    ow->yents = NULL;
+    ow->nyents = ow->capyents = 0;
     world_close(ow);
   }
   p->open = 1;
@@ -10151,6 +10714,8 @@ static void end_program(program * p) {
   p->exp_active = 0;
   free(p->exp_kind);
   free(p->exp_name);
+  free(p->exp_reg);
+  p->exp_reg = NULL;
   free(p->exp_msg);
   p->exp_kind = p->exp_name = p->exp_msg = NULL;
   if (p->open) {
@@ -10491,7 +11056,9 @@ int main(void) {
       if (p.gdepth > 0 && !p.gact[p.gdepth - 1]) {
         continue;
       }
-      if ((strcmp(o.f[0], "throws") == 0 && o.n == 3) || (strcmp(o.f[0], "try") == 0 && o.n == 1)) {
+      if ((strcmp(o.f[0], "throws") == 0 && o.n == 3) || (strcmp(o.f[0], "try") == 0 && (o.n == 1 || o.n == 2))) {
+        free(p.exp_reg);
+        p.exp_reg = strcmp(o.f[0], "try") == 0 && o.n == 2 ? dups(o.f[1]) : NULL;
         p.exp_active = 1;
         p.exp_ignore = !p.open || (p.in_test && p.t.failed && !p.in_cleanup);
         free(p.exp_kind);
@@ -10500,6 +11067,14 @@ int main(void) {
         p.exp_kind = dups(o.n == 3 ? o.f[1] : "any");
         p.exp_name = dups(o.n == 3 ? o.f[2] : "");
         p.exp_msg = NULL;
+        continue;
+      }
+      if (strcmp(o.f[0], "rethrow") == 0 && o.n == 1) {
+        /* the catch clause of a `try R` throws what the body threw: the test fails with it */
+        if (p.open && p.in_test && !p.t.failed && !p.in_cleanup && (p.gdepth == 0 || p.gact[p.gdepth - 1])) {
+          p.t.failed = 1;
+          p.t.message = dups(p.try_msg ? p.try_msg : "the exception of the try");
+        }
         continue;
       }
       if (strcmp(o.f[0], "endthrows") == 0 || strcmp(o.f[0], "endtry") == 0) {
@@ -10519,6 +11094,14 @@ int main(void) {
           else {
             free(result);
           }
+        }
+        if (p.exp_reg) {
+          const int threw = p.exp_active && !p.exp_ignore && p.exp_msg != NULL;
+          put_reg(&p.w, p.exp_reg, val('b', threw ? "true" : "false", threw ? 4 : 5));
+          free(p.try_msg);
+          p.try_msg = threw ? dups(p.exp_msg) : NULL;
+          free(p.exp_reg);
+          p.exp_reg = NULL;
         }
         p.exp_active = 0;
         free(p.exp_msg);

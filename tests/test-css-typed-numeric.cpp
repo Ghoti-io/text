@@ -393,6 +393,11 @@ TEST(TypedConvert, ToSumGivesOneUnitValueForEachUnit) {
   const char * bad[] = {"lemon"};
   const size_t blen[] = {5};
   EXPECT_EQ(gtext_typed_numeric_to_sum(mixed.v, bad, blen, 1, r.out()), GTEXT_CSS_E_SYNTAX);
+  // "Return a new CSSMathSum whose values is result": a sum has one type, so units that do not add (px and s) are a TypeError (the pinned toSum.tentative.html)
+  V px = unit(1, "px");
+  const char * apart[] = {"px", "s"};
+  const size_t alen[] = {2, 1};
+  EXPECT_EQ(gtext_typed_numeric_to_sum(px.v, apart, alen, 2, r.out()), TYPE_ERROR);
 }
 
 /* ---- serialization --------------------------------------------------------------------------------------------------------------------------------- */

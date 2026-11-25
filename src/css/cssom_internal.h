@@ -359,6 +359,11 @@ GTEXT_CSS_Status css_decl_block_from_function_declarations(css_core * core, cons
 /// Validate an element-owned declaration against its attribute (the start of every call that reads or edits it); a no-op for the others.
 GTEXT_CSS_Status css_decl_validate(GTEXT_CSSOM_Decl * decl);
 
+/// gtext_cssom_decl_set_property(), with `authored`: the value is the serialization of a Typed OM object (css_typed.h), which is kept as the object has it (a longhand's value is then
+/// not rewritten into its canonical form: `opacity` set to 3.14 percent stays `3.14%`) and reified as that object again.
+GTEXT_CSS_Status css_decl_set_property_as(GTEXT_CSSOM_Decl * decl, const char * name, size_t name_length, const char * value, size_t value_length,
+    const char * priority, size_t priority_length, bool authored, GTEXT_CSSOM_Outcome * outcome);
+
 /// What the cascade reads as an element's `style` attribute when the element has a declaration object (css_style.h, GTEXT_CSS_Style_Options::style_attribute_text). CSSOM writes the attribute
 /// with at most six decimals, and a browser keeps the number the page gave: the declaration object does too, and a style computed from the attribute's text alone loses it (a timing function
 /// of `cubic-bezier(0, 1.8333333333333333, 1, 1.8333333333333333)` is another curve at six decimals, and a width that was snapped to a pixel lands a millionth below it). `*text` is the

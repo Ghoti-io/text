@@ -48,7 +48,7 @@
  * value is `removeProperty`; a priority that is neither empty nor an ASCII case-insensitive `important` is ignored; an invalid value, and a value that contains
  * `!important`, is ignored with nothing changed. The value is parsed by gtext_css_parse_property_text(), the function the cascade uses; a registered custom
  * property's value is not validated at set time, as the specification says. A property the registry has but the library cannot judge (the properties of
- * GTEXT_CSS_E_UNSUPPORTED), and a shorthand it cannot split, is **kept as written** on a read (an opaque item of the block: in its place, with its importance, written back verbatim) and **reported** on a set, never guessed: the call returns GTEXT_CSS_E_UNSUPPORTED and the outcome names it.
+ * GTEXT_CSS_E_UNSUPPORTED), and a shorthand it cannot split, is **kept as written** on a read (an opaque item of the block: in its place, with its importance, written back verbatim) and **reported** on a set, never guessed: the call returns GTEXT_CSS_E_UNSUPPORTED and the outcome names it (a system font, `font: caption`, is the exception: it is kept as written by a set too).
  *
  * A shorthand expands through the registry's rules: a longhand already in the block is replaced **in place**, a new one is appended in the shorthand's order. A
  * mutation that leaves the affected declaration byte-identical (the same longhand value text and importance) is UNCHANGED: no version, no generation, no

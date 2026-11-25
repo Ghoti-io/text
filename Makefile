@@ -2721,8 +2721,12 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 # scored is listed (UNSCORED_COMPUTED), and the gate is made to fail (--controls). tools/conformance/run-css-computed.sh --regenerate writes the lists.
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
-CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=2428 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=9149 CSS_CSSOM_SCRIPT_MIN_PAGES=825 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=846 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=5369 \
+	CSS_CSSOM_SCRIPT_MIN_SCORED=21506 CSS_CSSOM_SCRIPT_MIN_PAGES=1180 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=859 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=3
+# What moved with the Typed OM property battery (the testsuite.js pages) and the interpreter's choices on values only the library has: the floors of scored tests and pages go UP, from 9,149 tests of
+# 825 pages to 21,506 of 1,180, and the scored fraction from 2,428 to 5,369 in ten thousand (the CSSOM touch pattern now takes the Typed OM pages). The layout ceiling goes up by 13, from 846 to
+# 859: every one of the thirteen is a test of a page that was not read before (UNSCORED_LAYOUT names its property), among them the three of anchor-typed-om.html and position-try-typed-om.html,
+# whose computed values hold anchor() or a position-try fallback and so need an anchor box. The user-agent-sheet ceiling goes down from 4 to 3; the defect ceiling stays 0.
 # What moved with the lists of the page's own elements (`document.querySelectorAll('div[data-name]')` is read from the markup while nothing has changed the tree, so a loop over it makes its tests when the
 # page is read) and the tree-scoped names of the other at-rules: the floors of scored tests and pages go UP, from 8,807 tests of 792 pages to 8,831 of 800 (css-mixins' function-shadow.html, -container.html
 # and function-definition-scope.html are read, and seven pages that loop over a list of elements, such as css-transitions' transition-base-response-003.html); the layout ceiling goes up by five, 840 to
