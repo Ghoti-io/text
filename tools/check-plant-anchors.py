@@ -52,6 +52,7 @@ LISTS = [
     ("tools/conformance/CSS_COMPUTED_PLANTS", "nfoc"),
     ("tools/conformance/CSS_CONDITIONS_PLANTS", "nfoc"),
     ("tools/conformance/CSS_CSSOM_PLANTS", "nfoc"),
+    ("tools/conformance/CSS_CSSOM_SCRIPT_PLANTS", "nfoc"),
     ("tools/conformance/CSS_PROPERTY_PLANTS", "nfoc"),
     ("tools/conformance/CSS_SELECTOR_CONFORMANCE_PLANTS", "nfoc"),
     ("tools/conformance/CSS_SELECTOR_DOM_PLANTS", "nfoc"),
@@ -102,6 +103,9 @@ def edits_of(path, old, new):
 
 
 def resolve(rel):
+    if rel == "runner:":
+        # the scoring interpreter's runner, which a plant of CSS_CSSOM_SCRIPT_PLANTS edits in a copy
+        return "tools/conformance/css_cssom_script_suite.c"
     for d in SRC_DIRS:
         if os.path.isfile(os.path.join(ROOT, d, rel)):
             return os.path.join(d, rel)
