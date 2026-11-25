@@ -280,11 +280,22 @@ TEST(TypedMap, Append) {
   EXPECT_EQ(m.all("transition-duration"), "[CSSUnitValue(1s), CSSUnitValue(2s), CSSUnitValue(3s)]");
   EXPECT_EQ(append(m, "width", {value(h(px(1)))}), "<TypeError>") << "not list-valued";
   EXPECT_EQ(append(m, "--foo", {text("a")}), "<TypeError>");
+  EXPECT_EQ(append(m, "transition-duration", {text("var(--a)")}), "<TypeError>") << "a var() among the values";
+  EXPECT_EQ(append(m, "transition-duration", {text("inherit")}), "<TypeError>") << "a CSS-wide keyword is the whole value";
+  V initial = nullptr;
+  ASSERT_EQ(gtext_typed_keyword_new(nullptr, "initial", 7, &initial), GTEXT_CSS_OK);
+  h(initial);
+  EXPECT_EQ(append(m, "transition-duration", {value(initial)}), "<TypeError>");
+  EXPECT_EQ(append(m, "transition-duration", {text("1s"), text("unset")}), "<TypeError>");
   EXPECT_EQ(append(m, "transition-duration", {value(h(unit(1, "deg")))}), "<TypeError>");
   EXPECT_EQ(m.all("transition-duration"), "[CSSUnitValue(1s), CSSUnitValue(2s), CSSUnitValue(3s)]");
   Map e("");
   EXPECT_EQ(append(e, "transition-duration", {value(h(unit(2, "s")))}), "ok") << "to a property that is not there";
   EXPECT_EQ(e.css(), "transition-duration: 2s;");
+  Map w("");
+  EXPECT_EQ(append(w, "transition-duration", {text("inherit")}), "<TypeError>") << "a wide keyword, where no value precedes it to refuse the list";
+  EXPECT_EQ(append(w, "transition-duration", {value(initial)}), "<TypeError>") << "the same, as a value";
+  EXPECT_EQ(w.css(), "");
   Map v("transition-duration: var(--d)");
   EXPECT_EQ(append(v, "transition-duration", {value(h(unit(1, "s")))}), "<TypeError>") << "a value with var()";
 }

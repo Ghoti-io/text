@@ -287,7 +287,7 @@ const css_tbl_compute gtext_css_tbl_compute[823] = {
   {2, 0, 0, 0, 0, 0, 0}, /* column-height */
   {4, 0, 3, 0, 0, 0, 0}, /* column-rule */
   {1, 0, 0, 0, 0, 0, 0}, /* column-rule-break */
-  {1, 0, 0, 0, 0, 0, 0}, /* column-rule-color */
+  {2, 0, 0, 0, 0, 0, 0}, /* column-rule-color */
   {4, 0, 3, 0, 0, 0, 0}, /* column-rule-inset */
   {4, 0, 2, 0, 0, 0, 0}, /* column-rule-inset-cap */
   {1, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-cap-end */
@@ -646,7 +646,7 @@ const css_tbl_compute gtext_css_tbl_compute[823] = {
   {2, 0, 0, 0, 0, 0, 0}, /* row-gap */
   {4, 0, 3, 0, 0, 0, 0}, /* row-rule */
   {1, 0, 0, 0, 0, 0, 0}, /* row-rule-break */
-  {1, 0, 0, 0, 0, 0, 0}, /* row-rule-color */
+  {2, 0, 0, 0, 0, 0, 0}, /* row-rule-color */
   {4, 0, 3, 0, 0, 0, 0}, /* row-rule-inset */
   {4, 0, 2, 0, 0, 0, 0}, /* row-rule-inset-cap */
   {1, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-cap-end */

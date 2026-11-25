@@ -129,6 +129,19 @@ const GTEXT_CSS_Status TYPE_ERROR = GTEXT_CSS_E_TYPE_ERROR;
 /* ---- CSSKeywordValue ------------------------------------------------------------------------------------------------------------------------------ */
 
 // "If |value| is the empty string, throw a TypeError."; the serialization of a keyword value is its value.
+// stylevalue-serialization/cssKeywordValue.tentative.html: "serializes to escaped strings" (CSS.escape(' Hello World'))
+TEST(TypedKeyword, ASerializationIsTheIdentifierItSpells) {
+  for (const auto & row : std::vector<std::pair<std::string, std::string>>{{" Hello World", "\\ Hello\\ World"}, {"3", "\\33 "}, {"auto", "auto"}, {"a-b_c", "a-b_c"}, {"--x", "--x"}, {"x\"y", "x\\\"y"}}) {
+    GTEXT_Typed_Value * k = nullptr;
+    ASSERT_EQ(gtext_typed_keyword_new(nullptr, row.first.data(), row.first.size(), &k), GTEXT_CSS_OK);
+    V keep(k);
+    EXPECT_EQ(str(keep), row.second) << row.first;
+    size_t n = 0;
+    const char * value = gtext_typed_keyword_value(k, &n);
+    EXPECT_EQ(std::string(value, n), row.first) << "the value is not escaped";
+  }
+}
+
 TEST(TypedKeyword, TheValueIsKeptAndAnEmptyOneIsATypeError) {
   GTEXT_Typed_Value * k = nullptr;
   ASSERT_EQ(gtext_typed_keyword_new(nullptr, "auto", 4, &k), GTEXT_CSS_OK);

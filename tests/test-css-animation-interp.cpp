@@ -326,6 +326,13 @@ TEST(CssAnimationInterpTransform, MatricesAreDecomposedAndRecomposed) {
 }
 
 /* Transforms 1: a pair that shares neither a name nor a primitive ends the pairing: what is left of each list becomes one matrix. Both browsers write the result as matrix3d(). */
+/* Transforms 1, "Interpolation of 2D matrices": two matrices that are not rotated both get the angle 360 ("don't rotate the long way around"), and the recomposition of 360 degrees is the identity rotation:
+   the numbers are exactly 0 and not the 1e-16 that cos and sin of 2*pi leave (the pinned transform-interpolation-computed-value.html expects `matrix(3, 0, 0, 4, 12, 20)`). */
+TEST(CssAnimationInterpTransform, TwoUnrotatedMatricesGiveExactZeros) {
+  EXPECT_EQ(tf("matrix(2, 0, 0, 2, 10, 30)", "matrix(4, 0, 0, 6, 14, 10)", 0.5), "matrix(3, 0, 0, 4, 12, 20)");
+  EXPECT_EQ(tf("matrix(1, 0, 0, 1, 0, 0)", "matrix(1, 0, 0, 1, 0, 0)", 0.25), "matrix(1, 0, 0, 1, 0, 0)");
+}
+
 TEST(CssAnimationInterpTransform, FunctionsThatShareNothingGoThroughMatrices) {
   nearly(tf("translateX(10px)", "rotate(90deg)", 0.5), "matrix3d", {0.70710678118, 0.70710678118, 0, 0, -0.70710678118, 0.70710678118, 0, 0, 0, 0, 1, 0, 5, 0, 0, 1});
   nearly(tf("rotate(45deg)", "translate(100px, 100px) rotate(1125deg)", 0.5), "matrix3d",

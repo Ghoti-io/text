@@ -734,7 +734,8 @@ static void component(text * t, const GTEXT_Typed_Value * c) {
   case GTEXT_TYPED_SCALE: {
     puts_(t, c->is_2d ? "scale(" : "scale3d(");
     bool same = false;
-    if (c->is_2d) {
+    if (c->is_2d && !c->from_cssom) {
+      /* the draft's rule for a value made by a constructor; a value of a declaration is written as the CSSOM writes it (`scale(1.5, 1.5)`, as the pinned transform-interpolation-computed-value.html has it) */
       gtext_typed_numeric_equals(c->items[0], &(GTEXT_Typed_Numberish){0, c->items[1]}, 1, &same);
     }
     args(t, c, 0, c->is_2d ? (same ? 1 : 2) : 3);

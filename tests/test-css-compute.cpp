@@ -296,6 +296,9 @@ TEST(CssCompute, ACalculationIsSimplifiedAndOneThatResolvesToAValueIsThatValue) 
 // CSSRGB, so the layer keeps no declared keyword for it. (Chromium 156 and Firefox 158 resolve the same way.)
 TEST(CssCompute, ANamedColorAndTransparentComputeToTheSrgbColorTheyName) {
   EXPECT_EQ(computed("", "color: red", "color"), "rgb(255, 0, 0)");
+  // the gap decoration colors are lists of colors, and the pin says "as specified" of them; Color 4 resolves every color at computed-value time (the pinned grid-gap-decorations-028.html expects rgb(0, 255, 0))
+  EXPECT_EQ(computed("", "column-rule-color: lime", "column-rule-color"), "rgb(0, 255, 0)");
+  EXPECT_EQ(computed("", "row-rule-color: lime", "row-rule-color"), "rgb(0, 255, 0)");
   EXPECT_EQ(computed("", "color: RebeccaPurple", "color"), "rgb(102, 51, 153)");
   EXPECT_EQ(computed("", "background-color: transparent", "background-color"), "rgba(0, 0, 0, 0)");
   EXPECT_EQ(computed("", "background-color: currentcolor", "background-color"), "currentcolor");

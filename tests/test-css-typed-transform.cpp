@@ -349,7 +349,7 @@ TEST(TypedTransform, ReifyTheTransformProperty) {
   EXPECT_EQ(reify_transform("translateY(1px)"), "CSSTransformValue(translate(0px, 1px))");
   EXPECT_EQ(reify_transform("translate3d(1px, 2%, 3px)"), "CSSTransformValue(translate3d(1px, 2%, 3px))");
   EXPECT_EQ(reify_transform("translateZ(1px)"), "CSSTransformValue(translate3d(0px, 0px, 1px))");
-  EXPECT_EQ(reify_transform("scale(2)"), "CSSTransformValue(scale(2))");
+  EXPECT_EQ(reify_transform("scale(2)"), "CSSTransformValue(scale(2, 2))") << "a value of a declaration is written as the CSSOM writes it: both factors";
   EXPECT_EQ(reify_transform("scale(2, 3)"), "CSSTransformValue(scale(2, 3))");
   EXPECT_EQ(reify_transform("scaleX(2)"), "CSSTransformValue(scale(2, 1))");
   EXPECT_EQ(reify_transform("scaleY(2)"), "CSSTransformValue(scale(1, 2))");
@@ -367,7 +367,7 @@ TEST(TypedTransform, ReifyTheTransformProperty) {
   EXPECT_EQ(reify_transform("skewY(90deg)"), "CSSTransformValue(skewY(90deg))");
   EXPECT_EQ(reify_transform("perspective(1px)"), "CSSTransformValue(perspective(1px))");
   EXPECT_EQ(reify_transform("perspective(none)"), "CSSTransformValue(perspective(none))");
-  EXPECT_EQ(reify_transform("translate(1px, 2px) rotate(90deg) scale(2)"), "CSSTransformValue(translate(1px, 2px) rotate(90deg) scale(2))");
+  EXPECT_EQ(reify_transform("translate(1px, 2px) rotate(90deg) scale(2)"), "CSSTransformValue(translate(1px, 2px) rotate(90deg) scale(2, 2))");
   EXPECT_EQ(reify_transform("translate(calc(1px + 2em), 0px)"), "CSSTransformValue(translate(calc(1px + 2em), 0px))");
 }
 

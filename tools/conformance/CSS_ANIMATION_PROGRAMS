@@ -11,3 +11,4 @@ shorthand	test-css-shorthand.cpp
 animprogress	test-anim-progress.cpp
 ranges	test-css-animation-ranges.cpp
 atrule	test-css-atrule.cpp
+animinterp	test-css-animation-interp.cpp

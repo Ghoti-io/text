@@ -453,6 +453,7 @@ static GTEXT_CSS_Status transform_function(const GTEXT_Allocator * a, const GTEX
   gtext_typed_release(one);
   gtext_typed_release(one2);
   if (st == GTEXT_CSS_OK) {
+    made->from_cssom = true;
     *out = made;
   }
   return st;

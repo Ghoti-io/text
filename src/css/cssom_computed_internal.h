@@ -151,6 +151,8 @@ bool css_computed_position_text(const struct GTEXT_CSSOM_Decl * decl, const char
 
 /// The first read or a later one found the pair moved: make the declarations again. A no-op for a declaration whose state is current.
 GTEXT_CSS_Status css_computed_refresh(struct GTEXT_CSSOM_Decl * decl);
+/// The computed style of a computed declaration's element, for computedStyleMap() (cssom_computed.c): one count for the caller, NULL when the element has none.
+GTEXT_CSS_Status css_computed_style_for(struct GTEXT_CSSOM_Decl * decl, GTEXT_CSS_Computed_Style ** out);
 
 /// A computed declaration is being freed.
 void css_computed_forget(struct GTEXT_CSSOM_Decl * decl);

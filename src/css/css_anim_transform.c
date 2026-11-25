@@ -873,10 +873,27 @@ static bool decompose2(const mat * in, dec2 * d) {
   return true;
 }
 
+/// The cosine and sine of an angle in degrees, exact at the multiples of 90 (cos(2*pi) in floating point is not the 1 and sin(2*pi) the 0 that 360 degrees are, and the 2D interpolation of two matrices that
+/// are not rotated gives them the angle 360 by the pseudo-code: the interpolated matrix of two scales would carry 1e-16 where both browsers write 0).
+static void cos_sin_deg(double deg, double * cs, double * sn) {
+  const double turns = deg / 90.0;
+  if (turns == gmath_floor(turns) && gmath_fabs(turns) < 1e9) {
+    const long q = (long)turns % 4;
+    const long k = q < 0 ? q + 4 : q;
+    static const double c[4] = {1.0, 0.0, -1.0, 0.0}, s[4] = {0.0, 1.0, 0.0, -1.0};
+    *cs = c[k];
+    *sn = s[k];
+    return;
+  }
+  const double a = deg2rad(deg);
+  *cs = gmath_cos(a);
+  *sn = gmath_sin(a);
+}
+
 static mat recompose2(const dec2 * d) {
   mat m = mat_identity();
-  const double a = deg2rad(d->angle);
-  const double cs = gmath_cos(a), sn = gmath_sin(a);
+  double cs, sn;
+  cos_sin_deg(d->angle, &cs, &sn);
   /* decompose2() removed the rotation by post-multiplying with its inverse, so the matrix of what is left, [m11 m21; m12 m22] (its columns are (m11, m12) and (m21, m22)), is post-multiplied with the
      rotation again: column 0 is cos * (m11, m12) + sin * (m21, m22), column 1 is -sin * (m11, m12) + cos * (m21, m22). The translation is recomposed as it was decomposed. */
   const double c0x = cs * d->m[0] + sn * d->m[2], c0y = cs * d->m[1] + sn * d->m[3];

@@ -1242,6 +1242,20 @@ static void sb_puts(sbuf * b, const char * s) {
   sb_put(b, s, strlen(s));
 }
 
+static GTEXT_Markup_Status sb_sink_write(void * user, const char * bytes, size_t len) {
+  sb_put((sbuf *)user, bytes, len);
+  return ((sbuf *)user)->oom ? GTEXT_MARKUP_E_OOM : GTEXT_MARKUP_OK;
+}
+
+/// "serialize a CSSKeywordValue": the draft returns the value as it is; the pinned cssKeywordValue.tentative.html expects the identifier it spells (`CSS.escape(' Hello World')`), and a value written
+/// as it is would not read back as the keyword it was (`3`, a space), which is what a CSSStyleValue that is set back into a property has to do.
+static void sb_identifier(sbuf * b, const char * s, size_t n) {
+  GTEXT_Markup_Sink sink = {sb_sink_write, b};
+  if (gtext_css_serialize_identifier(s, n, &sink) != GTEXT_CSS_OK) {
+    b->oom = true;
+  }
+}
+
 static void serialize_unit(const GTEXT_Typed_Value * v, sbuf * b) {
   char num[400];
   if (v->number != v->number) {
@@ -1375,7 +1389,10 @@ GTEXT_CSS_Status gtext_typed_to_string(const GTEXT_Typed_Value * value, char ** 
     return typed_color_serialize(value, out, length);
   }
   sbuf b = {&value->alloc, NULL, 0, 0, false};
-  if (value->kind == GTEXT_TYPED_KEYWORD || value->kind == GTEXT_TYPED_STYLE || value->kind == GTEXT_TYPED_IMAGE) {
+  if (value->kind == GTEXT_TYPED_KEYWORD) {
+    sb_identifier(&b, value->text, value->text_length);
+  }
+  else if (value->kind == GTEXT_TYPED_STYLE || value->kind == GTEXT_TYPED_IMAGE) {
     sb_put(&b, value->text, value->text_length);
   }
   else {

@@ -1253,6 +1253,73 @@ GTEXT_CSS_Status css_computed_refresh(GTEXT_CSSOM_Decl * d) {
   return st;
 }
 
+/// The computed style (not the resolved declarations: those are what getComputedStyle() reads) of the element and pseudo-element of a computed declaration, for `computedStyleMap()`: made as the refresh
+/// makes it, and given to the caller (one count). NULL, with GTEXT_CSS_OK, for an element that has no style (disconnected, not rendered, a pseudo-element the style does not have).
+static GTEXT_CSS_Status style_for_read(GTEXT_CSSOM_Decl * d, GTEXT_CSS_Computed_Style ** out) {
+  css_comp * c = d->comp;
+  css_core * core = d->obj.core;
+  *out = NULL;
+  if (!c || c->detached || c->empty || c->null_obj || !css_document_alive(core)) {
+    return GTEXT_CSS_OK;
+  }
+  css_cmps * cs = core->cs;
+  bool hook = false;
+  const uint64_t tree = css_core_tree_version(core, &hook);
+  bool cacheable = hook || core->tree_epoch > 0 || core->config.computed_trust_tree_changed;
+  const uint64_t time = timeline_version(core, &cacheable);
+  const GTEXT_CSS_Rule_Index * index = NULL;
+  GTEXT_CSS_Status st = css_index_current(core, &index);
+  if (st == GTEXT_CSS_OK) {
+    st = ensure_context(core, cs);
+  }
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  core->in_callback++;
+  sync_pair(core, cs, cacheable, tree, time);
+  st = ensure_match(core, cs);
+  GTEXT_CSS_Computed_Style * of_element = NULL;
+  GTEXT_CSS_Computed_Style * style = NULL;
+  if (st == GTEXT_CSS_OK) {
+    st = style_of(core, cs, index, c->element, &of_element);
+  }
+  if (st == GTEXT_CSS_OK && c->pseudo) {
+    st = pseudo_style_of(core, cs, index, c->element, of_element, c->pseudo, &style);
+    gtext_css_computed_free(of_element);
+  }
+  else {
+    style = of_element;
+  }
+  core->in_callback--;
+  if (st != GTEXT_CSS_OK) {
+    gtext_css_computed_free(style);
+    return st;
+  }
+  *out = style;
+  return GTEXT_CSS_OK;
+}
+
+GTEXT_CSS_Status css_computed_style_for(GTEXT_CSSOM_Decl * d, GTEXT_CSS_Computed_Style ** out) {
+  *out = NULL;
+  GTEXT_CSS_Status st = css_computed_refresh(d);
+  if (st != GTEXT_CSS_OK) {
+    return st;
+  }
+  css_core * core = d->obj.core;
+  core->computing++;
+  st = style_for_read(d, out);
+  if (--core->computing == 0) {
+    if (core->computed_teardown_pending) {
+      core->computed_teardown_pending = false;
+      css_computed_teardown(core);
+    }
+    if (core->cs && (core->cs->nreleased || core->cs->released_lost)) {
+      flush_released(core, core->cs);
+    }
+  }
+  return st;
+}
+
 /* ---- the entry points ----------------------------------------------------------------------------------------------------------------------------------- */
 
 /// "If pseudoElt is provided, is not the empty string, and starts with a colon, then: Parse pseudoElt as a <pseudo-element-selector>, and let type be the result. If type is failure,

@@ -263,6 +263,25 @@ static GTEXT_CSS_Status valid_text(const prop * p, const char * text, size_t len
   return st;
 }
 
+/// What append() refuses beside what set() does: a value with a var() (everything but the substitution is a token, no value), and a CSS-wide keyword (it is the whole value or nothing).
+static GTEXT_CSS_Status append_check(const prop * p, const GTEXT_Typed_Map_Arg * arg) {
+  if (arg->value) {
+    const GTEXT_Typed_Value * v = arg->value;
+    if (v->kind == GTEXT_TYPED_KEYWORD && gtext_css_wide_keyword_lookup(v->text, v->text_length) != GTEXT_CSS_WIDE_NONE) {
+      return GTEXT_CSS_E_TYPE_ERROR;
+    }
+    return GTEXT_CSS_OK;
+  }
+  GTEXT_Typed_Value ** list = NULL;
+  size_t n = 0;
+  GTEXT_CSS_Status st = reify_text(p, p->a, arg->text ? arg->text : "", arg->length, false, &list, &n);
+  if (st == GTEXT_CSS_OK && n && (list[0]->kind == GTEXT_TYPED_UNPARSED || (list[0]->kind == GTEXT_TYPED_KEYWORD && gtext_css_wide_keyword_lookup(list[0]->text, list[0]->text_length) != GTEXT_CSS_WIDE_NONE))) {
+    st = GTEXT_CSS_E_TYPE_ERROR;
+  }
+  gtext_typed_list_free(p->a, list, n);
+  return st;
+}
+
 /// "create an internal representation" for one value: its text. GTEXT_CSS_E_TYPE_ERROR for what the draft throws.
 static GTEXT_CSS_Status internal_text(const prop * p, const GTEXT_Typed_Map_Arg * arg, text_buf * out) {
   if (!arg->value) {
@@ -422,6 +441,9 @@ GTEXT_CSS_Status gtext_typed_map_append(GTEXT_CSSOM_Decl * decl, const char * pr
     if (is_unparsed_kind(values[i].value)) {
       st = GTEXT_CSS_E_TYPE_ERROR;
     }
+    else {
+      st = append_check(&p, &values[i]);
+    }
   }
   char * current = NULL;
   size_t current_length = 0;
@@ -475,21 +497,13 @@ GTEXT_CSS_Status gtext_typed_map_clear(GTEXT_CSSOM_Decl * decl) {
 
 /* ---- computedStyleMap() --------------------------------------------------------------------------------------------------------------------------- */
 
-/// The computed style behind a computed declaration (`getComputedStyle()`'s, gtext_cssom_computed_style()), refreshed; `*style` NULL when the element has none ("empty": disconnected, not rendered).
-static GTEXT_CSS_Status computed_style(GTEXT_CSSOM_Decl * decl, const GTEXT_CSS_Computed_Style ** style) {
+/// The computed style of the element of a computed declaration (`getComputedStyle()`'s, gtext_cssom_computed_style()), made now; `*style` is NULL when the element has none ("empty": disconnected, not
+/// rendered). The caller frees it with gtext_css_computed_free().
+static GTEXT_CSS_Status computed_style(GTEXT_CSSOM_Decl * decl, GTEXT_CSS_Computed_Style ** style) {
   if (!decl || !style || gtext_cssom_decl_owner(decl) != GTEXT_CSSOM_DECL_COMPUTED) {
     return GTEXT_CSS_E_INVALID;
   }
-  *style = NULL;
-  bool empty = true;
-  const GTEXT_CSS_Status st = gtext_cssom_computed_is_empty(decl, &empty);
-  if (st != GTEXT_CSS_OK) {
-    return st;
-  }
-  if (!empty && decl->comp && decl->comp->rec) {
-    *style = decl->comp->rec->style;
-  }
-  return GTEXT_CSS_OK;
+  return css_computed_style_for(decl, style);
 }
 
 static const char * computed_name(const prop * p, GTEXT_CSS_Property_Id * id) {
@@ -528,7 +542,7 @@ GTEXT_CSS_Status gtext_typed_computed_get_all(const GTEXT_Allocator * allocator,
   if (st != GTEXT_CSS_OK) {
     return st;
   }
-  const GTEXT_CSS_Computed_Style * style = NULL;
+  GTEXT_CSS_Computed_Style * style = NULL;
   st = computed_style(decl, &style);
   if (st == GTEXT_CSS_OK && style) {
     const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
@@ -574,6 +588,7 @@ GTEXT_CSS_Status gtext_typed_computed_get_all(const GTEXT_Allocator * allocator,
       }
     }
   }
+  gtext_css_computed_free(style);
   prop_free(&p);
   return st;
 }
@@ -626,9 +641,10 @@ GTEXT_CSS_Status gtext_typed_computed_keys(const GTEXT_Allocator * allocator, GT
   }
   *out = NULL;
   *count = 0;
-  const GTEXT_CSS_Computed_Style * style = NULL;
+  GTEXT_CSS_Computed_Style * style = NULL;
   GTEXT_CSS_Status st = computed_style(decl, &style);
   if (st != GTEXT_CSS_OK || !style) {
+    gtext_css_computed_free(style);
     return st;
   }
   const GTEXT_Allocator * a = allocator ? allocator : gtext_allocator_default();
@@ -637,6 +653,7 @@ GTEXT_CSS_Status gtext_typed_computed_keys(const GTEXT_Allocator * allocator, GT
   size_t cap = gtext_css_registry_property_count(registry) + customs + 1;
   char ** keys = gtext_allocator_calloc(a, cap, sizeof *keys);
   if (!keys) {
+    gtext_css_computed_free(style);
     return GTEXT_CSS_E_OOM;
   }
   size_t n = 0;
@@ -679,6 +696,7 @@ GTEXT_CSS_Status gtext_typed_computed_keys(const GTEXT_Allocator * allocator, GT
       qsort(keys + first_custom, n - first_custom, sizeof *keys, key_order);
     }
   }
+  gtext_css_computed_free(style);
   if (st != GTEXT_CSS_OK) {
     gtext_typed_keys_free(a, keys, n);
     return st;

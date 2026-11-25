@@ -42,6 +42,7 @@ struct GTEXT_Typed_Value {
   char * text;                       ///< `CSSKeywordValue.value`; the serialization of a plain CSSStyleValue.
   char * property;                   ///< A plain CSSStyleValue: its associated property.
   bool is_2d;                        ///< A transform component: `is2D`.
+  bool from_cssom;                   ///< A value reified from a declaration, not made by a constructor: it serializes as the CSSOM writes its value where the draft's constructor rules differ.
   double * matrix;                   ///< A `CSSMatrixComponent`: sixteen numbers in DOMMatrix order.
   size_t text_length;
   GTEXT_Typed_Value ** items;        ///< The operands of a math value.
