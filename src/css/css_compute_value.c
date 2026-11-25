@@ -392,6 +392,30 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
         return cs;
       }
     }
+    else if (c->kind == GTEXT_CSS_COLOR_FUNCTION && c->origin) {
+      /* a relative color that stays a function (its origin has a `currentcolor` that is the element's, Color 5, 10.2) keeps what the environment already says: the scheme's side of every
+         `light-dark()` of the origin, and a calculation that needs nothing of the origin as the number it is */
+      char * resolved = NULL;
+      size_t rn = 0;
+      char * plain = NULL;
+      size_t pn = 0;
+      cs = css_color_resolved_text(&cx, c, &resolved, &rn);
+      if (cs == GTEXT_CSS_OK) {
+        cs = css_color_serialize_to(c, &st->cc->alloc, (size_t)64 << 20, &plain, &pn);
+      }
+      bool made = false;
+      if (cs == GTEXT_CSS_OK && (rn != pn || memcmp(resolved, plain, rn) != 0)) {
+        cs = color_from_text(w, src, resolved, rn, NULL, out, changed, &made);
+        if (cs == GTEXT_CSS_OK && made) {
+          out->flags |= GTEXT_CSS_VFLAG_COLOR_UNRESOLVED;
+        }
+      }
+      gtext_allocator_free(&st->cc->alloc, resolved);
+      gtext_allocator_free(&st->cc->alloc, plain);
+      if (cs != GTEXT_CSS_OK || made) {
+        return cs == GTEXT_CSS_E_OOM ? css_st_fail(st, cs, NULL, NULL) : cs;
+      }
+    }
   }
   const bool needs = c->kind == GTEXT_CSS_COLOR_MIX || c->kind == GTEXT_CSS_COLOR_CONTRAST || c->kind == GTEXT_CSS_COLOR_ALPHA ||
       c->kind == GTEXT_CSS_COLOR_DEVICE_CMYK || (c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED)) ||
@@ -449,7 +473,7 @@ static GTEXT_CSS_Status leaf_color(cv_walk * w, const GTEXT_CSS_Value * src, GTE
     size_t t = 0;
     int palette[3];
     const bool system = c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED;
-    if (system && (!env_system_palette(st->env) || !css_color_system_default(c->name.data, c->name.length, palette))) {
+    if (system && (!env_system_palette(st->env) || !css_color_system_default(c->name.data, c->name.length, css_st_used_scheme(st) == GTEXT_CSS_SCHEME_DARK, palette))) {
       goto no_srgb_color;
     }
     if (c->keyword == GTEXT_CSS_COLOR_KW_TRANSPARENT || (!system && c->component_count != 3)) {

@@ -65,7 +65,7 @@ typedef struct {
   bool (*unit_size)(void * user, GTEXT_CSS_Unit unit, double * canonical);
   /// A color the library cannot compute (a system color, `device-cmyk()`, `color()` with a custom space): its sRGB value (0 to 255, alpha 0 to 1), or false.
   bool (*resolve)(void * user, const GTEXT_CSS_Color * color, double rgba[4]);
-  bool system_palette;               ///< A system color that `resolve` did not resolve is the color of the default light palette (css_color_system_default()).
+  bool system_palette;               ///< A system color that `resolve` did not resolve is the color of the default palette of the color scheme (css_color_system_default()).
   /// The value of `sibling-index()` (`index`) or `sibling-count()` in a channel's calculation for the element being computed, or false: this environment cannot count the tree
   /// (the color then stays as written). NULL counts nothing.
   bool (*tree_count)(void * user, bool index, double * value);
@@ -78,6 +78,11 @@ typedef struct {
  * GTEXT_CSS_OK, GTEXT_CSS_E_OOM.
  */
 GTEXT_INTERNAL_API GTEXT_CSS_Status css_color_compute(css_color_ctx * ctx, const GTEXT_CSS_Color * color, css_cc_value * out, bool * done);
+
+/// The text of a color that cannot be computed to an absolute one here (a `currentcolor` that depends on the element, kept so that it is inherited as the keyword), with what the environment
+/// can already say written in: every `light-dark()` is the color of the scheme, and a calculation in a channel that needs nothing of the origin (`sibling-index()`, a length) is a number
+/// (Color 5, 10.2: "the computed value is the Relative Color Syntax function with the origin <color> parameter resolved"). `*text` is from the context's allocator; the caller frees it.
+GTEXT_INTERNAL_API GTEXT_CSS_Status css_color_resolved_text(css_color_ctx * ctx, const GTEXT_CSS_Color * color, char ** text, size_t * length);
 
 /// The most bytes css_color_value_text() writes.
 #define CSS_CC_TEXT_MAX 640

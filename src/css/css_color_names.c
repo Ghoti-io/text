@@ -275,7 +275,7 @@ bool css_color_named_lookup(const char * name, size_t length, uint32_t * rgb, co
 /// The default light palette of the system colors, used when the caller gives no `resolve_color` callback or its callback declines (Color 4, 4.1: "For system colors, the computed and used
 /// value is the corresponding color in its color space"; which color that is is the user agent's, and "User agents may ... elect to return fixed values"). Chromium 156 and Firefox 158
 /// answer the same for twelve of them, which are these; for the seven that they answer differently (ButtonBorder, ButtonFace, ActiveText, GrayText, Highlight, SelectedItem and AccentColor)
-/// these are Firefox's, which are opaque. The scheme and forced colors are not read: a caller that has them gives a callback.
+/// these are Firefox's, which are opaque. Forced colors are not read: a caller that has them gives a callback.
 static const struct {
   const char * name;
   uint8_t r, g, b;
@@ -301,6 +301,34 @@ static const struct {
   {"visitedtext", 85, 26, 139},
 };
 
+/// The dark palette, for an element whose color scheme is dark (Color Adjust 1, 2.4: the element's color scheme "affects ... the default colors of ... system colors"). Measured in both
+/// browsers with `color-scheme: dark` on the element: they answer alike for AccentColorText, Mark and MarkText only; for the others these are Firefox's (Chromium's differ in every
+/// one, as it does in the light palette for seven). Firefox's Highlight is translucent (alpha 0.306); the palette is opaque, so it is that color without the alpha.
+static const struct {
+  const char * name;
+  uint8_t r, g, b;
+} SYSTEM_DARK[] = {
+  {"accentcolor", 0, 96, 223},
+  {"accentcolortext", 255, 255, 255},
+  {"activetext", 255, 102, 102},
+  {"buttonborder", 148, 146, 151},
+  {"buttonface", 43, 42, 51},
+  {"buttontext", 251, 251, 254},
+  {"canvas", 28, 27, 34},
+  {"canvastext", 251, 251, 254},
+  {"field", 43, 42, 51},
+  {"fieldtext", 251, 251, 254},
+  {"graytext", 117, 116, 122},
+  {"highlight", 0, 221, 255},
+  {"highlighttext", 0, 0, 0},
+  {"linktext", 0, 202, 219},
+  {"mark", 255, 255, 0},
+  {"marktext", 0, 0, 0},
+  {"selecteditem", 0, 221, 255},
+  {"selecteditemtext", 43, 42, 51},
+  {"visitedtext", 255, 173, 255},
+};
+
 /// What a deprecated system color computes to (Color 4, "Deprecated System Colors": "Computes to the color of ...").
 static const struct {
   const char * name;
@@ -314,7 +342,7 @@ static const struct {
   {"window", "canvas"},                 {"windowframe", "buttonborder"},     {"windowtext", "canvastext"},
 };
 
-bool css_color_system_default(const char * lower, size_t length, int rgb[3]) {
+bool css_color_system_default(const char * lower, size_t length, bool dark, int rgb[3]) {
   char word[32];
   if (length == 0 || length >= sizeof word) {
     return false;
@@ -323,14 +351,16 @@ bool css_color_system_default(const char * lower, size_t length, int rgb[3]) {
   word[length] = '\0';
   for (size_t i = 0; i < sizeof DEPRECATED_SAME_AS / sizeof DEPRECATED_SAME_AS[0]; i++) {
     if (strcmp(word, DEPRECATED_SAME_AS[i].name) == 0) {
-      return css_color_system_default(DEPRECATED_SAME_AS[i].same_as, strlen(DEPRECATED_SAME_AS[i].same_as), rgb);
+      return css_color_system_default(DEPRECATED_SAME_AS[i].same_as, strlen(DEPRECATED_SAME_AS[i].same_as), dark, rgb);
     }
   }
-  for (size_t i = 0; i < sizeof SYSTEM_LIGHT / sizeof SYSTEM_LIGHT[0]; i++) {
+  _Static_assert(sizeof SYSTEM_LIGHT / sizeof SYSTEM_LIGHT[0] == sizeof SYSTEM_DARK / sizeof SYSTEM_DARK[0], "the two palettes name the same colors in the same order");
+  const size_t count = sizeof SYSTEM_LIGHT / sizeof SYSTEM_LIGHT[0];
+  for (size_t i = 0; i < count; i++) {
     if (strcmp(word, SYSTEM_LIGHT[i].name) == 0) {
-      rgb[0] = SYSTEM_LIGHT[i].r;
-      rgb[1] = SYSTEM_LIGHT[i].g;
-      rgb[2] = SYSTEM_LIGHT[i].b;
+      rgb[0] = dark ? SYSTEM_DARK[i].r : SYSTEM_LIGHT[i].r;
+      rgb[1] = dark ? SYSTEM_DARK[i].g : SYSTEM_LIGHT[i].g;
+      rgb[2] = dark ? SYSTEM_DARK[i].b : SYSTEM_LIGHT[i].b;
       return true;
     }
   }

@@ -57,14 +57,27 @@ GTEXT_CSS_Status css_color_build(css_arena * arena, const GTEXT_Allocator * scra
     size_t max_nesting, size_t max_math_depth, size_t max_math_nodes, GTEXT_CSS_Color ** out, bool * valid, size_t * work,
     size_t * nodes, GTEXT_CSS_Span * where);
 
+/// What a serialization of a color computed in an environment does besides writing it as written: `pick` is 0 or 1 to write the light or the dark color of every `light-dark()` (-1 writes it as
+/// written), and `number` is asked for the value of each calculation in a channel: a true answer writes that number in its place (a calculation of an environment that has no channel keyword left,
+/// such as `sibling-index()`), false writes it as written.
+typedef struct {
+  int pick;
+  bool (*number)(void * user, const GTEXT_CSS_Color_Component * channel, double * value);
+  void * user;
+} css_ser_opts;
+
+/// css_color_serialize_to() with options (NULL: none).
+GTEXT_CSS_Status css_color_serialize_opts_to(const GTEXT_CSS_Color * color, const GTEXT_Allocator * alloc, size_t max_bytes, const css_ser_opts * opts, char ** out,
+    size_t * out_len);
+
 /// Serialize a color into a new buffer (NUL-terminated, from `alloc`).
 GTEXT_CSS_Status css_color_serialize_to(const GTEXT_CSS_Color * color, const GTEXT_Allocator * alloc, size_t max_bytes,
     char ** out, size_t * out_len);
 
 /// A named color: its value as 0xRRGGBB and its canonical (lower case) spelling.
 bool css_color_named_lookup(const char * name, size_t length, uint32_t * rgb, const char ** canonical);
-/// The default light palette color of a system or deprecated system color given in lower case (see css_color_names.c): r, g, b in 0 to 255; false for any other word.
-bool css_color_system_default(const char * lower, size_t length, int rgb[3]);
+/// The default palette color (light, or dark for a dark color scheme) of a system or deprecated system color given in lower case (see css_color_names.c): r, g, b in 0 to 255; false for any other word.
+bool css_color_system_default(const char * lower, size_t length, bool dark, int rgb[3]);
 /// 1 for a system color, 2 for a deprecated one, 0 for neither; `lower` (of `cap` bytes) receives the keyword in lower case.
 int css_color_system_lookup(const char * name, size_t length, char * lower, size_t cap);
 

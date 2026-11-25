@@ -390,6 +390,25 @@ TEST(CssCompute, ASystemColorIsTheColorOfTheDefaultLightPaletteWhereTheEnvironme
   EXPECT_EQ(computed("", "background-color: Canvas", "background-color", &env), "rgb(255, 255, 255)");
 }
 
+// Color Adjust 1, 2.4: the element's color scheme picks the palette, and the system color is resolved where it is computed, so a child of another scheme that inherits it keeps the parent's color
+// where one that is given the keyword gets its own. The dark values are Firefox 158's, but for AccentColorText, Mark and MarkText, on which the two browsers agree.
+TEST(CssCompute, ASystemColorTakesThePaletteOfTheColorSchemeOfTheElementItIsComputedOn) {
+  GTEXT_CSS_Environment env = gtext_css_environment_default();
+  env.system_color_palette = true;
+  run_cases({
+    {"", "color-scheme: dark; color: Canvas", "color", "rgb(28, 27, 34)"},
+    {"", "color-scheme: dark; color: CanvasText", "color", "rgb(251, 251, 254)"},
+    {"", "color-scheme: dark; color: Menu", "color", "rgb(28, 27, 34)"},
+    {"", "color-scheme: dark; color: LinkText", "color", "rgb(0, 202, 219)"},
+    {"", "color-scheme: dark; color: HighlightText", "color", "rgb(0, 0, 0)"},
+    {"", "color-scheme: dark; color: Mark", "color", "rgb(255, 255, 0)"},
+    {"", "color-scheme: light; color: Canvas", "color", "rgb(255, 255, 255)"},
+    {"color: Menu; color-scheme: light", "color-scheme: dark; color: inherit", "color", "rgb(255, 255, 255)"},
+    {"color: Menu; color-scheme: light", "color-scheme: dark; color: Menu", "color", "rgb(28, 27, 34)"},
+    {"", "color-scheme: dark; background-color: color-mix(in srgb, Canvas, Canvas)", "background-color", "color(srgb 0.109804 0.105882 0.133333)"},
+  }, &env);
+}
+
 TEST(CssCompute, ARelativeUrlIsResolvedAgainstTheBaseAndAFragmentIsNot) {
   GTEXT_CSS_Environment env = gtext_css_environment_default();
   env.base_url = "http://example.com/a/b/c.css?q#f";

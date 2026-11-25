@@ -405,10 +405,10 @@ static GTEXT_CSS_Status eval_leaf(walk * w, const color_t * c, bool inside_mix, 
       *ok = true;
     }
   }
-  /* a system color nobody resolved is the color of the default light palette (css_color_system_default()) */
+  /* a system color nobody resolved is the color of the default palette (css_color_system_default()) */
   int palette[3];
   if (!*ok && ctx->system_palette && c->kind == GTEXT_CSS_COLOR_KEYWORD && (c->keyword == GTEXT_CSS_COLOR_KW_SYSTEM || c->keyword == GTEXT_CSS_COLOR_KW_DEPRECATED) &&
-      css_color_system_default(c->name.data, c->name.length, palette)) {
+      css_color_system_default(c->name.data, c->name.length, ctx->scheme == GTEXT_CSS_SCHEME_DARK, palette)) {
     out->cs.space = GTEXT_CSS_SPACE_SRGB;
     for (int k = 0; k < 3; k++) {
       out->cs.c[k] = palette[k] / 255.0;
@@ -881,4 +881,21 @@ GTEXT_CSS_Status gtext_css_color_compute_text(const GTEXT_CSS_Color * color, boo
   css_cs written;
   *length = css_color_value_text(&v, out, &written);
   return GTEXT_CSS_OK;
+}
+
+static bool resolved_number(void * user, const GTEXT_CSS_Color_Component * channel, double * value) {
+  walk w;
+  memset(&w, 0, sizeof w);
+  w.ctx = user;
+  bool none = false, ok = false;
+  const GTEXT_CSS_Status st = comp_value(&w, channel, 1.0, NULL, value, &none, &ok);
+  return st == GTEXT_CSS_OK && ok && !none && *value - *value == 0.0;
+}
+
+GTEXT_CSS_Status css_color_resolved_text(css_color_ctx * ctx, const GTEXT_CSS_Color * color, char ** text, size_t * length) {
+  css_ser_opts opts;
+  opts.pick = ctx->scheme == GTEXT_CSS_SCHEME_DARK ? 1 : 0;
+  opts.number = resolved_number;
+  opts.user = ctx;
+  return css_color_serialize_opts_to(color, ctx->alloc, (size_t)64 << 20, &opts, text, length);
 }

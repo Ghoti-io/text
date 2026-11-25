@@ -46,6 +46,7 @@ typedef struct {
   char * data;
   size_t len, cap, max;
   GTEXT_CSS_Status status;
+  const css_ser_opts * opts;
 } obuf;
 
 /// Round to a double (see css_units.c): the same bits where intermediates are kept wider (x87).
@@ -141,8 +142,13 @@ static bool put_channel(obuf * b, const comp_t * c, double ref) {
   switch (c->kind) {
   case GTEXT_CSS_COMP_NONE:
     return puts_(b, "none");
-  case GTEXT_CSS_COMP_MATH:
+  case GTEXT_CSS_COMP_MATH: {
+    double v;
+    if (b->opts && b->opts->number && b->opts->number(b->opts->user, c, &v)) {
+      return put_num(b, v);
+    }
     return put_math(b, c);
+  }
   case GTEXT_CSS_COMP_SYMBOL:
     return put_ident(b, c->text.data, c->text.length);
   case GTEXT_CSS_COMP_PERCENT:
@@ -618,6 +624,9 @@ static bool ser_one(obuf * b, const color_t * c, const char * const * kid_text, 
   case GTEXT_CSS_COLOR_MIX:
     return ser_mix(b, c, kid_text);
   case GTEXT_CSS_COLOR_LIGHT_DARK:
+    if (b->opts && b->opts->pick >= 0 && b->opts->pick <= 1) {
+      return puts_(b, kid_text[b->opts->pick]);
+    }
     return puts_(b, "light-dark(") && puts_(b, kid_text[0]) && puts_(b, ", ") && puts_(b, kid_text[1]) && puts_(b, ")");
   case GTEXT_CSS_COLOR_CONTRAST:
     return puts_(b, "contrast-color(") && puts_(b, kid_text[0]) && puts_(b, ")");
@@ -656,6 +665,11 @@ static const color_t * kid_at(const color_t * c, size_t i) {
 }
 
 GTEXT_CSS_Status css_color_serialize_to(const GTEXT_CSS_Color * color, const GTEXT_Allocator * alloc, size_t max_bytes, char ** out,
+    size_t * out_len) {
+  return css_color_serialize_opts_to(color, alloc, max_bytes, NULL, out, out_len);
+}
+
+GTEXT_CSS_Status css_color_serialize_opts_to(const GTEXT_CSS_Color * color, const GTEXT_Allocator * alloc, size_t max_bytes, const css_ser_opts * opts, char ** out,
     size_t * out_len) {
   GTEXT_CSS_Status st = GTEXT_CSS_OK;
   snode * nodes = NULL;
@@ -735,6 +749,7 @@ GTEXT_CSS_Status css_color_serialize_to(const GTEXT_CSS_Color * color, const GTE
     memset(&b, 0, sizeof b);
     b.alloc = a;
     b.max = max_bytes;
+    b.opts = opts;
     const bool ok = ser_one(&b, c, kt, nodes[i].origin);
     gtext_allocator_free(&a, kt);
     if (!ok) {

@@ -128,6 +128,16 @@ TEST(TypedComputed, ValuesAreComputedNotResolved) {
   EXPECT_EQ(tget(d.d, "z-index"), "CSSKeywordValue(auto)") << "an initial value is a computed value";
 }
 
+// css-color/relative-color-with-system-color.html. Color 5, 10.2: a relative color that uses currentcolor computes to the function with its origin resolved, so that a child inherits the
+// keyword; the resolved origin has the scheme's side of a light-dark(), and a calculation that needs nothing of the origin is a number.
+TEST(TypedComputed, ARelativeColorOfCurrentcolorKeepsItsFunctionWithTheOriginResolved) {
+  Cs m("<!DOCTYPE html><html><head><style>#t{background-color:hsl(from light-dark(currentColor, red) h s calc(32 + l))} #u{background-color:hsl(from light-dark(currentColor, red) h s sibling-index())}"
+       " #v{color-scheme:dark;background-color:hsl(from light-dark(currentColor, red) h s l)}</style></head><body><div id=t></div><div id=u></div><div id=v></div></body></html>");
+  EXPECT_EQ(tget(m.computed("#t").d, "background-color"), "CSSStyleValue(hsl(from currentcolor h s calc(32 + l)))");
+  EXPECT_EQ(tget(m.computed("#u").d, "background-color"), "CSSStyleValue(hsl(from currentcolor h s 2))") << "the second child of the body";
+  EXPECT_EQ(tget(m.computed("#v").d, "background-color"), "CSSStyleValue(color(srgb 1 0 0))") << "the dark side has no currentcolor left, so it is the absolute color";
+}
+
 // get-shorthand.html, getAll-shorthand.html, has.tentative.html
 TEST(TypedComputed, ShorthandsAndHas) {
   Cs m(kPage);
