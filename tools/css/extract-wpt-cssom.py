@@ -1218,11 +1218,12 @@ def scan_page(wpt, rel, programs, unextracted):
     return True
 
 
-# Pages that read a computed value through Typed OM (the evaluator reads them now) and whose other expectations the library does not meet yet: they are held back, counted under the reason `typed-om`, so
-# that what they need is a list and not a set of defects of this stage. css-color/system-color-compute.html and relative-color-with-system-color.html: a system color that is inherited keeps its keyword
-# while its own is resolved against the element's color-scheme (Color 4, 4.1), and a relative color of a system color is resolved at computed-value time (notes/text/OPEN-WORK.md);
-# css-values/calc-size/animation/calc-size-interpolation-expansion.html: the interpolation of `calc-size()` expands and combines the operands as css-values-5 says, which the library does not do.
-HELD_BACK_TYPED_OM = {'css/css-color/system-color-compute.html', 'css/css-color/relative-color-with-system-color.html', 'css/css-values/calc-size/animation/calc-size-interpolation-expansion.html'}
+# Pages that read a computed value through Typed OM (the evaluator reads them) and that stay unread because what they expect cannot be built from a pinned draft:
+# css-values/calc-size/animation/calc-size-interpolation-expansion.html expects the text Chromium writes for the interpolation of `calc-size()` ("0px + (0.25 * size)", "20px + size": the
+# order and the grouping of the terms), and its own comment says "it's also likely that some of the details tested here are not fully specified". `calc-size()` and its interpolation are
+# Sizing 4's, which is not among the pinned drafts (tools/css/DRAFTS_SHA256), and Values 5 only says it moved there; with no served text to follow, the library keeps the interpolation of
+# `calc-size()` discrete rather than guess a form. The page is counted under the reason `typed-om`, so that it stays a list and not a set of defects.
+HELD_BACK_TYPED_OM = {'css/css-values/calc-size/animation/calc-size-interpolation-expansion.html'}
 
 
 def interpret_page(wpt, rel, text, unextracted):

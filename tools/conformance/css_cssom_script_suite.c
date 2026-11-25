@@ -477,6 +477,21 @@ static bool runner_resolve_color(void * user, const GTEXT_CSS_Color * color, GTE
   }
   w[color->name.length] = '\0';
   const bool dark = scheme == GTEXT_CSS_SCHEME_DARK;
+  /* a deprecated system color "computes to the color of" a modern one (Color 4, Deprecated System Colors); Chromium 156 answers each of the twenty-three with that color's value in both schemes */
+  static const char * const deprecated[][2] = {
+      {"activeborder", "buttonborder"}, {"activecaption", "canvas"}, {"appworkspace", "canvas"}, {"background", "canvas"}, {"buttonhighlight", "buttonface"},
+      {"buttonshadow", "buttonface"}, {"captiontext", "canvastext"}, {"inactiveborder", "buttonborder"}, {"inactivecaption", "canvas"}, {"inactivecaptiontext", "graytext"},
+      {"infobackground", "canvas"}, {"infotext", "canvastext"}, {"menu", "canvas"}, {"menutext", "canvastext"}, {"scrollbar", "canvas"}, {"threeddarkshadow", "buttonborder"},
+      {"threedface", "buttonface"}, {"threedhighlight", "buttonborder"}, {"threedlightshadow", "buttonborder"}, {"threedshadow", "buttonborder"}, {"window", "canvas"},
+      {"windowframe", "buttonborder"}, {"windowtext", "canvastext"},
+  };
+  const char * word = w;
+  for (size_t i = 0; i < sizeof deprecated / sizeof *deprecated; i++) {
+    if (strcmp(w, deprecated[i][0]) == 0) {
+      word = deprecated[i][1];
+      break;
+    }
+  }
   /* the sRGB value of each system color in the light and the dark scheme: Chromium's (the browsers differ in several, and the consumer's palette is the consumer's) */
   static const struct {
     const char * name;
@@ -501,11 +516,9 @@ static bool runner_resolve_color(void * user, const GTEXT_CSS_Color * color, GTE
       {"graytext", {128, 128, 128, 1}, {128, 128, 128, 1}},
       {"accentcolor", {0, 117, 255, 1}, {0, 117, 255, 1}},
       {"accentcolortext", {255, 255, 255, 1}, {255, 255, 255, 1}},
-      {"appworkspace", {255, 255, 255, 1}, {18, 18, 18, 1}},
-      {"scrollbar", {255, 255, 255, 1}, {18, 18, 18, 1}},
   };
   for (size_t i = 0; i < sizeof palette / sizeof *palette; i++) {
-    if (strcmp(w, palette[i].name) == 0) {
+    if (strcmp(word, palette[i].name) == 0) {
       for (int k = 0; k < 4; k++) {
         rgba[k] = dark ? palette[i].dark[k] : palette[i].light[k];
       }

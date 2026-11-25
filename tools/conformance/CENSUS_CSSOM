@@ -2,7 +2,7 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	5695
-# tests	28763
+# tests	28786
 # calls	15268
 # calls-differ-pages	1211
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
@@ -849,7 +849,7 @@ css/css-color/parsing/color-computed.html	16	16	computed	/css/support/computed-t
 css/css-color/parsing/opacity-computed.html	30	30	computed	/css/support/computed-testcommon.js
 css/css-color/relative-color-with-system-color.html	3	3	computed,function,typed-om	
 css/css-color/relative-currentcolor-visited-getcomputedstyle.html	1	1	computed	/css/support/computed-testcommon.js
-css/css-color/system-color-compute.html	4	3	computed,function,loop,typed-om	
+css/css-color/system-color-compute.html	27	3	computed,function,loop,typed-om	
 css/css-color/system-color-consistency.html	13	10	computed,function,loop	/css/support/computed-testcommon.js
 css/css-color/system-color-support.html	21	1	computed,function,loop	
 css/css-conditional/at-media-dynamic-001.html	1	1	frame-or-popup,function,reftest	

@@ -776,10 +776,8 @@ css/css-color/parsing/color-computed-relative-color.html	1	helper:color-testcomm
 css/css-color/parsing/color-computed-rgb.html	1	scored-by:css-computed
 css/css-color/parsing/color-computed.html	16	scored-by:css-computed
 css/css-color/parsing/opacity-computed.html	30	scored-by:css-computed
-css/css-color/relative-color-with-system-color.html	3	unmodeled:statement-form
 css/css-color/relative-currentcolor-visited-getcomputedstyle.html	1	helper:computed-testcommon
-css/css-color/system-color-compute.html	1	unmodeled:computed-read
-css/css-color/system-color-compute.html	3	unmodeled:generated-tests
+css/css-color/system-color-compute.html	13	unmodeled:computed-value-expression
 css/css-color/system-color-consistency.html	13	helper:computed-testcommon
 css/css-conditional/at-media-dynamic-001.html	1	reftest
 css/css-conditional/at-media-matches-002.html	3	timing
