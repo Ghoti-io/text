@@ -279,6 +279,20 @@ TEST(CssProperty, ARangeTheServedDraftGivesAPropertyIsHeldWhereThePinLacksIt) {
   EXPECT_EQ(parse(r, "stroke-miterlimit", "1"), "valid:1");
 }
 
+TEST(CssProperty, FillAndStrokeTakeAColorAndAnImageWithAFallbackColorThoughThePinsPaintHasNone) {
+  // tools/css/consolidate.tsv replace-property-grammar: Fill and Stroke 3 "fills can be a solid color (fill-color) and/or an image pattern (fill-image etc.)"; the pin's <paint> is
+  // "none | <image> | <svg-paint>"
+  const GTEXT_CSS_Registry * r = R();
+  for (const char * property : {"fill", "stroke"}) {
+    EXPECT_EQ(parse(r, property, "none"), "valid:none") << property;
+    EXPECT_EQ(parse(r, property, "blue"), "valid:blue") << property;
+    EXPECT_EQ(parse(r, property, "Menu"), "valid:menu") << property;
+    EXPECT_EQ(parse(r, property, "url(#a)"), "valid:url(\"#a\")") << property;
+    EXPECT_EQ(parse(r, property, "url(#a) red"), "valid:url(\"#a\") red") << property;
+    EXPECT_EQ(parse(r, property, "bogus"), "invalid") << property;
+  }
+}
+
 TEST(CssProperty, ANumberBelowSixDecimalsIsWrittenAsZeroAndReadAgainAsALength) {
   // CSSOM writes at most six decimals, so a tiny <number> is `0`; and a literal `0` is the <number> where the grammar offers both (Values 4, 6.1), so it is settled at once.
   const GTEXT_CSS_Registry * r = R();
