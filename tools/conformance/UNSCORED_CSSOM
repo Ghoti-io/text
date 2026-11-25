@@ -3616,15 +3616,10 @@ css/css-typed-om/stylevalue-normalization/transformvalue-normalization.tentative
 css/css-typed-om/stylevalue-serialization/cssTransformValue.tentative.html	1	unmodeled:js-iterate-nonarray
 css/css-typed-om/the-stylepropertymap/computed/computed.tentative.html	1	unmodeled:js-spread
 css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	3	unmodeled:computed-value-expression
-css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	1	unmodeled:harness-assert-array-argument
 css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	1	unmodeled:js-spread
-css/css-typed-om/the-stylepropertymap/declared/clear.html	2	unmodeled:harness-assert-array-argument
-css/css-typed-om/the-stylepropertymap/declared/clear.html	1	unmodeled:shared-state
-css/css-typed-om/the-stylepropertymap/declared/declared.tentative.html	1	unmodeled:harness-assert-array-argument
+css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	1	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	11	unmodeled:css-namespace
 css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	2	unmodeled:statement-form
-css/css-typed-om/the-stylepropertymap/inline/clear.html	2	unmodeled:harness-assert-array-argument
-css/css-typed-om/the-stylepropertymap/inline/clear.html	1	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/invalidation.html	1	layout-geometry
 css/css-typed-om/the-stylepropertymap/properties/display.html	1	unmodeled:generated-tests
 css/css-typed-om/the-stylepropertymap/properties/display.html	2	unmodeled:statement-form

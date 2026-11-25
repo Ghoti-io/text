@@ -2719,7 +2719,7 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
 CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=2428 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=9142 CSS_CSSOM_SCRIPT_MIN_PAGES=823 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=846 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
+	CSS_CSSOM_SCRIPT_MIN_SCORED=9149 CSS_CSSOM_SCRIPT_MIN_PAGES=825 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=846 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=4
 # What moved with the lists of the page's own elements (`document.querySelectorAll('div[data-name]')` is read from the markup while nothing has changed the tree, so a loop over it makes its tests when the
 # page is read) and the tree-scoped names of the other at-rules: the floors of scored tests and pages go UP, from 8,807 tests of 792 pages to 8,831 of 800 (css-mixins' function-shadow.html, -container.html
 # and function-definition-scope.html are read, and seven pages that loop over a list of elements, such as css-transitions' transition-base-response-003.html); the layout ceiling goes up by five, 840 to

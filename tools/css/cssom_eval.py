@@ -1663,6 +1663,12 @@ class Interp:
                 raise Unmodeled('harness-assert-in-try')
             self.emit('carr', a[0].name, len(a[1]), *[operand(x) for x in a[1]], msg)
             return UNDEF
+        if isinstance(a[0], Rt) and a[0].kind == 'T' and isinstance(a[1], JArr):
+            # the items an iteration of a Typed OM object gives against an array of them: the runner compares them (``yassert_sv_arr``)
+            if self.try_depth:
+                raise Unmodeled('harness-assert-in-try')
+            self.emit('yassert_sv_arr', typed_arg(self, a[0]), typed_arg(self, a[1]), *([typed_arg(self, msg)] if msg else []))
+            return UNDEF
         for x in a[:2]:
             if not isinstance(x, JArr):
                 raise Unmodeled('harness-assert-array-argument')
