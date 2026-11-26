@@ -681,6 +681,19 @@ O	assert_equals	r:r2	n:0
 O	cleanup
 O	end
 #expect	fixture/a-number-parsed-from-a-layout-value-is-layout	0	LAYOUT
+P	fixture/an-integer-parsed-from-a-layout-value-is-layout	0	1
+H	<!DOCTYPE html><div id=a></div><script></script>
+O	script	49
+O	doc	49
+O	elem	e1	byid	a
+O	gcs	s1	e1	
+O	sattr	r1	s1	marginLeft
+O	test	0	t
+O	pint	r2	r:r1
+O	assert_equals	r:r2	n:0	
+O	cleanup
+O	end
+#expect	fixture/an-integer-parsed-from-a-layout-value-is-layout	0	LAYOUT
 P	fixture/a-calculation-on-a-layout-value-is-layout	0	1
 H	<!DOCTYPE html><div id=a></div><script></script>
 O	script	49
@@ -826,3 +839,32 @@ O	assert_equals	r:r4	n:0
 O	cleanup
 O	end
 #expect	fixture/the-runner-empties-a-sheet-and-counts-an-index	0	PASS
+P	fixture/the-runner-cuts-parses-and-writes-text-back	0	1
+H	<!DOCTYPE html><div id=a title="abcdef"></div><div id=b title="  -42.5px"></div><div id=c>kept</div><script></script>
+O	script	153
+O	doc	153
+O	test	0	positions, integers and text
+O	elem	e1	byid	a
+O	getattr	r1	e1	title
+O	smeth	r2	r:r1	substr	n:1	n:3
+O	assert_equals	r:r2	s:bcd	substr takes a length
+O	smeth	r3	r:r1	substr	n:-2
+O	assert_equals	r:r3	s:ef	substr counts a negative start from the end
+O	smeth	r4	r:r1	substring	n:4	n:1
+O	assert_equals	r:r4	s:bcd	substring takes its ends in either order
+O	smeth	r5	r:r1	substring	n:-2	n:2
+O	assert_equals	r:r5	s:ab	substring takes a negative end as 0
+O	elem	e2	byid	b
+O	getattr	r6	e2	title
+O	pint	r7	r:r6
+O	assert_equals	r:r7	n:-42	parseInt stops at the point
+O	pint	r8	s:auto
+O	assert_equals	r:r8	n:NaN	no digits
+O	elem	e3	byid	c
+O	tcset	e3	other
+O	tcsetv	e3	r:r1
+O	tcget	r9	e3
+O	assert_equals	r:r9	s:abcdef	a string of the library written back as text
+O	cleanup
+O	end
+#expect	fixture/the-runner-cuts-parses-and-writes-text-back	0	PASS

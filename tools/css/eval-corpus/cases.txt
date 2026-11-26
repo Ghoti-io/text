@@ -2041,3 +2041,75 @@ if (CSS.supports("width: 1px")) {
 }
 for (let k in tests) test(() => {}, k);
 </script>
+=== positions-and-a-literal-pattern-on-a-string-of-the-library
+tests 1
+outcome 0 ok
+has smeth|r2|r:r1|substr|n:0|n:3$
+has smeth|r4|r:r1|toLowerCase$
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.color = "green";
+  const c = d.style.color;
+  assert_equals(c.substr(0, 3), "gre");
+  assert_equals(c.substring(3, 1), "re");
+  assert_true(/REE/i.test(c));
+}, "cut and find");
+</script>
+=== a-pattern-with-an-operator-on-a-string-of-the-library-is-not-read
+tests 1
+outcome 0 unmodeled:computed-value-expression
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.color = "green";
+  assert_true(/gr.en/i.test(d.style.color));
+}, "pattern");
+</script>
+=== parse-int-of-a-string-of-the-library-is-the-runners
+tests 1
+outcome 0 ok
+has pint|r2|r:r1$
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.style.width = "12px";
+  assert_equals(parseInt(d.style.width), 12);
+}, "int");
+</script>
+=== an-object-a-factory-made-is-true
+tests 1
+outcome 0 ok
+---
+<!DOCTYPE html><title>t</title><div id="d"></div><script>
+test(() => {
+  const v = CSS.px(0);
+  assert_equals(v ? "made" : "none", "made");
+}, "made");
+</script>
+=== text-the-library-gave-is-written-back
+tests 1
+outcome 0 ok
+has tcsetv|
+---
+<!DOCTYPE html><title>t</title><div id="d" title="x">y</div><script>
+test(() => {
+  const d = document.getElementById("d");
+  d.textContent = d.getAttribute("title");
+  assert_equals(d.textContent, "x");
+}, "back");
+</script>
+=== a-rule-of-a-draft-that-is-not-pinned-is-not-read
+tests 1
+outcome 0 unmodeled:unpinned-draft
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => {
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync("@navigation (at: --a) {}");
+  assert_equals(sheet.cssRules.length, 1);
+}, "navigation");
+</script>

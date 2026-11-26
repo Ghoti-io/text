@@ -1,19 +1,20 @@
 # The closed set of reasons a page or a test of web-platform-tests is not read by a CSSOM or at-rule gate (tools/conformance/css_ledger.py). Tab separated: code, kind, CSSOM pages, CSSOM tests, at-rule pages, at-rule calls, what it means.
 # The counts are pins: the pages and tests the gate finds in each class. A class that grows or shrinks fails until the pin is changed, in the commit that moves it. `unmodeled:` is the only kind that is a list of what to build next.
 scored	scored	97	417	0	0	the gate runs the test (css_cssom_suite.c) and every failure is a line of CSS_CSSOM_EXCEPTIONS
-scored-script	scored	1180	21506	0	0	the scoring interpreter (tools/css/cssom_eval.py, css_cssom_script_suite.c) runs the test on a Markup document; every failure is a line of CSS_CSSOM_SCRIPT_EXCEPTIONS
+scored-script	scored	1180	21751	0	0	the scoring interpreter (tools/css/cssom_eval.py, css_cssom_script_suite.c) runs the test on a Markup document; every failure is a line of CSS_CSSOM_SCRIPT_EXCEPTIONS
 reftest	residue	1922	1922	884	884	a reference test: the assertion is that two renderings are equal, and the library produces no rendering
 crash-or-visual	residue	0	0	27	27	a crash or rendering test of the at-rule directories
 no-assertion	residue	391	391	102	102	no testharness assertion: a crash test, or a manual or visual page
 survival	residue	0	0	0	0	reserved: a crash test replayed for survival only (never added to a conformance figure)
-animation-model	residue	144	468	0	0	needs the Web Animations model: an Animation object or its methods and promises, an effect and its keyframes, the animations of an element or a document, or the events of CSS animations (the marker `animation-model` of tools/css/census-wpt-script-pages.py, and the constructs the evaluator refuses by that name); nothing of it is in the library until the model is
+animation-model	residue	143	466	0	0	needs the Web Animations model: an Animation object or its methods and promises, an effect and its keyframes, the animations of an element or a document, or the events of CSS animations (the marker `animation-model` of tools/css/census-wpt-script-pages.py, and the constructs the evaluator refuses by that name); nothing of it is in the library until the model is
 timing	residue	243	615	0	0	needs events, promises, observers or timing: the page waits for a task, a timer, an animation or a transition
 layout-geometry	residue	217	1637	0	0	reads layout geometry (offset, client, scroll, getBoundingClientRect) or a hover or focus state
-needs-layout	residue	225	859	0	0	the test reads a property whose used value needs a layout the library is not given (gtext_cssom_computed_origin() says ABSENT_LAYOUT): never credited, whatever the assertion did (per test, UNSCORED_LAYOUT)
+needs-layout	residue	234	879	0	0	the test reads a property whose used value needs a layout the library is not given (gtext_cssom_computed_origin() says ABSENT_LAYOUT): never credited, whatever the assertion did (per test, UNSCORED_LAYOUT)
 needs-timeline	residue	0	0	0	0	the test reads a property that an animation targets and the caller gave the animation no time, so the value is the underlying one (gtext_cssom_computed_origin() says ABSENT_TIMELINE): never credited, whatever the assertion did (per test, UNSCORED_TIMELINE)
 input-driver	residue	0	0	0	0	reserved: drives input through testdriver
 frame-or-popup	residue	0	0	0	0	reserved: needs an iframe, popup, popover, dialog or fullscreen
 typed-om	residue	0	0	0	0	no page: Typed OM is scored by the interpreter (css-typed-om-1 pages); the held-back pages are listed in tools/css/extract-wpt-cssom.py
+unpinned-draft	residue	1	1	0	0	the test needs a rule of a draft that is not pinned (tools/css/DRAFTS_SHA256), so there is no text to hold the library to: css-mixins/mixins/mixin-parsing.html's @navigation
 register-property	residue	0	0	0	0	reserved: CSS.registerProperty (a registry-epoch decision)
 view-transition	residue	0	0	0	0	reserved: view transitions
 custom-element	residue	0	0	0	0	reserved: custom elements and ElementInternals
@@ -26,7 +27,7 @@ unmodeled:loop	todo	189	304	0	0	a loop or an iteration in the body of a test
 unmodeled:sheet-script	todo	81	171	0	0	uses style sheets, rules or media from script (a sheet or document program)
 unmodeled:css-namespace	todo	18	42	0	0	uses CSS.supports or matchMedia (the document layer)
 unmodeled:no-test-call	todo	87	87	0	0	no test() call the reader can see (the script is a helper, a setup or a sheet)
-unmodeled:shared-state	todo	44	633	0	0	shared state after a construct the reader did not recognize
+unmodeled:shared-state	todo	38	450	0	0	shared state after a construct the reader did not recognize
 unmodeled:script-test	todo	0	0	241	451	at-rule directories: a script test that reads a style sheet, an animation or a layout, not a table of calls
 helper:accesskey+parsing-testcommon+testdriver-actions	helper	0	0	0	0	the tests are made by the helper script(s) named, which are not modeled here and are not scored by another gate
 helper:color-testcommon+computed-testcommon	helper	3	8	0	0	the tests are made by the helper script(s) named, which are not modeled here and are not scored by another gate
@@ -69,7 +70,7 @@ scored-by:css-conditions	scored-by	0	0	0	0	the vectors of the page are scored by
 scored-by:css-variables	scored-by	0	0	0	0	the vectors of the page are scored by css-variables (derived: tools/conformance/SCORED_ELSEWHERE_CSSOM)
 scored-by:css-atrules	scored-by	0	0	0	0	the vectors of the page are scored by css-atrules (derived: tools/conformance/SCORED_ELSEWHERE_CSSOM)
 scored-by:css-cssom	scored-by	0	0	0	0	the vectors of the page are scored by css-cssom (derived: tools/conformance/SCORED_ELSEWHERE_CSSOM)
-unmodeled:computed-value-expression	todo	48	151	0	0	the scoring interpreter (tools/css/cssom_eval.py) does not model this construct: computed-value-expression
+unmodeled:computed-value-expression	todo	29	70	0	0	the scoring interpreter (tools/css/cssom_eval.py) does not model this construct: computed-value-expression
 unmodeled:cssom-parentRule	todo	1	1	0	0	the scoring interpreter (tools/css/cssom_eval.py) does not model this construct: cssom-parentRule
 unmodeled:dom-document-activeElement	todo	2	2	0	0	the scoring interpreter (tools/css/cssom_eval.py) does not model this construct: dom-document-activeElement
 unmodeled:dom-document-baseURI	todo	1	2	0	0	the scoring interpreter (tools/css/cssom_eval.py) does not model this construct: dom-document-baseURI

@@ -379,6 +379,8 @@ def translate(op):
         return '%s = %s.textContent;' % (Rg(a[0]), E(a[1]))
     if n == 'tcset':
         return '%s.textContent = %s;' % (E(a[0]), jstr(a[1]))
+    if n == 'tcsetv':
+        return '%s.textContent = %s;' % (E(a[0]), lit(a[1]))
     if n == 'dset':
         return '%s.data = %s;' % (E(a[0]), jstr(a[1]))
     if n == 'ihget':
@@ -449,6 +451,8 @@ def translate(op):
         return 'R.o[%s].%s = %s;' % (jstr(a[0]), a[1], lit(a[2]))
     if n == 'calc':
         return '%s = (%s %s %s);' % (Rg(a[0]), lit(a[2]), a[1], lit(a[3]))
+    if n == 'pint':
+        return '%s = parseInt(%s, 10);' % (Rg(a[0]), lit(a[1]))
     if n == 'pfloat':
         return '%s = parseFloat(%s);' % (Rg(a[0]), lit(a[1]))
     if n == 'aset':

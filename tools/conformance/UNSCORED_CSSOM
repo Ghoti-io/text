@@ -752,7 +752,6 @@ css/css-color/parsing/color-computed-rgb.html	1	scored-by:css-computed
 css/css-color/parsing/color-computed.html	16	scored-by:css-computed
 css/css-color/parsing/opacity-computed.html	30	scored-by:css-computed
 css/css-color/relative-currentcolor-visited-getcomputedstyle.html	1	helper:computed-testcommon
-css/css-color/system-color-compute.html	13	unmodeled:computed-value-expression
 css/css-color/system-color-consistency.html	13	helper:computed-testcommon
 css/css-conditional/at-media-dynamic-001.html	1	reftest
 css/css-conditional/at-media-matches-002.html	3	timing
@@ -1900,14 +1899,13 @@ css/css-masking/parsing/mask-size-computed.html	16	scored-by:css-computed
 css/css-masking/parsing/mask-type-computed.html	2	scored-by:css-computed
 css/css-mixins/functions/function-attr.html	19	unmodeled:dom-element-content
 css/css-mixins/functions/function-in-media.html	1	unmodeled:computed-read
-css/css-mixins/functions/function-invalidation.html	4	unmodeled:computed-value-expression
 css/css-mixins/functions/function-media-dynamic.html	1	unmodeled:computed-read
 css/css-mixins/mixins/mixin-cssom.tentative.html	3	unmodeled:shared-state
 css/css-mixins/mixins/mixin-cssom.tentative.html	1	unmodeled:sheet-script
 css/css-mixins/mixins/mixin-media-query-invalidation-2.html	1	unmodeled:computed-read
 css/css-mixins/mixins/mixin-media-query-invalidation.html	1	unmodeled:computed-read
-css/css-mixins/mixins/mixin-parsing.html	10	unmodeled:computed-value-expression
-css/css-mixins/mixins/mixin-parsing.html	5	unmodeled:shared-state
+css/css-mixins/mixins/mixin-parsing.html	1	unmodeled:shared-state
+css/css-mixins/mixins/mixin-parsing.html	1	unpinned-draft
 css/css-mixins/mixins/mixin-shadow-dom.html	12	unmodeled:incremental-document
 css/css-mixins/mixins/mixin-shared-across-documents.html	1	timing
 css/css-mixins/private/private-cssom-insert-rule.tentative.html	1	unmodeled:host-global-CSSPrivateRule
@@ -3532,10 +3530,6 @@ css/css-transitions/animations/transition-end-event-shorthands.html	1	animation-
 css/css-transitions/animations/transition-timing-function.html	1	animation-model
 css/css-transitions/before-load-001.html	1	timing
 css/css-transitions/before-load-001.html	1	unmodeled:computed-read
-css/css-transitions/changing-while-transition-001.html	1	unmodeled:computed-value-expression
-css/css-transitions/changing-while-transition-002.html	1	unmodeled:computed-value-expression
-css/css-transitions/changing-while-transition-003.html	1	unmodeled:computed-value-expression
-css/css-transitions/changing-while-transition-004.html	1	unmodeled:computed-value-expression
 css/css-transitions/crashtests/clear-duration-in-transitionend.html	1	no-assertion
 css/css-transitions/crashtests/delete-image-set.html	1	no-assertion
 css/css-transitions/crashtests/size-container-transition-crash.html	1	no-assertion
@@ -3595,8 +3589,6 @@ css/css-typed-om/stylevalue-subclasses/cssKeywordValue-value.any.js	1	unmodeled:
 css/css-typed-om/stylevalue-subclasses/cssKeywordValue-value.any.js	2	unmodeled:statement-form
 css/css-typed-om/stylevalue-subclasses/cssKeywordValue.any.js	1	unmodeled:generated-tests
 css/css-typed-om/stylevalue-subclasses/cssKeywordValue.any.js	1	unmodeled:statement-form
-css/css-typed-om/stylevalue-subclasses/cssRGB.html	8	unmodeled:computed-value-expression
-css/css-typed-om/stylevalue-subclasses/cssRGB.html	19	unmodeled:shared-state
 css/css-typed-om/stylevalue-subclasses/cssTransformComponent-toMatrix.html	1	unmodeled:js-math-tan
 css/css-typed-om/stylevalue-subclasses/cssTransformComponent-toMatrix.html	4	unmodeled:shared-state
 css/css-typed-om/stylevalue-subclasses/numeric-objects/add-two-types.tentative.any.js	7	unmodeled:generated-tests
@@ -3620,10 +3612,6 @@ css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	1	unmodel
 css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	1	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	11	unmodeled:css-namespace
 css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	2	unmodeled:statement-form
-css/css-typed-om/the-stylepropertymap/properties/animation-delay.html	1	unmodeled:computed-value-expression
-css/css-typed-om/the-stylepropertymap/properties/animation-delay.html	22	unmodeled:shared-state
-css/css-typed-om/the-stylepropertymap/properties/animation-duration.html	1	unmodeled:computed-value-expression
-css/css-typed-om/the-stylepropertymap/properties/animation-duration.html	23	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/properties/display.html	2	unmodeled:js-exception
 css/css-typed-om/the-stylepropertymap/properties/display.html	6	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/properties/letter-spacing.html	1	unmodeled:js-iterate-nonarray
@@ -3633,10 +3621,6 @@ css/css-typed-om/the-stylepropertymap/properties/offset-rotate.html	29	unmodeled
 css/css-typed-om/the-stylepropertymap/properties/text-emphasis-position.html	2	unmodeled:js-exception
 css/css-typed-om/the-stylepropertymap/properties/text-emphasis-position.html	2	unmodeled:shared-state
 css/css-typed-om/the-stylepropertymap/properties/transform-interpolated.html	1	animation-model
-css/css-typed-om/the-stylepropertymap/properties/transition-delay.html	1	unmodeled:computed-value-expression
-css/css-typed-om/the-stylepropertymap/properties/transition-delay.html	22	unmodeled:shared-state
-css/css-typed-om/the-stylepropertymap/properties/transition-duration.html	1	unmodeled:computed-value-expression
-css/css-typed-om/the-stylepropertymap/properties/transition-duration.html	22	unmodeled:shared-state
 css/css-typed-om/width-by-clamp-px-em.html	1	reftest
 css/css-typed-om/width-by-max-px-em.html	1	reftest
 css/css-typed-om/width-by-min-px-em.html	1	reftest
@@ -4584,7 +4568,6 @@ css/css-values/minmax-length-computed.html	82	helper:numeric-testcommon
 css/css-values/minmax-length-percent-computed.html	50	helper:numeric-testcommon
 css/css-values/position/position-computed.tentative.html	30	helper:computed-testcommon
 css/css-values/random-computed.tentative.html	192	helper:computed-testcommon
-css/css-values/random-in-animations.tentative.html	2	animation-model
 css/css-values/random-in-container-query.tentative.html	2	helper:cq-testcommon
 css/css-values/random-in-custom-function.tentative.html	74	helper:computed-testcommon
 css/css-values/random-in-descriptors.tentative.html	1	helper:cq-testcommon
@@ -4594,7 +4577,6 @@ css/css-values/random-item-in-container-query.tentative.html	1	helper:cq-testcom
 css/css-values/rcap-invalidation.html	1	unmodeled:loop
 css/css-values/rch-invalidation.html	1	unmodeled:loop
 css/css-values/rem-root-font-size-restyle-1.html	1	reftest
-css/css-values/rem-unit-root-element.html	1	unmodeled:computed-value-expression
 css/css-values/rex-invalidation.html	1	unmodeled:loop
 css/css-values/ric-invalidation.html	1	unmodeled:loop
 css/css-values/rlh-invalidation.html	1	unmodeled:dom-or-layout
@@ -4856,12 +4838,8 @@ css/css-writing-modes/dynamic-offset-vrl-rtl-001.html	1	reftest
 css/css-writing-modes/dynamic-offset-vrl-rtl-002.html	1	reftest
 css/css-writing-modes/forms/button-appearance-native-computed-style.html	4	unmodeled:generated-tests
 css/css-writing-modes/forms/checkbox-switch-input-computed-style.tentative.html	2	unmodeled:generated-tests
-css/css-writing-modes/forms/color-input-appearance-native-computed-style.html	3	unmodeled:computed-value-expression
 css/css-writing-modes/forms/date-input-appearance-native-computed-style.html	2	unmodeled:generated-tests
 css/css-writing-modes/forms/file-input-computed-style.html	2	unmodeled:generated-tests
-css/css-writing-modes/forms/meter-appearance-native-computed-style.optional.html	3	unmodeled:computed-value-expression
-css/css-writing-modes/forms/progress-appearance-native-computed-style.optional.html	3	unmodeled:computed-value-expression
-css/css-writing-modes/forms/select-appearance-native-computed-style.html	3	unmodeled:computed-value-expression
 css/css-writing-modes/forms/select-multiple-keyboard-selection.optional.html	1	timing
 css/css-writing-modes/forms/select-multiple-keyboard-selection.optional.html	1	unmodeled:dom-or-layout
 css/css-writing-modes/forms/select-multiple-keyboard-selection.optional.html	1	unmodeled:generated-tests
@@ -5342,7 +5320,6 @@ css/cssom/style-attr-clone.html	1	reftest
 css/cssom/style-attr-update-across-documents.html	1	unmodeled:computed-read
 css/cssom/style-background-shorthand-overwrite.html	2	unmodeled:computed-read
 css/cssom/style-background-shorthand-overwrite.html	1	unmodeled:shared-state
-css/cssom/style-color-values.html	1	unmodeled:computed-value-expression
 css/cssom/style-cssText-mutations.html	1	timing
 css/cssom/style-cssText-mutations.html	1	unmodeled:generated-tests
 css/cssom/style-global-variable.html	1	unmodeled:js-destructure
@@ -5447,8 +5424,6 @@ css/motion/parsing/offset-rotate-computed.html	5	scored-by:css-computed
 css/printing/animations-shadow-print.html	1	reftest
 css/printing/destination-backslash-crash-print.html	1	reftest
 css/printing/paused-animations-print.html	1	reftest
-css/selectors/attribute-selectors/attribute-case/cssom.html	24	unmodeled:computed-value-expression
-css/selectors/attribute-selectors/attribute-case/cssom.html	71	unmodeled:shared-state
 css/selectors/attribute-selectors/attribute-case/semantics.html	4	unmodeled:computed-read
 css/selectors/attribute-selectors/attribute-case/syntax.html	4	unmodeled:computed-read
 css/selectors/attribute-selectors/attribute-case/value-case-sensitivity-svg.html	3	unmodeled:computed-read

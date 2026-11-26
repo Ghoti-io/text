@@ -295,6 +295,8 @@ def to_num(v):
 
 
 def truthy(v):
+    if isinstance(v, Rt) and v.made:
+        return True   # an object a constructor or a factory made
     if isinstance(v, Rt):
         raise Unmodeled('computed-value-expression')
     if isinstance(v, (HostElem, HostObj)) and v.nullable:
@@ -620,7 +622,7 @@ SHEET_OPS = {'sheetof', 'nsheets', 'sheetat', 'newsheet', 'replacesync', 'rlen',
              'adoptpush', 'adoptn', 'adoptat', 'rnsheets', 'rsheetat', 'radoptset', 'radoptpush', 'radoptn', 'radoptat', 'try', 'endtry'}
 MUTATING_OPS = SHEET_OPS | {'setattr', 'rmattr', 'classadd', 'classremove', 'classtoggle', 'sset', 'ssetv', 'sattrset', 'sattrsetv', 'scsstext', 'scsstextv', 'sremove',
                 'create', 'ctext', 'ccomment', 'cfrag', 'attach', 'clone', 'append', 'prepend', 'replacechildren', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'before', 'after',
-                'replacewith', 'tcset', 'dset', 'ihset', 'ihsetu'}
+                'replacewith', 'tcset', 'tcsetv', 'dset', 'ihset', 'ihsetu'}
 
 STYLE_METHODS = {'getPropertyValue', 'getPropertyPriority', 'setProperty', 'removeProperty', 'item'}
 STYLE_NON_PROPS = {'length', 'cssText', 'parentRule', 'cssFloat'}
@@ -860,7 +862,7 @@ class Interp:
         self.nodes += 1
         return '%s%d' % (prefix, self.nodes)
 
-    TEXT_CHANGING = frozenset(('append', 'prepend', 'replacechildren', 'ihset', 'ihsetu', 'before', 'after', 'replacewith', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'dset'))
+    TEXT_CHANGING = frozenset(('append', 'prepend', 'replacechildren', 'ihset', 'ihsetu', 'before', 'after', 'replacewith', 'appendchild', 'insertbefore', 'removechild', 'replacechild', 'remove', 'dset', 'tcsetv'))
 
     def script_text(self, el):
         """The `textContent` of an element the script made, when only the script has written it (a `create` and then `tcset`s: the harness builds a style sheet by `textContent +=`), else None: it
@@ -896,7 +898,7 @@ class Interp:
         text, taking it out of the tree again) is not such a change."""
         made = {o[1] for o in self.ops if o[0] in ('create', 'ctext', 'ccomment', 'cfrag', 'clone')}
         for o in self.ops:
-            if o[0] in ('dset', 'tcset', 'ihset', 'ihsetu', 'remove', 'replacechildren', 'replacewith'):
+            if o[0] in ('dset', 'tcset', 'tcsetv', 'ihset', 'ihsetu', 'remove', 'replacechildren', 'replacewith'):
                 if o[1] not in made:
                     return True
             elif o[0] == 'removechild':
@@ -916,7 +918,7 @@ class Interp:
         def harmless(node):
             return node in made or (node in byid and byid[node] in self.empty_ids and byid[node] not in self.template_ids)
         for o in self.ops:
-            if o[0] in ('dset', 'tcset', 'ihset', 'ihsetu', 'remove', 'replacechildren', 'replacewith'):
+            if o[0] in ('dset', 'tcset', 'tcsetv', 'ihset', 'ihsetu', 'remove', 'replacechildren', 'replacewith'):
                 if not harmless(o[1]):
                     return True
             elif o[0] == 'removechild':
@@ -1915,7 +1917,30 @@ class Interp:
         self.emit('gcs', s, a[0].name, pseudo)
         return HostStyle(s, True)
 
+    def regex_test(self, rx, args):
+        """`/text/.test(s)`. Of a string only the library knows, a pattern with nothing but literal characters is `includes`, after both sides are lower-cased for the flag `i`."""
+        v = args[0] if args else UNDEF
+        if not isinstance(v, Rt):
+            return bool(rx.re.search(to_str(v)))
+        if rx.flags not in ('', 'i') or not re.fullmatch(r'[^\\^$.|?*+()\[\]{}]+', rx.source):
+            raise Unmodeled('computed-value-expression')
+        if v.kind == 'T':
+            v = self.get(v, 'toString', for_call=True).call(self, [])
+        if not (isinstance(v, Rt) and v.kind in ('s', 'any')):
+            raise Unmodeled('computed-value-expression')
+        needle = rx.source
+        if rx.flags == 'i':
+            v = self.get(v, 'toLowerCase', for_call=True).call(self, [])
+            needle = needle.lower()
+        return self.get(v, 'includes', for_call=True).call(self, [needle])
+
     def n_parseInt(self, interp, this, a):
+        if a and isinstance(a[0], Rt):
+            if a[0].kind not in ('s', 'sn', 'any') or (len(a) > 1 and a[1] not in (UNDEF, 10.0)):
+                raise Unmodeled('computed-value-expression')
+            r = self.new_reg()
+            self.emit('pint', r, operand(a[0]))
+            return Rt(r, 'n')
         s = to_str(a[0]).strip() if a else 'undefined'
         radix = int(to_num(a[1])) if len(a) > 1 and a[1] is not UNDEF else 10
         m = re.match(r'[+-]?\d+', s) if radix == 10 else None
@@ -2593,7 +2618,7 @@ class Interp:
         return v
 
     # the ops that only ask: evaluating an operand that makes none but these changes nothing, so it can be made whether or not the page would reach it
-    PURE_OPS = frozenset(('cmp', 'not', 'select', 'scat', 'smeth', 'csssupports', 'csssupportsc', 'csssupportsv', 'rattr', 'rlen', 'getattr', 'style', 'elem', 'sattr', 'sget', 'scss'))
+    PURE_OPS = frozenset(('cmp', 'not', 'select', 'scat', 'smeth', 'pint', 'csssupports', 'csssupportsc', 'csssupportsv', 'rattr', 'rlen', 'getattr', 'style', 'elem', 'sattr', 'sget', 'scss'))
 
     def pure_operand(self, expr, scope):
         """The value of an operand that the page evaluates only on one side of a value the library has: made here either way, which is the same only if it asks and does nothing else."""
@@ -3036,10 +3061,11 @@ class Interp:
                 r = self.new_reg()
                 self.emit('smeth', r, operand(obj), 'length')
                 return Rt(r, 'n')
-            if key in ('slice', 'toLowerCase', 'toUpperCase') and for_call:
+            if key in ('slice', 'substr', 'substring', 'toLowerCase', 'toUpperCase') and for_call:
                 def cut(i, args, obj=obj, key=key):
-                    # `slice(start[, end])` with numbers the page knows, and the two case foldings, which take no argument
-                    if (key != 'slice' and args) or (key == 'slice' and (len(args) > 2 or not all(isinstance(x, float) and x == int(x) for x in args))):
+                    # `slice`, `substr` and `substring` with numbers the page knows, and the two case foldings, which take no argument
+                    positions = key in ('slice', 'substr', 'substring')
+                    if (not positions and args) or (positions and (len(args) > 2 or not all(isinstance(x, float) and x == int(x) for x in args))):
                         raise Unmodeled('computed-value-expression')
                     r = i.new_reg()
                     i.emit('smeth', r, operand(obj), key, *[operand(x) for x in args])
@@ -3135,7 +3161,7 @@ class Interp:
             return self.loop.promise_member(obj, key)
         if isinstance(obj, Regex):
             if key == 'test':
-                return BoundMethod(lambda i, args, r=obj: bool(r.re.search(to_str(args[0]))))
+                return BoundMethod(lambda i, args, r=obj: i.regex_test(r, args))
             raise Unmodeled('js-regexp')
         if isinstance(obj, Native):
             if obj.name == 'Object':
@@ -4158,6 +4184,9 @@ def elem_set(interp, el, key, value):
         return
     if key in ('textContent', 'innerHTML'):
         # [LegacyNullToEmptyString] for both: null is the empty string
+        if key == 'textContent' and isinstance(value, Rt) and value.kind in ('s', 'sn', 'any'):
+            interp.emit('tcsetv', el.name, operand(value))   # a string the library gave, written back (a clean-up that restores the text it read)
+            return
         interp.emit('tcset' if key == 'textContent' else 'ihset', el.name, null_empty(value))
         return
     if key == 'data':
@@ -4468,7 +4497,11 @@ def obj_get(interp, ob, key, for_call):
     if ob.kind == 'sheet':
         if key == 'replaceSync':
             def rs(i, a):
-                i.emit('replacesync', ob.name, text_arg(a, 0, 'replaceSync'))
+                text = text_arg(a, 0, 'replaceSync')
+                if '@navigation' in text:
+                    # CSS Navigation is not among the pinned drafts (tools/css/DRAFTS_SHA256): what its rule is in the object model is not something the library can be held to
+                    raise Unmodeled('unpinned-draft')
+                i.emit('replacesync', ob.name, text)
                 return UNDEF
             return BoundMethod(rs)
         if key == 'addRule':
@@ -6049,6 +6082,8 @@ ANIMATION_MODEL = re.compile(r'getAnimations|animate\b|Animation(?!Frame)|Keyfra
 
 def reason_code(construct):
     """The code of REASON_CODES for a test the evaluator could not turn into ops: a residue code where the construct is one of those (geometry), else ``unmodeled:<construct>``."""
+    if construct == 'unpinned-draft':
+        return 'unpinned-draft'
     if construct == 'shared-state':
         return 'unmodeled:shared-state'
     if construct == 'script-before-markup-end':

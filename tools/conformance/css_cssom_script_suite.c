@@ -2314,6 +2314,30 @@ static int dom_op(world * w, const op * o, int * program_error, char ** failure)
     }
     return 1;
   }
+  if (strcmp(name, "tcsetv") == 0) {
+    /* tcsetv E VALUE: tcset with a register (a string the library gave the page; null is the empty string) */
+    NEEDN(3);
+    NODE(n, 1);
+    int ok = 1;
+    value a = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok) {
+      *failure = dups("tcsetv: an operand the program did not make");
+      return 1;
+    }
+    GTEXT_Markup_Node * text = NULL;
+    if (a.kind == 's' && a.n) {
+      ms = gtext_markup_create_text(w->markup, a.s, a.n, &text);
+      if (ms != GTEXT_MARKUP_OK) {
+        value_free(&a);
+        *failure = markup_exception("textContent", ms);
+        return 1;
+      }
+    }
+    *failure = replace_all(n->node, text, "textContent");
+    value_free(&a);
+    sync_world(w);
+    return 1;
+  }
   if (strcmp(name, "tcset") == 0 || strcmp(name, "dset") == 0) {
     NEEDN(3);
     NODE(n, 1);
@@ -4502,7 +4526,7 @@ static void forget_plan(world * w, const op * o, forgetlist * l) {
       forget_named(w, o->f[1], 1, l);
     }
   }
-  else if (strcmp(n, "ihset") == 0 || strcmp(n, "ihsetu") == 0 || strcmp(n, "tcset") == 0 || strcmp(n, "dset") == 0) {
+  else if (strcmp(n, "ihset") == 0 || strcmp(n, "ihsetu") == 0 || strcmp(n, "tcset") == 0 || strcmp(n, "tcsetv") == 0 || strcmp(n, "dset") == 0) {
     forget_named(w, o->f[1], 1, l);
   }
 }
@@ -4806,7 +4830,7 @@ static int is_events_op(const char * name) {
 /* ---- animations ------------------------------------------------------------------------------------------------------------------------------- */
 
 static int is_anim_op(const char * name) {
-  static const char * const names[] = {"ga", "alen", "aat", "aget", "aset", "tget", "pgen", "pwait", "am", "asetv", "calc", "pfloat", "anew", "animnew", "enew", "ecopy", "aeff", "aseteff", "asettl", "eget", "eset",
+  static const char * const names[] = {"ga", "alen", "aat", "aget", "aset", "tget", "pgen", "pwait", "am", "asetv", "calc", "pfloat", "pint", "anew", "animnew", "enew", "ecopy", "aeff", "aseteff", "asettl", "eget", "eset",
                                        "etarget", "esettarget", "ekf", "kflen", "kfget", "kfcmp", "kfhas", "esetkf", "eupdate"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
@@ -5114,6 +5138,9 @@ static char * js_to_string(const value * v, size_t * n) {
   }
 }
 
+static unsigned long wtf8_at(const char * s, size_t n, size_t i, size_t * len);
+static int js_space(unsigned long c);
+
 /* parseFloat (ECMAScript, "parseFloat ( string )"): the longest prefix of the string, after white space, that is a StrDecimalLiteral (a sign, `Infinity`, or digits with a point and an exponent); NaN if
  * there is none. "0px" is 0 and "0x10" is 0: the prefix is decimal. */
 static double js_parse_float(const char * s) {
@@ -5216,6 +5243,39 @@ static char * ctl_op(world * w, const op * o, int * program_error, int * handled
     double r = NAN;
     if (a.kind == 's' || a.kind == 'n') {
       r = js_parse_float(a.s);
+    }
+    put_reg(w, o->f[1], number_value(r));
+    inherit_taint(w, o->f[1], o->f[2], NULL);
+    value_free(&a);
+    return NULL;
+  }
+  if (strcmp(name, "pint") == 0) {
+    /* pint R S: parseInt(S, 10) of a string the library gave (of null, which is "null": NaN) */
+    if (o->n != 3) {
+      *program_error = 1;
+      return dups("pint has the wrong number of fields");
+    }
+    value a = operand(w, o->f[2], o->l[2], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("pint: an operand the program did not make");
+    }
+    double r = NAN;
+    if (a.kind == 's' || a.kind == 'n') {
+      const char * p = a.s;
+      size_t k;
+      while (*p && js_space(wtf8_at(p, strlen(p), 0, &k))) {
+        p += k;
+      }
+      const double sign = *p == '-' ? -1.0 : 1.0;
+      p += *p == '-' || *p == '+';
+      if (*p >= '0' && *p <= '9') {
+        double whole = 0.0;
+        while (*p >= '0' && *p <= '9') {
+          whole = whole * 10.0 + (*p++ - '0');
+        }
+        r = sign * whole;
+      }
     }
     put_reg(w, o->f[1], number_value(r));
     inherit_taint(w, o->f[1], o->f[2], NULL);
@@ -10067,7 +10127,7 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
   if (strcmp(name, "smeth") == 0) {
     /* smeth R A METHOD [ARG]: a method of String.prototype that the page calls on a string the library gave (`getComputedStyle(e).getPropertyValue('--x').trim()`): trim, trimStart, trimEnd,
        startsWith, endsWith, includes and indexOf (one argument, a string), and `length` (the number of UTF-16 code units) */
-    if (o->n < 4 || o->n > (strcmp(o->f[3], "slice") == 0 ? 6 : 5)) {
+    if (o->n < 4 || o->n > (strcmp(o->f[3], "slice") == 0 || strcmp(o->f[3], "substr") == 0 || strcmp(o->f[3], "substring") == 0 ? 6 : 5)) {
       *program_error = 1;
       return dups("smeth has the wrong number of fields");
     }
@@ -10104,9 +10164,11 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       }
       put_reg(w, o->f[1], val('s', a.s + from, to - from));
     }
-    else if (strcmp(m, "slice") == 0) {
-      /* `slice(start, end)` of ECMAScript, in UTF-16 code units: negative counts from the end, absent is the whole rest */
+    else if (strcmp(m, "slice") == 0 || strcmp(m, "substr") == 0 || strcmp(m, "substring") == 0) {
+      /* `slice(start, end)`, `substr(start, length)` and `substring(start, end)` of ECMAScript, in UTF-16 code units; an absent second argument is the whole rest. A negative start counts from
+         the end for slice and substr and is 0 for substring; a negative end counts from the end for slice and is 0 for substring, which also takes its ends in either order */
       const long units = (long)utf16_units(a.s, a.n, a.n);
+      const int from_end = strcmp(m, "substring") != 0, by_length = strcmp(m, "substr") == 0;
       long at[2] = {0, units};
       for (size_t k = 4; k < o->n && k < 6; k++) {
         value b = operand(w, o->f[k], o->l[k], &ok);
@@ -10120,8 +10182,19 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
         }
         long v = (long)strtod(b.s, NULL);
         value_free(&b);
-        v = v < 0 ? units + v : v;
+        if (k == 5 && by_length) {
+          v = v < 0 ? 0 : v > units ? units : v;
+          v += at[0];
+        }
+        else {
+          v = v < 0 && from_end ? units + v : v;
+        }
         at[k - 4] = v < 0 ? 0 : v > units ? units : v;
+      }
+      if (strcmp(m, "substring") == 0 && at[0] > at[1]) {
+        const long swap = at[0];
+        at[0] = at[1];
+        at[1] = swap;
       }
       size_t from = 0, to = 0;
       for (size_t i = 0; i <= a.n; i++) {

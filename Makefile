@@ -2721,8 +2721,11 @@ CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
 # scored is listed (UNSCORED_COMPUTED), and the gate is made to fail (--controls). tools/conformance/run-css-computed.sh --regenerate writes the lists.
 CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
 CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
-CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=5369 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=21506 CSS_CSSOM_SCRIPT_MIN_PAGES=1180 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=859 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=3
+CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=5429 \
+	CSS_CSSOM_SCRIPT_MIN_SCORED=21751 CSS_CSSOM_SCRIPT_MIN_PAGES=1180 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=879 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=3
+# What moved with the strings the page cuts, searches and parses (`substr`, `substring`, a literal pattern, `parseInt`, text written back): the floor of scored tests goes UP from 21,506 to 21,751 and the
+# fraction from 5,369 to 5,429 in ten thousand. The layout ceiling goes up by 20, from 859 to 879: every one of the twenty is a test that was not read before and reads a used size (`width`, `height`,
+# `block-size`: UNSCORED_LAYOUT names it).
 # What moved with the Typed OM property battery (the testsuite.js pages) and the interpreter's choices on values only the library has: the floors of scored tests and pages go UP, from 9,149 tests of
 # 825 pages to 21,506 of 1,180, and the scored fraction from 2,428 to 5,369 in ten thousand (the CSSOM touch pattern now takes the Typed OM pages). The layout ceiling goes up by 13, from 846 to
 # 859: every one of the thirteen is a test of a page that was not read before (UNSCORED_LAYOUT names its property), among them the three of anchor-typed-om.html and position-try-typed-om.html,

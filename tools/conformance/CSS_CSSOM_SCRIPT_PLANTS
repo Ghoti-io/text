@@ -84,7 +84,8 @@ isnan-is-always-true	runner:	    const int nan = strcmp(a.s, "NaN") == 0 || isna
 isnan-is-always-false	runner:	    const int nan = strcmp(a.s, "NaN") == 0 || isnan(strtod(a.s, NULL));	    const int nan = 0;	fail
 ssetv-sets-the-name-of-the-register	runner:	    GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], vt, vn, o->f[4], o->l[4], NULL);	    GTEXT_CSS_Status st = gtext_cssom_decl_set_property(s->decl, o->f[2], o->l[2], o->f[3], o->l[3], o->f[4], o->l[4], NULL);	fail
 calc-forgets-the-layout-of-its-operands	runner:	    put_reg(w, o->f[1], number_value(r));\n    inherit_taint(w, o->f[1], o->f[3], o->f[4]);\n	    put_reg(w, o->f[1], number_value(r));\n	layout
-pfloat-forgets-the-layout-of-its-string	runner:	    inherit_taint(w, o->f[1], o->f[2], NULL);\n    value_free(&a);\n    return NULL;\n  }\n  *handled = 0;	    value_free(&a);\n    return NULL;\n  }\n  *handled = 0;	layout
+pfloat-forgets-the-layout-of-its-string	runner:	      r = js_parse_float(a.s);\n    }\n    put_reg(w, o->f[1], number_value(r));\n    inherit_taint(w, o->f[1], o->f[2], NULL);	      r = js_parse_float(a.s);\n    }\n    put_reg(w, o->f[1], number_value(r));	layout
+pint-forgets-the-layout-of-its-string	runner:	        r = sign * whole;\n      }\n    }\n    put_reg(w, o->f[1], number_value(r));\n    inherit_taint(w, o->f[1], o->f[2], NULL);	        r = sign * whole;\n      }\n    }\n    put_reg(w, o->f[1], number_value(r));	layout
 scat-forgets-the-layout-of-its-parts	runner:	    for (size_t i = 2; i < o->n; i++) {\n      inherit_taint(w, o->f[1], o->f[i], NULL);\n    }\n    return NULL;	    return NULL;	layout
 isnan-forgets-the-layout-of-its-number	runner:	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));\n    inherit_taint(w, o->f[1], o->f[2], NULL);	    put_reg(w, o->f[1], val('b', nan ? "true" : "false", nan ? 4 : 5));	layout
 implied-universal-matches-the-featureless-host	css_match.c	    if (featureless) {\n      ctx->featureless_hit = true;\n      return false;\n    }\n    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	    if (!HAVE(ctx, GTEXT_CSS_ELEMENT_CB_NAMESPACE_URI)) {	fail
@@ -101,3 +102,7 @@ runner-slice-ignores-its-arguments	runner:	        at[k - 4] = v < 0 ? 0 : v > u
 runner-sheet-is-not-emptied	runner:	      st = gtext_cssom_sheet_delete_rule(sh->ptr, 0, &oc);\n      sync_world(w);	      break;\n      sync_world(w);	fail
 runner-computed-index-is-the-first	runner:	        index = d >= 0 && d == (double)(size_t)d ? (size_t)d : (size_t)-1;	        index = 0;	fail
 runner-flush-of-the-document-does-nothing	runner:	    return flush_document(w);	    return NULL;	fail
+runner-substr-length-is-an-end	runner:	          v += at[0];	          v += 0;	fail
+runner-substring-keeps-its-order	runner:	      if (strcmp(m, "substring") == 0 && at[0] > at[1]) {	      if (0) {	fail
+runner-parse-int-drops-the-sign	runner:	        r = sign * whole;	        r = whole;	fail
+runner-text-written-back-is-empty	runner:	    if (a.kind == 's' && a.n) {\n      ms = gtext_markup_create_text(w->markup, a.s, a.n, &text);	    if (0) {\n      ms = gtext_markup_create_text(w->markup, a.s, a.n, &text);	fail
