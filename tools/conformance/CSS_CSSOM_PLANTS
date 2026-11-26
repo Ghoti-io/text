@@ -81,7 +81,7 @@ a-replaced-rule-stays-parsed	cssom_setters.c	  rule->source_kind = GTEXT_CSSOM_S
 a-replaced-rule-keeps-its-version	cssom_setters.c	  css_own_swap(rule, own);\n  css_rule_touch(rule);	  css_own_swap(rule, own);	setters
 a-replaced-rule-sends-no-event	cssom_setters.c	  css_obj_retain_external(&rule->obj);\n  css_cssom_commit(core, &ev, outcome);\n  css_obj_release_external(&rule->obj);\n}	  css_obj_retain_external(&rule->obj);\n  css_obj_release_external(&rule->obj);\n}	setters
 a-refused-candidate-keeps-its-id	cssom_setters.c	    own->source->core->next_id = own->saved_id;	    own->source->core->next_id = own->source->core->next_id;	settersoom
-from-is-not-0-percent	cssom_setters.c	    const bool from = n == 4 &&	    const bool from = 0 && n == 4 &&	setters
+from-is-not-0-percent	css_atrule.c	    r->offset = lower_eq(&sig[0]->value, "from") ? 0.0 : 1.0;	    r->offset = lower_eq(&sig[0]->value, "from") ? 0.5 : 1.0;	setters
 the-block-is-not-read-again-after-the-rule-changed	cssom_setters.c	  css_own_commit(rule, &own);\n  css_typed_pending_install(rule, &view);	  css_own_commit(rule, &own);\n  css_typed_pending_discard(core, &view);	setters,settersoom
 a-readonly-attribute-is-writable	cssom_setters.c	  A(MEDIA, "conditionText", SRC_PRELUDE, NULL, false),	  A(MEDIA, "conditionText", SRC_PRELUDE, NULL, true),	setters
 a-typed-edit-is-not-checked-against-the-rule	cssom_typed.c	  if (!same_view(core, work, decl->descs, decl->ndescs, v.block, v.descs, v.ndescs, &cmp) || cmp != GTEXT_CSS_OK) {	  if (0 && !same_view(core, work, decl->descs, decl->ndescs, v.block, v.descs, v.ndescs, &cmp)) {	setters

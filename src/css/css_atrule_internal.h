@@ -108,6 +108,9 @@ GTEXT_CSS_Status css_page_selectors_parse(const GTEXT_Allocator * alloc, css_are
 bool css_atrule_property_taken(const char * atrule, const char * name, size_t len);
 GTEXT_CSS_Status css_atrule_parse_keyframe(const GTEXT_CSS_Registry * registry, const GTEXT_CSS_Rule * rule, const GTEXT_Allocator * allocator, GTEXT_CSS_Atrule ** out);
 
+/// The keyframe selectors of a keyframe block as `cssText` and `keyText` write them: the percentages (`from` is `0%`, `to` is `100%`, `.5%` is `0.5%`), a calculation or a range as written.
+GTEXT_CSS_Status css_atrule_serialize_keys(const GTEXT_CSS_Atrule * keyframe, const GTEXT_Markup_Sink * sink);
+
 /// A part of the serialization of a rule: its header (`@keyframes name`, `@page :first`, a keyframe's selectors) or its declarations (`a: b; c: d;`, nothing if there are none).
 GTEXT_CSS_Status css_atrule_serialize_part(const GTEXT_CSS_Atrule * rule, bool declarations, const GTEXT_Markup_Sink * sink);
 

@@ -138,36 +138,8 @@ void css_rule_replaced(css_rule * rule, GTEXT_CSS_Selector_List * before, bool b
 
 /* ---- the text of a rule's own part ----------------------------------------------------------------------------------------------------------- */
 
-/// `from` is `0%` and `to` is `100%`; a selector list is written with ", " between its keys.
-static GTEXT_CSS_Status key_text_of(const char * prelude, size_t length, tbuf * out) {
-  size_t i = 0;
-  bool first = true;
-  while (i <= length) {
-    size_t j = i;
-    while (j < length && prelude[j] != ',') {
-      j++;
-    }
-    size_t a = i, b = j;
-    while (a < b && (prelude[a] == ' ' || prelude[a] == '\t' || prelude[a] == '\n')) {
-      a++;
-    }
-    while (b > a && (prelude[b - 1] == ' ' || prelude[b - 1] == '\t' || prelude[b - 1] == '\n')) {
-      b--;
-    }
-    const char * key = prelude + a;
-    const size_t n = b - a;
-    const bool from = n == 4 && (key[0] | 32) == 'f' && (key[1] | 32) == 'r' && (key[2] | 32) == 'o' && (key[3] | 32) == 'm';
-    const bool to = n == 2 && (key[0] | 32) == 't' && (key[1] | 32) == 'o';
-    if (!first && !tb_puts(out, ", ")) {
-      return GTEXT_CSS_E_OOM;
-    }
-    first = false;
-    if (!tb_put(out, from ? "0%" : to ? "100%" : key, from ? 2 : to ? 4 : n)) {
-      return GTEXT_CSS_E_OOM;
-    }
-    i = j + 1;
-  }
-  return GTEXT_CSS_OK;
+static GTEXT_Markup_Status keys_write(void * user, const char * bytes, size_t n) {
+  return tb_put(user, bytes, n) ? GTEXT_MARKUP_OK : GTEXT_MARKUP_E_OOM;
 }
 
 GTEXT_CSS_Status css_rule_header_text(css_rule * rule, tbuf * out) {
@@ -183,7 +155,15 @@ GTEXT_CSS_Status css_rule_header_text(css_rule * rule, tbuf * out) {
   size_t pl = 0;
   const char * prelude = gtext_css_atrule_prelude_text(a, &pl);
   if (rule->kind == GTEXT_CSSOM_RULE_KEYFRAME) {
-    st = key_text_of(prelude, pl, out);
+    /* the keys as cssText writes them, not as the author did: `from` is `0%`, `.5%` is `0.5%` */
+    GTEXT_Markup_Sink sink;
+    memset(&sink, 0, sizeof sink);
+    sink.user = out;
+    sink.write = keys_write;
+    st = css_atrule_serialize_keys(a, &sink);
+    if (out->oom) {
+      st = GTEXT_CSS_E_OOM;
+    }
   }
   else {
     const char * name = rule->node->name.data;
@@ -949,7 +929,9 @@ static GTEXT_CSS_Status set_name_like(css_rule * rule, const attr_row * row, con
             return GTEXT_CSS_OK;
           }
         }
-        const bool reserved = length == 0 || (length == 4 && (value[0] | 32) == 'n' && (value[1] | 32) == 'o' && (value[2] | 32) == 'n' && (value[3] | 32) == 'e');
+        /* Animations 1: `<keyframes-name> = <custom-ident> | <string>`, and no <custom-ident> is `none`, a CSS-wide keyword or `default` (Values 4) */
+        const bool reserved = length == 0 || (length == 4 && strncasecmp(value, "none", 4) == 0) || gtext_css_wide_keyword_lookup(value, length) != GTEXT_CSS_WIDE_NONE ||
+            (length == 7 && strncasecmp(value, "default", 7) == 0);
         if (reserved && rule->kind == GTEXT_CSSOM_RULE_KEYFRAMES) {
           if (!tb_puts(&header, "\"") || !tb_put(&header, value, length) || !tb_puts(&header, "\"")) {
             st = GTEXT_CSS_E_OOM;

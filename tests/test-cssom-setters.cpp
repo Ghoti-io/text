@@ -184,6 +184,30 @@ TEST(CssomSetters, TheBlockOfASetterRuleIsTheTruthAfterTheBlockWasMutated) {
   EXPECT_EQ(get(st.d, "margin"), "1px");
 }
 
+// CSSKeyframesRule.html: a name that no identifier can be is written as a string.
+TEST(CssomSetters, AKeyframesNameThatIsAReservedWordIsAString) {
+  Doc doc;
+  Sheet s(doc, "@keyframes foo {}");
+  Rule k = path(s, {0});
+  for (const char * name : {"initial", "INHERIT", "unset", "revert", "revert-layer", "default", "none"}) {
+    ASSERT_EQ(set_attr(k.r, "name", name).st, GTEXT_CSS_OK) << name;
+    EXPECT_EQ(css(k.r), std::string("@keyframes \"") + name + "\" { }") << name;
+  }
+}
+
+// CSSKeyframeRule-keyText-edge-cases.html: the key is the percentage, however the author spelled the number, from the stylesheet and from the setter.
+TEST(CssomSetters, KeyTextWritesThePercentagesAndNotTheAuthorsSpelling) {
+  Doc doc;
+  Sheet s(doc, "@keyframes k { .5% {} 100.0%, 1e1% , +0.0% {} FROM {} calc(10% + 5%) {} }");
+  EXPECT_EQ(key_text(path(s, {0, 0}).r), "0.5%");
+  EXPECT_EQ(key_text(path(s, {0, 1}).r), "100%, 10%, 0%");
+  EXPECT_EQ(key_text(path(s, {0, 2}).r), "0%");
+  EXPECT_EQ(key_text(path(s, {0, 3}).r), "calc(10% + 5%)") << "a calculation is written as cssText writes it, which is as the author did";
+  Rule k = path(s, {0, 0});
+  ASSERT_EQ(gtext_cssom_rule_set_key_text(k.r, "000.25%", 7, nullptr), GTEXT_CSS_OK);
+  EXPECT_EQ(key_text(k.r), "0.25%");
+}
+
 TEST(CssomSetters, KeyTextIsNormalizedAndAnInvalidKeyIsASyntaxError) {
   Doc doc;
   Sheet s(doc, "@keyframes k { from { color: red } 50% { color: blue } }");

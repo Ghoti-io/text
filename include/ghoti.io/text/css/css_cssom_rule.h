@@ -260,7 +260,8 @@ GTEXT_API GTEXT_CSS_Status gtext_cssom_rule_selector_text(GTEXT_CSSOM_Rule * rul
  */
 GTEXT_API GTEXT_CSS_Status gtext_cssom_rule_set_selector_text(GTEXT_CSSOM_Rule * rule, const char * text, size_t length, GTEXT_CSSOM_Outcome * outcome);
 
-/** @brief `keyText` of a keyframe: `0%, 100%` for `from, to`. Same returns as gtext_cssom_rule_selector_text(). */
+/** @brief `keyText` of a keyframe: `0%, 100%` for `from, to`. A percentage is written as `cssText` writes it (`.5%` is `0.5%`), a calculation or a named range as the author did. Same returns as
+ * gtext_cssom_rule_selector_text(). */
 GTEXT_API GTEXT_CSS_Status gtext_cssom_rule_key_text(GTEXT_CSSOM_Rule * rule, char ** out, size_t * length);
 
 /**

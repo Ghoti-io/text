@@ -2961,6 +2961,15 @@ GTEXT_CSS_Status css_atrule_serialize_part(const GTEXT_CSS_Atrule * rule, bool d
   return o.st;
 }
 
+GTEXT_CSS_Status css_atrule_serialize_keys(const GTEXT_CSS_Atrule * keyframe, const GTEXT_Markup_Sink * sink) {
+  if (!keyframe || keyframe->kind != GTEXT_CSS_ATRULE_KEYFRAME || !sink || !sink->write) {
+    return GTEXT_CSS_E_INVALID;
+  }
+  outp o = {sink, GTEXT_CSS_OK};
+  put_keyframe_selectors(&o, keyframe);
+  return o.st;
+}
+
 GTEXT_CSS_Status gtext_css_atrule_serialize(const GTEXT_CSS_Atrule * rule, const GTEXT_Markup_Sink * sink) {
   if (!rule || !sink || !sink->write) {
     return GTEXT_CSS_E_INVALID;
