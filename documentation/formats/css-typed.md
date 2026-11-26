@@ -103,7 +103,7 @@ A system font (`font: caption`) has no longhands the library can give, so `set()
 
 # The computed map
 
-`computedStyleMap()` is read over the computed declaration of `gtext_cssom_computed_style()`, so it is live as that is. Its values are the computed values, which the draft distinguishes from the resolved
+`computedStyleMap()` is read over the computed declaration of `gtext_cssom_computed_style()`, so it is live as that is. Its values are the computed values, which the draft distinguishes from the resolved A property the object model has no class for is a `CSSStyleValue` of the computed value's text: `currentcolor` stays `currentcolor` there, where `getComputedStyle()` gives the used color.
 values of `getComputedStyle()`: a `width` of `50%` is `CSS.percent(50)`, and a computed absolute length is in the canonical unit of its type. Its entries are the longhands the library computes in
 increasing order with the vendor-prefixed names after the standard ones, then the custom properties that have a value in increasing code-point order; a shorthand is also there, as a plain `CSSStyleValue` of
 the text the declaration reads from the computed longhands. An element with no style (disconnected, not rendered) has no entries.

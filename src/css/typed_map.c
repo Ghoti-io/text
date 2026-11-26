@@ -734,13 +734,16 @@ GTEXT_CSS_Status gtext_typed_computed_get_all(const GTEXT_Allocator * allocator,
         st = typed_reify_iterations(a, name, strlen(name), &pv, true, true, out, count);
         const value_class is = value_class_of(p.name);
         if (st == GTEXT_CSS_OK && *count && !is_whole_value((*out)[0]) && (is == AS_STYLE || (is == AS_STYLE_UNLESS_IDENT && (*out)[0]->kind != GTEXT_TYPED_KEYWORD))) {
+          /* the text of the computed value, not of getComputedStyle()'s resolved value: `currentcolor` computes to itself (Color 4), where the resolved value is the used color */
+          GTEXT_CSS_Serialize_Options so = gtext_css_serialize_options_default();
+          so.allocator = a;
           char * text = NULL;
           size_t length = 0;
-          st = gtext_cssom_decl_get_property_value(decl, p.name, p.length, &text, &length);
+          st = gtext_css_serialize_value_buffer(gtext_css_value_set_root(set), &so, &text, &length);
           if (st == GTEXT_CSS_OK) {
             st = as_style_value(a, &p, text, length, out, count);
+            gtext_css_serialize_buffer_free(&so, text);
           }
-          gtext_cssom_buffer_free(p.a, text);
           if (st != GTEXT_CSS_OK) {
             gtext_typed_list_free(a, *out, *count);
             *out = NULL;

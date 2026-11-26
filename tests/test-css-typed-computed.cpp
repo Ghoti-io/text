@@ -138,6 +138,21 @@ TEST(TypedComputed, ARelativeColorOfCurrentcolorKeepsItsFunctionWithTheOriginRes
   EXPECT_EQ(tget(m.computed("#v").d, "background-color"), "CSSStyleValue(color(srgb 1 0 0))") << "the dark side has no currentcolor left, so it is the absolute color";
 }
 
+// A property whose computed value no class holds is a CSSStyleValue of the computed text, not of the resolved one getComputedStyle() reads: `currentcolor` computes to itself (Color 4).
+TEST(TypedComputed, AStyleValueOfAComputedValueIsTheComputedTextNotTheResolvedOne) {
+  Cs m("<!DOCTYPE html><html><head><style>#t{column-rule-color:currentcolor; row-rule-color:red, blue; color:lime}</style></head><body><div id=t></div></body></html>");
+  EXPECT_EQ(tget(m.computed("#t").d, "column-rule-color"), "CSSStyleValue(currentcolor)");
+  EXPECT_EQ(tget(m.computed("#t").d, "row-rule-color"), "CSSStyleValue(rgb(255, 0, 0), rgb(0, 0, 255))");
+}
+
+// Gap Decorations 1: an inset is a <length-percentage>, and "the computed value of a length is the specified length resolved to an absolute length" (Values 4).
+TEST(TypedComputed, AGapDecorationInsetComputesToAnAbsoluteLength) {
+  Cs m("<!DOCTYPE html><html><head><style>#t{font-size:40px; column-rule-inset-cap-start:0.5em; row-rule-inset-junction-end:calc(0.5em + 10px); column-rule-inset-cap-end:25%}</style></head><body><div id=t></div></body></html>");
+  EXPECT_EQ(tget(m.computed("#t").d, "column-rule-inset-cap-start"), "CSSUnitValue(20px)");
+  EXPECT_EQ(tget(m.computed("#t").d, "row-rule-inset-junction-end"), "CSSUnitValue(30px)");
+  EXPECT_EQ(tget(m.computed("#t").d, "column-rule-inset-cap-end"), "CSSUnitValue(25%)") << "a percentage is of the gap, which only layout has";
+}
+
 // get-shorthand.html, getAll-shorthand.html, has.tentative.html
 TEST(TypedComputed, ShorthandsAndHas) {
   Cs m(kPage);

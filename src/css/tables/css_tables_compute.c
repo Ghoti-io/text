@@ -290,12 +290,12 @@ const css_tbl_compute gtext_css_tbl_compute[823] = {
   {2, 0, 0, 0, 0, 0, 0}, /* column-rule-color */
   {4, 0, 3, 0, 0, 0, 0}, /* column-rule-inset */
   {4, 0, 2, 0, 0, 0, 0}, /* column-rule-inset-cap */
-  {1, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-cap-end */
-  {1, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-cap-start */
+  {2, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-cap-end */
+  {2, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-cap-start */
   {4, 0, 5, 0, 0, 0, 0}, /* column-rule-inset-end */
   {4, 0, 2, 0, 0, 0, 0}, /* column-rule-inset-junction */
-  {1, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-junction-end */
-  {1, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-junction-start */
+  {2, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-junction-end */
+  {2, 0, 0, 0, 0, 0, 0}, /* column-rule-inset-junction-start */
   {4, 0, 5, 0, 0, 0, 0}, /* column-rule-inset-start */
   {1, 0, 0, 0, 21, 0, 0}, /* column-rule-style */
   {1, 0, 0, 0, 0, 0, 0}, /* column-rule-visibility-items */
@@ -649,12 +649,12 @@ const css_tbl_compute gtext_css_tbl_compute[823] = {
   {2, 0, 0, 0, 0, 0, 0}, /* row-rule-color */
   {4, 0, 3, 0, 0, 0, 0}, /* row-rule-inset */
   {4, 0, 2, 0, 0, 0, 0}, /* row-rule-inset-cap */
-  {1, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-cap-end */
-  {1, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-cap-start */
+  {2, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-cap-end */
+  {2, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-cap-start */
   {4, 0, 5, 0, 0, 0, 0}, /* row-rule-inset-end */
   {4, 0, 2, 0, 0, 0, 0}, /* row-rule-inset-junction */
-  {1, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-junction-end */
-  {1, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-junction-start */
+  {2, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-junction-end */
+  {2, 0, 0, 0, 0, 0, 0}, /* row-rule-inset-junction-start */
   {4, 0, 5, 0, 0, 0, 0}, /* row-rule-inset-start */
   {1, 0, 0, 0, 22, 0, 0}, /* row-rule-style */
   {1, 0, 0, 0, 0, 0, 0}, /* row-rule-visibility-items */

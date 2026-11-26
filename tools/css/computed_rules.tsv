@@ -44,6 +44,10 @@ border-top-width	algorithm	BORDER_WIDTH	exact	-	absolute length, snapped as a bo
 caret-color	algorithm	CARET_COLOR	exact	-	draft:https://drafts.csswg.org/css-ui-4/: If the second value is omitted, the behavior is the same as if auto had been specified.
 clip-path	algorithm	SHAPE	exact	-	draft:https://drafts.csswg.org/css-shapes-1/: All <basic-shape-rect> functions compute to the equivalent inset() function.
 color	algorithm	COLOR	exact	-	computed color, see resolving color values
+column-rule-inset-cap-end	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+column-rule-inset-cap-start	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+column-rule-inset-junction-end	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+column-rule-inset-junction-start	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
 column-rule-width	algorithm	RULE_WIDTH	partial: the border style that makes a width 0 is not applied to a list of widths	-	list of absolute lengths, snapped as a border width
 column-rule-color	by-type	-	exact	-	draft:https://drafts.csswg.org/css-color-4/: computed color, see resolving color values
 column-width	by-type	-	exact	auto	as specified, with <length-percentage> values computed
@@ -102,6 +106,10 @@ position-area	algorithm	SHAPE	exact	-	the keyword none or a pair of keywords, se
 position-try-fallbacks	algorithm	SHAPE	exact	-	as specified
 rotate	algorithm	ROTATE	exact	-	the keyword none, or an <angle> with an axis consisting of a list of three <number>s
 row-rule-color	by-type	-	exact	-	draft:https://drafts.csswg.org/css-color-4/: computed color, see resolving color values
+row-rule-inset-cap-end	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+row-rule-inset-cap-start	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+row-rule-inset-junction-end	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
+row-rule-inset-junction-start	by-type	-	exact	-	draft:https://drafts.csswg.org/css-values-4/: The computed value of a length is the specified length resolved to an absolute length
 row-rule-width	algorithm	RULE_WIDTH	partial: the border style that makes a width 0 is not applied to a list of widths	-	list of absolute lengths, snapped as a border width
 scale	algorithm	SCALE	exact	-	the keyword none, or a list of 3 <number>s
 shape-image-threshold	algorithm	OPACITY	exact	-	specified number, clamped to the range [0,1]
