@@ -773,7 +773,7 @@ def apply_plant(ops, plant):
     elif plant == 'wrong-id':
         op[3] += 'X'
     elif plant == 'negate-cmp':
-        op[2] = {'eq': 'ne', 'ne': 'eq', 'leq': 'lne', 'lne': 'leq'}[op[2]]
+        op[2] = {'eq': 'ne', 'ne': 'eq', 'leq': 'lne', 'lne': 'leq', 'lt': 'ge', 'ge': 'lt', 'gt': 'le', 'le': 'gt'}[op[2]]
     elif plant == 'swap-event-fields':
         op.append('!swap')
     return ops[:at] + [op] + ops[at + 1:]

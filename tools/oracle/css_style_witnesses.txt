@@ -155,7 +155,6 @@ ser:A|B=C:line-height:style : line-height : inherit	tree-63	e7	line-height	light
 ser:A|B=C:stroke-miterlimit:attr : stroke-miterlimit = N	attribute-14	a12	stroke-miterlimit	light	OK=4	OK=0.5
 ser:A|B=C:stroke-width:style : stroke-width : calc( D + D )	tree-94	e1	stroke-width	light	OK=14.333333px	OK=14.3333px
 ser:A|B=C:transform-origin:attr : transform-origin =	attribute-15	a39	transform-origin	light	OK=50% 50% 0px	OK=0px 0px
-ser:A|B=C:transform:attr : transform = translate( D , D ) rotate( D )	attribute-5	a6	transform	light	OK=translate(10px, 20px) rotate(30deg)	OK=none
 ser:A|B|C:color:style : color : color( from rgb( none N N ) display-p3 r g b )	color-0	c38	color	light	OK=color(display-p3 none 0.076568 0.113961)	OK=color(display-p3 0.0160579 0.0765619 0.113952)
 ser:A|B|C:color:style : color : color-mix( in a98-rgb , P color( rec2020 N N N ) , #H )	color-0	c48	color	light	OK=color(a98-rgb -0.029743 0.470027 0.33498 / 0.602941)	OK=color(a98-rgb -0.0178446 0.48374 0.37338 / 0.602941)
 ser:A|B|C:color:style : color : color-mix( in a98-rgb , P oklab( P N N ) , red P )	color-3	c40	color	light	OK=color(a98-rgb 0.725701 0.198828 0.300122)	OK=color(a98-rgb 0.725785 0.195684 0.297531)
