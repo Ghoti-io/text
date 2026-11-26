@@ -2122,6 +2122,16 @@ static void fix_position_layer(const anyctx * a, const GTEXT_CSS_Property_Id * i
   assigned[yi][1] = swap ? 1 : 2;
 }
 
+/// Whether the components are values only `background-clip` takes (`text`, `border-area`).
+static bool clip_only(const anyctx * a, size_t from, size_t to) {
+  for (size_t i = from; i < to; i++) {
+    if (!kw_is(a->l->v[i], "text") && !kw_is(a->l->v[i], "border-area")) {
+      return false;
+    }
+  }
+  return to > from;
+}
+
 /// `background` and `mask`: one <box> sets the origin and the clip both (Backgrounds 3, `background`; Masking 1, `mask`).
 static void fix_box_pair(const anyctx * a, const GTEXT_CSS_Property_Id * ids, size_t nh, size_t (*assigned)[2], int * forced_origin) {
   *forced_origin = -1;
@@ -2147,11 +2157,8 @@ static void fix_box_pair(const anyctx * a, const GTEXT_CSS_Property_Id * ids, si
     assigned[o][0] = assigned[c][0];
     assigned[o][1] = assigned[c][1];
   }
-  else if (has_c && !has_o && assigned[c][1] == assigned[c][0] + 1 && kw_is(a->l->v[assigned[c][0]], "border-area")) {
-    *forced_origin = (int)o;   /* `border-area` is a clip only; the origin is then border-box (Backgrounds 4, `background`) */
-  }
-  else if (has_c && !has_o && assigned[c][1] == assigned[c][0] + 2 && kw_is(a->l->v[assigned[c][0]], "border-area")) {
-    *forced_origin = (int)o;
+  else if (has_c && !has_o && clip_only(a, assigned[c][0], assigned[c][1])) {
+    *forced_origin = (int)o;   /* `text` and `border-area` are clips only; the origin is then border-box (Backgrounds 4, `background`) */
   }
 }
 

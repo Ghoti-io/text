@@ -248,6 +248,20 @@ TEST(CssShorthandExpand, OneBoxSetsTheOriginAndTheClip) {
   EXPECT_NE(m.find("mask-clip=no-clip"), std::string::npos) << m;
 }
 
+// Backgrounds 4, `background`: "if a value is set that is only valid in 'background-clip', then it sets 'background-clip' to that value and 'background-origin' to border-box". So `text` and
+// `border-area` set the origin, and the shortest text of that pair of values is the clip alone (background-shorthand-serialization.html).
+TEST(CssShorthandBackground, AValueOnlyTheClipTakesSetsTheOriginToBorderBoxAndIsWrittenAlone) {
+  for (const char * clip : {"text", "border-area", "border-area text"}) {
+    const Block b(R(), std::string("background: ") + clip);
+    EXPECT_EQ(get(b, "background-origin"), "border-box") << clip;
+    EXPECT_EQ(get(b, "background-clip"), clip);
+    EXPECT_EQ(get(b, "background"), clip);
+  }
+  EXPECT_EQ(get(Block(R(), "background: border-area border-box"), "background"), "border-area");
+  EXPECT_EQ(get(Block(R(), "background: border-area padding-box"), "background"), "padding-box border-area") << "an origin that is not border-box is written";
+  EXPECT_EQ(get(Block(R(), "background: padding-box text"), "background-origin"), "padding-box");
+}
+
 TEST(CssShorthandExpand, ViewTimelineSetsItsInsetToo) {
   // Scroll-driven Animations 1: "This property is a shorthand for setting view-timeline-name, view-timeline-axis, and view-timeline-inset in a single declaration" (the pinned data lists two longhands:
   // tools/css/consolidate.tsv adds the third); css/scroll-animations/view-timeline-shorthand.html

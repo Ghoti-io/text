@@ -384,6 +384,11 @@ static bool texteq(const char * a, const char * b) {
   return a && b && strcmp(a, b) == 0;
 }
 
+/// Whether the text of a `background-clip` is one `background-origin` does not take (`text`, `border-area` or both).
+static bool clip_only_text(const char * t) {
+  return texteq(t, "text") || texteq(t, "border-area") || texteq(t, "border-area text");
+}
+
 /// Whether a serialized value is the zero of the kind the initial value `init` is the zero of, in some spelling: `0ms` and `0.0s` for the time `0s`, `0pt` and `0mm` for the
 /// length `0px`. It is the initial value, and a shorthand leaves it out as it leaves out `0s` and `0px` (both pinned browsers write `transition: foo 0ms` as `foo` and
 /// `offset: auto none 0pt` as `auto`).
@@ -1429,6 +1434,13 @@ static bool layers_text(sctx * c, GTEXT_CSS_Property_Id sh, const directs * d, s
         }
         else if (o_init && c_init) {
           continue;
+        }
+        else if (clip_only_text(per[box_c][li]) && texteq(per[box_o][li], "border-box")) {
+          /* Backgrounds 4, `background`: a value only background-clip takes sets the origin to border-box, so the origin that is border-box is what the clip says on its own */
+          if ((int)h == box_o) {
+            continue;
+          }
+          is_init = false;
         }
         else if ((int)h == box_o && o_init && texteq(per[box_c][li], "no-clip")) {
           continue;   /* `no-clip` is no origin, and an initial origin is left to the default */
