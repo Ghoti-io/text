@@ -26,6 +26,7 @@
  * the element handle that is released, the failing binding, and an element of a real Markup tree.
  */
 
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -167,34 +168,96 @@ TEST(CssomInline, TheAttributeIsWrittenByTheCssTextSetterWhetherOrNotItChangedAn
   EXPECT_EQ(f.doc.events.back().element, ea()) << "an inline style's event names its element";
 }
 
-// What attribute-changed-callback.html observes of an element's StylePropertyMap: each call that changes the declarations writes the `style` attribute once, with the new text, and a call
-// that changes nothing (an append() of no values) writes nothing.
+// attribute-changed-callback.html, its eleven tests. A custom element's reaction and a MutationObserver record are the binding's; what they are made from is the library's write of the
+// `style` attribute: each call that changes the declarations writes it once, with the new text, and a call that changes nothing writes nothing.
 TEST(CssomInline, EveryChangeThroughTheTypedMapWritesTheAttributeOnce) {
-  Fixture f;
-  Decl d(f.style(ea()));
-  auto set = [&](const char * property, const char * text) {
+  struct Call {
+    std::string old_value, new_value;
+    bool operator==(const Call & o) const {
+      return old_value == o.old_value && new_value == o.new_value;
+    }
+  };
+  // The calls an observer of the attribute would be told of while `op` runs: none, or one (more would be a failure of its own).
+  auto calls_of = [](Fixture & f, const std::function<void()> & op) {
+    const std::string old_value = f.attrs.present.count(ea()) ? f.attrs.get(ea()) : "null";
+    const size_t sets = f.attrs.sets, removes = f.attrs.removes;
+    op();
+    std::vector<Call> out;
+    EXPECT_LE(f.attrs.sets - sets, 1u);
+    EXPECT_EQ(f.attrs.removes, removes);
+    for (size_t i = sets; i < f.attrs.sets; i++) {
+      out.push_back({old_value, f.attrs.get(ea())});
+    }
+    return out;
+  };
+  auto set = [](Decl & d, const char * property, const char * text) {
     GTEXT_Typed_Map_Arg a = {nullptr, text, strlen(text)};
     EXPECT_EQ(gtext_typed_map_set(d.d, property, strlen(property), &a, 1), GTEXT_CSS_OK) << property;
   };
-  size_t sets = f.attrs.sets;
-  set("display", "block");
-  EXPECT_EQ(f.attrs.sets, sets + 1);
-  EXPECT_EQ(f.attrs.get(ea()), "display: block;");
-  set("margin", "10px");
-  EXPECT_EQ(f.attrs.sets, sets + 2);
-  set("transition-duration", "1s");
-  set("--my-var", "hello");
-  sets = f.attrs.sets;
-  GTEXT_Typed_Map_Arg two = {nullptr, "2s", 2};
-  EXPECT_EQ(gtext_typed_map_append(d.d, "transition-duration", 19, &two, 1), GTEXT_CSS_OK);
-  EXPECT_EQ(f.attrs.sets, sets + 1);
-  EXPECT_EQ(gtext_typed_map_append(d.d, "transition-duration", 19, nullptr, 0), GTEXT_CSS_OK);
-  EXPECT_EQ(f.attrs.sets, sets + 1) << "an append of no values changes nothing";
-  EXPECT_EQ(gtext_typed_map_delete(d.d, "--my-var", 8), GTEXT_CSS_OK);
-  EXPECT_EQ(f.attrs.sets, sets + 2);
-  EXPECT_EQ(gtext_typed_map_clear(d.d), GTEXT_CSS_OK);
-  EXPECT_EQ(f.attrs.sets, sets + 3);
-  EXPECT_EQ(f.attrs.get(ea()), "");
+  auto append = [](Decl & d, const char * text) {
+    GTEXT_Typed_Map_Arg a = {nullptr, text, text ? strlen(text) : 0};
+    EXPECT_EQ(gtext_typed_map_append(d.d, "transition-duration", 19, text ? &a : nullptr, text ? 1 : 0), GTEXT_CSS_OK);
+  };
+  auto erase = [](Decl & d, const char * property) { EXPECT_EQ(gtext_typed_map_delete(d.d, property, strlen(property)), GTEXT_CSS_OK) << property; };
+  using Calls = std::vector<Call>;
+  {  // set() triggers
+    Fixture f;
+    Decl d(f.style(ea()));
+    EXPECT_EQ(calls_of(f, [&] { set(d, "display", "block"); }), (Calls{{"null", "display: block;"}}));
+  }
+  {  // correct old and new values
+    Fixture f;
+    Decl d(f.style(ea()));
+    EXPECT_EQ(calls_of(f, [&] { set(d, "color", "red"); }).size(), 1u);
+    EXPECT_EQ(calls_of(f, [&] { set(d, "color", "blue"); }), (Calls{{"color: red;", "color: blue;"}}));
+  }
+  {  // delete()
+    Fixture f;
+    Decl d(f.style(ea()));
+    set(d, "display", "block");
+    EXPECT_EQ(calls_of(f, [&] { erase(d, "display"); }), (Calls{{"display: block;", ""}}));
+  }
+  {  // clear()
+    Fixture f;
+    Decl d(f.style(ea()));
+    set(d, "display", "block");
+    set(d, "color", "red");
+    EXPECT_EQ(calls_of(f, [&] { EXPECT_EQ(gtext_typed_map_clear(d.d), GTEXT_CSS_OK); }), (Calls{{"display: block; color: red;", ""}}));
+  }
+  {  // append(), and append() of no values
+    Fixture f;
+    Decl d(f.style(ea()));
+    set(d, "transition-duration", "1s");
+    EXPECT_EQ(calls_of(f, [&] { append(d, "2s"); }).size(), 1u);
+    EXPECT_EQ(calls_of(f, [&] { append(d, nullptr); }), Calls{});
+  }
+  {  // a custom property, set and deleted
+    Fixture f;
+    Decl d(f.style(ea()));
+    const Calls made = calls_of(f, [&] { set(d, "--my-var", "hello"); });
+    ASSERT_EQ(made.size(), 1u);
+    EXPECT_EQ(made[0].old_value, "null");
+    EXPECT_EQ(calls_of(f, [&] { erase(d, "--my-var"); }).size(), 1u);
+  }
+  {  // a shorthand
+    Fixture f;
+    Decl d(f.style(ea()));
+    const Calls made = calls_of(f, [&] { set(d, "margin", "10px"); });
+    ASSERT_EQ(made.size(), 1u);
+    EXPECT_EQ(made[0].old_value, "null");
+  }
+  {  // interleaved with style.setProperty
+    Fixture f;
+    Decl d(f.style(ea()));
+    EXPECT_EQ(calls_of(f, [&] { cot::set(d.d, "display", "none"); }), (Calls{{"null", "display: none;"}}));
+    EXPECT_EQ(calls_of(f, [&] { set(d, "display", "block"); }), (Calls{{"display: none;", "display: block;"}}));
+    EXPECT_EQ(calls_of(f, [&] { cot::set(d.d, "display", "none"); }), (Calls{{"display: block;", "display: none;"}}));
+  }
+  {  // one record for an observer
+    Fixture f;
+    Decl d(f.style(ea()));
+    EXPECT_EQ(calls_of(f, [&] { set(d, "display", "block"); }).size(), 1u);
+  }
 }
 
 // "the write-back updates the remembered string so it does not re-parse its own write (the specification's mutation guard)".

@@ -27,3 +27,5 @@ css/cssom/getComputedStyle-resolved-colors.html	test-cssom-wpt-computed.cpp	1	ht
 css/cssom/getComputedStyle-resolved-min-size-auto.html	test-cssom-wpt-computed.cpp	1	https://drafts.csswg.org/cssom/#resolved-value (CSSOM: resolved value of min-width and min-height:auto should be 0 except in certain defined cases)
 css/cssom/resolved-border-width.html	test-cssom-wpt-computed.cpp	1	https://drafts.csswg.org/cssom-1/#resolved-values (border-*-width returns computed rather than used values from getComputedStyle())
 css/cssom/getComputedStyle-pseudo-with-argument.html	test-cssom-wpt-computed.cpp	1	no help link (CSSOM: Handling pseudo-elements with arguments)
+css/css-typed-om/the-stylepropertymap/computed/iterable.tentative.html	test-css-typed-computed.cpp	5	https://drafts.css-houdini.org/css-typed-om-1/#the-stylepropertymap (StylePropertyMap iterable tests)
+css/css-typed-om/the-stylepropertymap/inline/attribute-changed-callback.html	test-cssom-inline.cpp	11	https://drafts.css-houdini.org/css-typed-om-1/#dom-stylepropertymap-set (StylePropertyMap mutations trigger attributeChangedCallback)

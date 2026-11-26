@@ -94,8 +94,8 @@ def main():
             vectors = args.pop(0)
         elif a == "--controls":
             controls = True
-    min_pages = int(os.environ.get("CSS_CSSOM_MIN_HANDPORT_PAGES", "28"))
-    min_tests = int(os.environ.get("CSS_CSSOM_MIN_HANDPORT_TESTS", "64"))
+    min_pages = int(os.environ.get("CSS_CSSOM_MIN_HANDPORT_PAGES", "30"))
+    min_tests = int(os.environ.get("CSS_CSSOM_MIN_HANDPORT_TESTS", "80"))
     bad, pages, tests = check(LIST, wpt, vectors, min_pages, min_tests)
     for b in bad:
         print("HANDPORTS " + b)

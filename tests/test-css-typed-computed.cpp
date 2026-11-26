@@ -190,6 +190,47 @@ TEST(TypedComputed, KeysAreTheLonghandsThenTheCustomProperties) {
   }
 }
 
+// iterable.tentative.html, its five tests: each makes an element with a style attribute under the body. The fifth expects the order of UTF-16 code units; the specification sorts custom
+// properties "in increasing code-point order", which puts U+F900 before U+1F4A9, and that is what is asserted.
+TEST(TypedComputed, ThePinnedIterableTests) {
+  auto page = [](const char * style) { return std::string("<!DOCTYPE html><html><head></head><body><div id=t style=\"") + style + "\"></div></body></html>"; };
+  {
+    Cs m(page("--A: A; width: 10px; --C: C; transition-duration: 1s, 2s; color: red; --B: B;"));
+    Decl body = m.computed("body");
+    std::vector<std::string> expected;
+    for (size_t i = 0; i < length(body.d); i++) {
+      expected.push_back(item(body.d, i));
+    }
+    ASSERT_GT(expected.size(), 400u);
+    // The page's comparePropertyNames: a name that starts with '-' after every other, then by code unit.
+    std::sort(expected.begin(), expected.end(), [](const std::string & a, const std::string & b) {
+      return (a[0] == '-') == (b[0] == '-') ? a < b : b[0] == '-';
+    });
+    expected.insert(expected.end(), {"--A", "--B", "--C"});
+    EXPECT_EQ(tkeys(m.computed("#t").d), expected);
+  }
+  {
+    Cs m(page("width: 10px; transition-duration: 1s, 2s; height: 20px"));
+    Decl d = m.computed("#t");
+    EXPECT_EQ(tall(d.d, "width"), "[CSSUnitValue(10px)]");
+    EXPECT_EQ(tall(d.d, "transition-duration"), "[CSSUnitValue(1s), CSSUnitValue(2s)]");
+  }
+  {
+    Cs m(page("--A: A; --C: C; color: red; --B: B;"));
+    Decl d = m.computed("#t");
+    EXPECT_EQ(tall(d.d, "--A"), "[CSSUnparsedValue(A)]");
+    EXPECT_EQ(tall(d.d, "--B"), "[CSSUnparsedValue(B)]");
+    EXPECT_EQ(tall(d.d, "--C"), "[CSSUnparsedValue(C)]");
+  }
+  {
+    Cs m(page("--\xEF\xA4\x80: \xEF\xA4\x80; --\xF0\x9F\x92\xA9: \xF0\x9F\x92\xA9;"));
+    const std::vector<std::string> k = tkeys(m.computed("#t").d);
+    ASSERT_GE(k.size(), 2u);
+    EXPECT_EQ(k[k.size() - 2], "--\xEF\xA4\x80");
+    EXPECT_EQ(k[k.size() - 1], "--\xF0\x9F\x92\xA9");
+  }
+}
+
 // get-disconnected-element.html, getAll-disconnected-element-crash.html
 TEST(TypedComputed, AnElementWithNoStyleHasNoEntries) {
   Cs m(kPage);
