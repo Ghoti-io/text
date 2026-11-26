@@ -313,7 +313,7 @@ def translate(op):
     if n == 'sprio':
         return '%s = %s.getPropertyPriority(%s);' % (Rg(a[0]), S(a[1]), jstr(a[2]))
     if n == 'sitem':
-        return '%s = %s.item(%s);' % (Rg(a[0]), S(a[1]), a[2])
+        return '%s = %s.item(%s);' % (Rg(a[0]), S(a[1]), Rg(a[2][2:]) if a[2].startswith('r:') else a[2])
     if n == 'slen':
         return '%s = %s.length;' % (Rg(a[0]), S(a[1]))
     if n == 'scss':
@@ -513,7 +513,8 @@ def translate(op):
     if n == 'nsheets':
         return '%s = document.styleSheets.length;' % Rg(a[0])
     if n == 'sheetat':
-        return '%s = document.styleSheets%s;' % (O(a[0]), '[%s]' % a[1] if a[2] == 'undefined' else '.item(%s)' % a[1])
+        index = Rg(a[1][2:]) if a[1].startswith('r:') else a[1]
+        return '%s = document.styleSheets%s;' % (O(a[0]), '[%s]' % index if a[2] == 'undefined' else '.item(%s)' % index)
     if n == 'newsheet':
         fields = []
         if a[1].startswith('s:'):
@@ -555,6 +556,28 @@ def translate(op):
         return '%s = %s[%s];' % (Rg(a[0]), O(a[1]), jstr(a[2]))
     if n == 'insertrule':
         return '%s = %s.insertRule(%s);' % (Rg(a[0]), O(a[1]), ', '.join([jstr(a[2])] + ([idx_arg(a[3])] if idx_arg(a[3]) else [])))
+    if n == 'sclear':
+        return 'while (%s.length) %s.removeProperty(%s.item(0));' % (S(a[0]), S(a[0]), S(a[0]))
+    if n == 'rclass':
+        return '%s = %s.constructor.name;' % (Rg(a[0]), O(a[1]))
+    if n == 'expect':
+        if a[1] == '=':
+            return 'assert_equals(%s, %s, "expect");' % (lit(a[0]), lit(a[2]))
+        round_js = '(function (v) { return String(v).replace(/[-+]?(\\d+\\.?\\d*|\\.\\d+)([eE][-+]?\\d+)?/g, function (m) { return String(parseFloat(parseFloat(m).toFixed(%d))); }); })' % int(a[1][6:])
+        return 'assert_equals(%s(%s), %s(%s), "expect");' % (round_js, lit(a[0]), round_js, lit(a[2]))
+    if n in ('fmsize', 'fmkey', 'fmat', 'fmget', 'fmhas', 'fmdelete'):
+        m = '%s[%s]' % (O(a[1]), jstr(a[2]))
+        call = {'fmsize': '%s.size' % m, 'fmkey': '[...%s.keys()][%s]' % (m, a[3] if len(a) > 3 else 0), 'fmat': '[...%s.values()][%s]' % (m, a[3] if len(a) > 3 else 0)}.get(n)
+        if call is None:
+            call = '%s.%s(%s)' % (m, n[2:], lit(a[3]))
+        return '%s = %s;' % (Rg(a[0]), call)
+    if n == 'numarr':
+        count = int(a[1])
+        return 'assert_array_equals(%s, [%s], %s);' % (lit(a[0]), ', '.join(lit(x) for x in a[2:2 + count]), jstr(a[2 + count]) if len(a) > 2 + count else '""')
+    if n == 'fmset':
+        return '%s[%s].set(%s, [%s]);' % (O(a[0]), jstr(a[1]), lit(a[2]), ', '.join(lit(x) for x in a[3:]))
+    if n == 'fmclear':
+        return '%s[%s].clear();' % (O(a[0]), jstr(a[1]))
     if n == 'rclear':
         return 'while (%s.cssRules.length) %s.deleteRule(0);' % (O(a[0]), O(a[0]))
     if n in ('deleterule', 'removerule'):
@@ -628,6 +651,10 @@ def translate(op):
     if n == 'smeth':
         if a[2] == 'length':
             return '%s = %s.length;' % (Rg(a[0]), lit(a[1]))
+        if a[2] == 'charat':
+            return '%s = %s[%s];' % (Rg(a[0]), lit(a[1]), lit(a[3]))
+        if a[2] == 'stripws':
+            return '%s = %s.replace(/\\s/g, "");' % (Rg(a[0]), lit(a[1]))
         return '%s = %s.%s(%s);' % (Rg(a[0]), lit(a[1]), a[2], ', '.join(lit(x) for x in a[3:]))
     if n == 'normv':
         return '%s = window.normalizeValue(%s);' % (Rg(a[0]), lit(a[1]))

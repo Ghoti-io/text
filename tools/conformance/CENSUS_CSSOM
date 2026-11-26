@@ -2,7 +2,7 @@
 # tests the extractor gives each, the test calls the census counts on its own, the markers of the page and the helper scripts it loads. See the script for the columns.
 # pin	569958747e678ad0f7b5e8452c7ae3097e714bbe
 # pages	6045
-# tests	40826
+# tests	40825
 # calls	15959
 # calls-differ-pages	1471
 css/CSS2/abspos/adjacent-to-relpos-inline-in-inline-that-had-block.html	1	1	function,layout-geometry	
@@ -2092,7 +2092,7 @@ css/css-logical/animation-001.html	24	24	animation-model,computed,function,timin
 css/css-logical/animation-002.html	15	15	animation-model,computed,function,timing	../css-animations/support/testcommon.js
 css/css-logical/animation-004.html	16	16	computed,function,loop,timing	../css-animations/support/testcommon.js
 css/css-logical/animations/logical-shorthand-relative-prioritization-by-number-of-components.tentative.html	1	1	animation-model,computed,function,timing	../../css-animations/support/testcommon.js
-css/css-logical/getComputedStyle-listing.html	31	1	computed,function,loop	
+css/css-logical/getComputedStyle-listing.html	30	1	computed,function,loop	
 css/css-logical/inheritance.html	1	1	computed	/css/support/inheritance-testcommon.js
 css/css-logical/logical-values-float-clear-reftest.html	1	1	loop,reftest	
 css/css-logical/logicalprops-quirklength.html	10	1	function,loop,sheets	

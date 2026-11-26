@@ -1226,6 +1226,9 @@ def scan_page(wpt, rel, programs, unextracted):
 # order and the grouping of the terms), and its own comment says "it's also likely that some of the details tested here are not fully specified". `calc-size()` and its interpolation are
 # Sizing 4's, which is not among the pinned drafts (tools/css/DRAFTS_SHA256), and Values 5 only says it moved there; with no served text to follow, the library keeps the interpolation of
 # `calc-size()` discrete rather than guess a form. The page is counted under the reason `typed-om`, so that it stays a list and not a set of defects.
+# css-navigation/tentative/parsing/location-invalid-002.html counts the rules a sheet has after invalid `@location` rules: CSS Navigation is not among the pinned drafts, and the library keeps the
+# rule uninterpreted, so there is no text to hold either answer to. Counted under `unpinned-draft`.
+HELD_BACK_UNPINNED = {'css/css-navigation/tentative/parsing/location-invalid-002.html'}
 HELD_BACK_TYPED_OM = {'css/css-values/calc-size/animation/calc-size-interpolation-expansion.html'}
 
 
@@ -1240,7 +1243,7 @@ def interpret_page(wpt, rel, text, unextracted):
     blocked = {'input-driver', 'frame-or-popup', 'register-property', 'view-transition', 'custom-element', 'fonts'}
     if 'timing' in marks and not EVAL.reads_timing(wpt, rel, text, helpers):
         return
-    if rel in HELD_BACK_TYPED_OM:
+    if rel in HELD_BACK_TYPED_OM or rel in HELD_BACK_UNPINNED:
         return
     if blocked & set(marks) or [h for h in helpers if not EVAL.is_modeled_helper(wpt, rel, h)]:
         return
@@ -1363,6 +1366,20 @@ def main():
         return re.search(r'\bScrollTimeline\b|\bViewTimeline\b|scroll-timeline|view-timeline|animation-timeline|animation-range|timeline-scope|scroll(?:Top|Left|Height|Width|To)\b|overflow\s*:', text) is not None
     unextracted[:] = [(rel, n, ('layout-geometry' if scroll_driven(rel) else 'animation-model') if animated[rel] and (reason == 'timing' or reason.startswith(('unmodeled:', 'helper:'))) else reason)
                       for rel, n, reason in unextracted]
+    # A page that is ported by hand as a whole (tools/conformance/CSS_CSSOM_HANDPORTS: its script is held by a test program of tests/, as many tests as the page has that no program here runs) is
+    # counted as that, a reason anyone can check, and not as a construct still to model.
+    handports = {}
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'conformance', 'CSS_CSSOM_HANDPORTS'), encoding='utf-8') as f:
+        for line in f:
+            if line.strip() and not line.startswith('#'):
+                row = line.rstrip('\n').split('\t')
+                handports[row[0]] = int(row[2])
+    unread = {}
+    for rel, n, _ in unextracted:
+        unread[rel] = unread.get(rel, 0) + n
+    modeled = {rel for rel, res in SCRIPT_PAGES if any(t.reason is None for t in res.tests)} | {v['file'] for v in programs}
+    whole = {rel for rel, ported in handports.items() if rel not in modeled and unread.get(rel, 0) and unread[rel] <= ported}
+    unextracted[:] = [(rel, n, 'hand-ported' if rel in whole else 'unpinned-draft' if rel in HELD_BACK_UNPINNED else reason) for rel, n, reason in unextracted]
     # The partition: one line for a page and a reason, with the number of tests.
     counts = {}
     for rel, n, reason in unextracted:

@@ -1,0 +1,43 @@
+# The values the control flow of a page depends on (tools/css/cssom_eval.py, reveal): page, test index (- outside a test), mode (= or round:DIGITS), value (s:, n:, b:), and an optional count.
+# The runner and the browsers, in the replay, fail the test when what they have is not the value here (the op expect). A line no page asks for stops the extraction.
+css/css-anchor-position/anchor-scope-dynamic.html	0	=	b:false
+css/css-anchor-position/anchor-scope-dynamic.html	1	=	b:false
+css/css-anchor-position/anchor-scope-dynamic.html	2	=	b:false
+css/css-anchor-position/anchor-scope-dynamic.html	3	=	b:false
+css/css-fonts/font-feature-values-map-order.html	0	=	n:3	5
+css/css-fonts/font-feature-values-map-order.html	1	=	n:3
+css/css-fonts/font-feature-values-map-order.html	1	=	n:1
+css/css-fonts/font-feature-values-map-order.html	2	=	n:2
+css/css-fonts/font-feature-values-map-order.html	3	=	n:3
+css/css-fonts/font-feature-values-map-order.html	4	=	n:2	2
+css/css-fonts/font-feature-values-map-order.html	5	=	n:2
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:3
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:102
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:201
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:300
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:399
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:498
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:597
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:696
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:795
+css/css-fonts/font_feature_values_map_iteration.html	0	=	n:894
+css/cssom/nested-import-namespace-invalid.html	0	=	b:true
+css/cssom/nested-import-namespace-invalid.html	0	=	b:false
+css/cssom/nested-import-namespace-invalid.html	1	=	b:true
+css/cssom/nested-import-namespace-invalid.html	1	=	b:false
+css/cssom/nested-import-namespace-invalid.html	2	=	b:true
+css/cssom/nested-import-namespace-invalid.html	2	=	b:false
+css/cssom/nested-import-namespace-invalid.html	3	=	b:true
+css/cssom/nested-import-namespace-invalid.html	3	=	b:false
+css/css-transforms/transform-2d-getComputedStyle-001.html	0	round:6	s:matrix(1, 0, 0, 1, 10, 20)
+css/css-transforms/transform-2d-getComputedStyle-001.html	0	round:6	s:matrix(1, 0, 0, 1, 10, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	0	round:6	s:matrix(1, 0, 0, 1, 0, 20)
+css/css-transforms/transform-2d-getComputedStyle-001.html	1	round:6	s:matrix(0, 1, -1, 0, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	2	round:6	s:matrix(2, 0, 0, 2, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	2	round:6	s:matrix(0.5, 0, 0, 1, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	2	round:6	s:matrix(1, 0, 0, 1.5, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	3	round:6	s:matrix(1, 0, 1, 1, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	3	round:6	s:matrix(1, 1, 0, 1, 0, 0)
+css/css-transforms/transform-2d-getComputedStyle-001.html	4	round:6	s:matrix(1, 2, 3, 4, 5, 6)
+css/cssom/css-style-attr-decl-block.html	6	=	s:all: revert; border-bottom-left-radius: 1px;
+css/css-values/tree-counting/trig-functions-with-runtime-angle-arguments.html	3	round:2	s:matrix(1, 0, 0, 1, 0, 0)

@@ -2113,3 +2113,59 @@ test(() => {
   assert_equals(sheet.cssRules.length, 1);
 }, "navigation");
 </script>
+=== a-loop-on-a-count-of-the-library-takes-the-revealed-answers
+tests 1
+reveal 0 b:true
+reveal 0 b:true
+reveal 0 b:false
+has expect|
+has ruleat|
+---
+<!DOCTYPE html><title>t</title><style>a {}</style><script>
+test(() => { const s = document.styleSheets[0]; for (let i = 0; i < s.cssRules.length; i++) { assert_equals(s.cssRules[i].selectorText, "a"); } }, "r");
+</script>
+=== a-loop-on-a-count-of-the-library-without-the-answers-is-not-read
+tests 1
+outcome 0 unmodeled:computed-value-expression
+---
+<!DOCTYPE html><title>t</title><style>a {}</style><script>
+test(() => { const s = document.styleSheets[0]; for (let i = 0; i < s.cssRules.length; i++) { assert_equals(s.cssRules[i].selectorText, "a"); } }, "r");
+</script>
+=== the-rest-after-a-return-of-the-library-is-under-the-guard
+tests 1
+seq csssupports|;iftrue|r:;assert_equals|;endif
+---
+<!DOCTYPE html><title>t</title><div id=d></div><script>
+test(() => { if (!CSS.supports("color", "red")) { return; } for (const v of ["1", "2"]) { assert_equals(d.style.color, v); } }, "g");
+</script>
+=== the-loops-that-empty-are-one-op
+tests 1
+has rclear|
+has sclear|
+---
+<!DOCTYPE html><title>t</title><style>a { color: red }</style><div id=d></div><script>
+test(() => { const s = document.styleSheets[0]; const st = d.style; while (st.length > 0) { st.removeProperty(st.item(0)); } while (s.cssRules.length > 0) s.deleteRule(0); }, "c");
+</script>
+=== a-replacing-function-is-called-with-the-groups
+tests 1
+---
+<!DOCTYPE html><title>t</title><script>
+test(() => { assert_equals("a1b22".replace(/(\d+)/g, (m, d, at) => "<" + d + "@" + at + ">"), "a<1@1>b<22@3>"); assert_equals([..."x1y2".matchAll(/(\d)/g)].map(m => m[1]).join(), "1,2"); }, "f");
+</script>
+=== the-keys-of-a-feature-map-are-read-one-by-one
+tests 1
+reveal 0 n:2
+seq fmsize|;expect|;fmkey|;fmkey|
+has fmkey|r4|o2|styleset|1$
+has rclass|
+---
+<!DOCTYPE html><title>t</title><style>@font-feature-values f { @styleset { a: 1; b: 2 } }</style><script>
+test(() => { const r = document.styleSheets[0].cssRules[0]; const k = [...r.styleset.keys()]; assert_equals(k[1], "b"); assert_equals(r.constructor.name, "CSSFontFeatureValuesRule"); }, "m");
+</script>
+=== a-catch-that-only-sets-a-flag-takes-whether-the-body-threw
+tests 1
+seq try|r;rset|;endtry;assert_equals|r:
+---
+<!DOCTYPE html><title>t</title><style>@keyframes k { 0% {} }</style><script>
+test(() => { const k = document.styleSheets[0].cssRules[0].cssRules[0]; let threw = false; try { k.keyText = "150%"; } catch { threw = true; } assert_equals(threw, true); }, "t");
+</script>

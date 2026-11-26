@@ -39,6 +39,27 @@ CASES = os.path.join(HERE, 'eval-corpus', 'cases.txt')
 
 # name, file, text (exactly once), replacement: the planted defects of the evaluator
 PLANTS = [
+    ('the-flag-of-a-catch-is-not-whether-the-body-threw', 'cssom_eval.py',
+     "                            self.bind(('pid', name), Rt(r, 'b'), scope, 'assign')",
+     "                            pass"),
+    ('a-revealed-value-is-not-checked', 'cssom_eval.py',
+     "        self.emit('expect', operand(v), mode, operand(value))",
+     "        pass"),
+    ('a-loop-on-a-count-nobody-revealed-is-run', 'cssom_eval.py',
+     "        if used >= len(entries) or self.try_depth or self.guard_depth or self.block_depth:\n            raise Unmodeled('computed-value-expression')",
+     "        if used >= len(entries):\n            return False"),
+    ('the-rest-of-a-test-after-a-guarded-return-is-unguarded', 'cssom_eval.py',
+     "        self.emit('iftrue' if negate else 'iffalse', operand(v))\n        self.guard_depth += 1\n        try:\n            for j, s in enumerate(rest):",
+     "        self.emit('iftrue', 'b:true')\n        self.guard_depth += 1\n        try:\n            for j, s in enumerate(rest):"),
+    ('the-loop-that-empties-a-declaration-does-nothing', 'cssom_eval.py',
+     "        self.emit('sclear', style.name)",
+     "        pass"),
+    ('a-replacing-function-is-not-called', 'cssom_eval.py',
+     "            return to_str(interp.call(rep, UNDEF, [m.group(0)] + [UNDEF if g is None else g for g in m.groups()] + [float(m.start()), s]))",
+     "            return m.group(0)"),
+    ('the-keys-of-a-feature-map-are-all-the-first', 'cssom_eval.py',
+     "    return JArr([fmap_entry(interp, fm, i) for i in range(int(interp.reveal(fmap_size(interp, fm))))])",
+     "    return JArr([fmap_entry(interp, fm, 0) for i in range(int(interp.reveal(fmap_size(interp, fm))))])"),
     ('a-guarded-write-into-a-page-object-is-read', 'cssom_eval.py',
      "                if held is not None and isinstance(held.vars.get(root), (JObj, JArr)):",
      "                if False:"),
@@ -208,8 +229,8 @@ PLANTS = [
      "            if isinstance(callee, tuple) and callee[0] == 'mem' and callee[2] in ARRAY_MUTATORS and not (isinstance(callee[1], tuple) and callee[1][0] == 'id' and (callee[1][1] in declared or (self.block_depth and callee[1][1] in self.block_cells))):\n                return False",
      "            if False:\n                return False"),
     ('loop-unrolled-one-short', 'cssom_eval.py',
-     "            if test is not None and not truthy(self.eval(test, loop)):\n                break\n            # a fresh binding",
-     "            if test is not None and not truthy(self.eval(test, loop)):\n                break\n            if test is not None and test[0] == 'bin' and test[1] == '<' and truthy(self.eval(('bin', '>=', test[2], ('bin', '-', test[3], ('num', 1))), loop)):\n                break\n            # a fresh binding"),
+     "            if test is not None and not self.truth(self.eval(test, loop)):\n                break\n            # a fresh binding",
+     "            if test is not None and not self.truth(self.eval(test, loop)):\n                break\n            if test is not None and test[0] == 'bin' and test[1] == '<' and self.truth(self.eval(('bin', '>=', test[2], ('bin', '-', test[3], ('num', 1))), loop)):\n                break\n            # a fresh binding"),
     ('assert-not-equals-taken-as-equals', 'cssom_eval.py',
      "if strict_eq(a[0], a[1]) or (isinstance(a[0], float) and isinstance(a[1], float) and a[0] != a[0] and a[1] != a[1]):",
      "if not strict_eq(a[0], a[1]) or (isinstance(a[0], float) and isinstance(a[1], float) and a[0] != a[0] and a[1] != a[1]):"),
@@ -495,6 +516,10 @@ def load_cases():
             elif line.startswith('outcome '):
                 _, k, what = line.split(None, 2)
                 cur['outcome'][int(k)] = what.strip()
+            elif line.startswith('reveal '):
+                _, key, value = line.split(' ', 2)   # a line of CSS_CSSOM_SCRIPT_REVEALS for the case's page
+                v = value[2:]
+                cur.setdefault('reveals', {}).setdefault(key, []).append(('=', v if value[0] == 's' else float(v) if value[0] == 'n' else v == 'true'))
             elif line.startswith('has '):
                 cur['has'].append(line[4:])
             elif line.startswith('seq '):
@@ -558,7 +583,7 @@ def normalize_problems(E):
 def run_cases(E, cases):
     problems = normalize_problems(E)
     for c in cases:
-        res = E.evaluate_page('corpus/%s.html' % c['name'], c['page'])
+        res = E.evaluate_page('corpus/%s.html' % c['name'], c['page'], reveals=c.get('reveals', {}))
         if c['unread']:
             if res is not None:
                 problems.append('%s: the page is read and should be left unread' % c['name'])

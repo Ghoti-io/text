@@ -2673,6 +2673,158 @@ static char * usv_string(const char * s, size_t n) {
   return out;
 }
 
+/* the typed entities of the Y family, which the font feature value maps give their values as (an array of numbers) */
+static value y_num(double x);
+static value y_array_of(world * w, value * items, size_t n);
+static size_t y_length(world * w, const value * v);
+static value y_item(world * w, const value * v, size_t i);
+
+/* a number operand that is an index: the position, or (size_t)-1 for anything that is not one */
+static int index_operand(world * w, const op * o, size_t field, size_t * index) {
+  if (strncmp(o->f[field], "r:", 2) != 0) {
+    *index = (size_t)strtoull(o->f[field], NULL, 10);
+    return 1;
+  }
+  int ok = 1;
+  value v = operand(w, o->f[field], o->l[field], &ok);
+  const double d = ok && v.kind == 'n' ? strtod(v.s, NULL) : -1;
+  if (ok) {
+    value_free(&v);
+  }
+  *index = d >= 0 && d < 4294967296.0 && d == (double)(size_t)d ? (size_t)d : (size_t)-1;
+  return ok;
+}
+
+/* The values of a feature value entry as a script array of numbers. */
+static value feature_values(world * w, const GTEXT_CSSOM_Feature_Entry * entry) {
+  value * items = calloc(entry->value_count ? entry->value_count : 1, sizeof *items);
+  if (!items) {
+    abort();
+  }
+  for (size_t i = 0; i < entry->value_count; i++) {
+    items[i] = y_num((double)entry->values[i]);
+  }
+  return y_array_of(w, items, entry->value_count);
+}
+
+/* The CSSFontFeatureValuesMap ops (`rule.styleset`): fmsize R RULE MAP; fmkey R RULE MAP INDEX; fmat R RULE MAP INDEX (the values at it); fmget R RULE MAP NAME; fmhas R RULE MAP NAME;
+   fmset RULE MAP NAME VALUE...; fmdelete R RULE MAP NAME; fmclear RULE MAP. */
+static void feature_op(world * w, const op * o, int * program_error, char ** failure) {
+  const char * name = o->f[0];
+  const int has_result = strcmp(name, "fmset") != 0 && strcmp(name, "fmclear") != 0;
+  const size_t at = has_result ? 2 : 1;
+  if (o->n < at + 2 || (strcmp(name, "fmsize") != 0 && strcmp(name, "fmclear") != 0 && o->n < at + 3)) {
+    *program_error = 1;
+    *failure = fmt("the op %s has %zu fields", name, o->n);
+    return;
+  }
+  object * ob = find_obj(w, o->f[at]);
+  GTEXT_CSS_Feature_Type type;
+  if (!ob || !gtext_cssom_feature_map_type(o->f[at + 1], o->l[at + 1], &type)) {
+    *program_error = 1;
+    *failure = fmt("the op %s names a rule or a map the program did not make", name);
+    return;
+  }
+  if (ob->state != ST_OBJECT || ob->kind != OBJ_RULE) {
+    *failure = fmt("TypeError: %s of what is not a rule", name);
+    return;
+  }
+  const GTEXT_Allocator * al = gtext_cssom_document_allocator(w->doc);
+  GTEXT_CSS_Status st = GTEXT_CSS_OK;
+  GTEXT_CSSOM_Outcome oc;
+  GTEXT_CSSOM_Feature_Entry entry;
+  int ok = 1;
+  value key = val('u', "", 0);
+  sync_world(w);
+  if (strcmp(name, "fmget") == 0 || strcmp(name, "fmhas") == 0 || strcmp(name, "fmset") == 0 || strcmp(name, "fmdelete") == 0) {
+    value_free(&key);
+    key = operand(w, o->f[at + 2], o->l[at + 2], &ok);
+    if (!ok || key.kind != 's') {
+      value_free(&key);
+      *program_error = 1;
+      *failure = fmt("the op %s has a name that is not a string", name);
+      return;
+    }
+  }
+  if (strcmp(name, "fmsize") == 0) {
+    size_t n = 0;
+    st = gtext_cssom_feature_map_size(ob->ptr, type, &n);
+    if (st == GTEXT_CSS_OK) {
+      put_num(w, o->f[1], n);
+    }
+  }
+  else if (strcmp(name, "fmkey") == 0 || strcmp(name, "fmat") == 0) {
+    size_t index = 0;
+    if (!index_operand(w, o, at + 2, &index)) {
+      *program_error = 1;
+      *failure = fmt("the op %s has an index the program did not make", name);
+      return;
+    }
+    st = gtext_cssom_feature_map_at(ob->ptr, type, index, &entry);
+    if (st == GTEXT_CSS_OK) {
+      put_reg(w, o->f[1], name[2] == 'k' ? val('s', entry.name, entry.name_length) : feature_values(w, &entry));
+      gtext_cssom_buffer_free(al, entry.block);
+    }
+    else if (st == GTEXT_CSS_E_INDEX_SIZE) {
+      put_reg(w, o->f[1], val('u', "", 0));
+      st = GTEXT_CSS_OK;
+    }
+  }
+  else if (strcmp(name, "fmget") == 0 || strcmp(name, "fmhas") == 0) {
+    bool found = false;
+    st = gtext_cssom_feature_map_get(ob->ptr, type, key.s, key.n, &entry, &found);
+    if (st == GTEXT_CSS_OK) {
+      if (name[2] == 'h') {
+        put_bool(w, o->f[1], found);
+      }
+      else {
+        put_reg(w, o->f[1], found ? feature_values(w, &entry) : val('u', "", 0));
+      }
+      if (found) {
+        gtext_cssom_buffer_free(al, entry.block);
+      }
+    }
+  }
+  else if (strcmp(name, "fmset") == 0) {
+    const size_t n = o->n - (at + 3);
+    uint32_t * values = calloc(n ? n : 1, sizeof *values);
+    if (!values) {
+      abort();
+    }
+    for (size_t i = 0; i < n; i++) {
+      value v = operand(w, o->f[at + 3 + i], o->l[at + 3 + i], &ok);
+      double d = ok && v.kind == 'n' ? strtod(v.s, NULL) : 0;
+      if (ok) {
+        value_free(&v);
+      }
+      d = fmod(trunc(d == d && d - d == 0 ? d : 0), 4294967296.0);   /* the IDL conversion to unsigned long */
+      values[i] = (uint32_t)(d < 0 ? d + 4294967296.0 : d);
+    }
+    st = gtext_cssom_feature_map_set(ob->ptr, type, key.s, key.n, values, n, &oc);
+    free(values);
+    sync_world(w);
+  }
+  else if (strcmp(name, "fmdelete") == 0) {
+    bool deleted = false;
+    st = gtext_cssom_feature_map_delete(ob->ptr, type, key.s, key.n, &deleted, &oc);
+    if (st == GTEXT_CSS_OK) {
+      put_bool(w, o->f[1], deleted);
+    }
+    sync_world(w);
+  }
+  else {
+    st = gtext_cssom_feature_map_clear(ob->ptr, type, &oc);
+    sync_world(w);
+  }
+  value_free(&key);
+  if (st == GTEXT_CSS_E_UNSUPPORTED) {
+    *failure = dups("TypeError: this rule has no such map");
+  }
+  else if (st != GTEXT_CSS_OK) {
+    *failure = css_exception(name, st);
+  }
+}
+
 static int sheet_op(world * w, const op * o, int * program_error, char ** failure) {
   const char * name = o->f[0];
   *failure = NULL;
@@ -2685,6 +2837,27 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
   GTEXT_CSSOM_Outcome oc;
   const int absent_default = ST_UNDEFINED;
   (void)absent_default;
+  if (strcmp(name, "fmsize") == 0 || strcmp(name, "fmkey") == 0 || strcmp(name, "fmat") == 0 || strcmp(name, "fmget") == 0 || strcmp(name, "fmhas") == 0 || strcmp(name, "fmset") == 0 ||
+      strcmp(name, "fmdelete") == 0 || strcmp(name, "fmclear") == 0) {
+    feature_op(w, o, program_error, failure);
+    return 1;
+  }
+  if (strcmp(name, "rclass") == 0) {
+    NEEDS(3);   /* rclass R OBJ: x.constructor.name */
+    object * ob = find_obj(w, o->f[2]);
+    if (!ob) {
+      *program_error = 1;
+      *failure = dups("rclass names an object the program did not make");
+      return 1;
+    }
+    if (ob->state != ST_OBJECT) {
+      *failure = fmt("TypeError: cannot read properties of %s (reading 'constructor')", ob->state == ST_NULL ? "null" : "undefined");
+      return 1;
+    }
+    const char * cls = ob->kind == OBJ_SHEET ? "CSSStyleSheet" : ob->kind == OBJ_RULE ? gtext_cssom_rule_interface_name(ob->ptr) : ob->kind == OBJ_MEDIA ? "MediaList" : "MediaQueryList";
+    put_reg(w, o->f[1], val('s', cls, strlen(cls)));
+    return 1;
+  }
   if (strcmp(name, "sheetof") == 0) {
     NEEDS(3);   /* sheetof O E: element.sheet: null for a style or link element without one, undefined on any other element */
     elem * e = find_elem(w, o->f[2]);
@@ -2716,7 +2889,13 @@ static int sheet_op(world * w, const op * o, int * program_error, char ** failur
   if (strcmp(name, "sheetat") == 0) {
     NEEDS(4);   /* sheetat O INDEX null|undefined */
     sync_world(w);
-    put_found(w, o->f[1], OBJ_SHEET, gtext_cssom_scope_sheet_at(world_scope(w), (size_t)strtoull(o->f[2], NULL, 10)), o->f[3][0] == 'n' ? ST_NULL : ST_UNDEFINED);
+    size_t index = 0;
+    if (!index_operand(w, o, 2, &index)) {
+      *program_error = 1;
+      *failure = dups("sheetat has an index the program did not make");
+      return 1;
+    }
+    put_found(w, o->f[1], OBJ_SHEET, gtext_cssom_scope_sheet_at(world_scope(w), index), o->f[3][0] == 'n' ? ST_NULL : ST_UNDEFINED);
     return 1;
   }
   if (strcmp(name, "newsheet") == 0) {
@@ -9446,11 +9625,61 @@ static char * y_run(world * w, const op * o, testrun * t, int * program_error) {
 }
 
 /* The ops that read and nothing else, and the two that write the inline style of one element (which say so themselves, dirty_begin): the others may change what a flush would find, and move the stamp. */
+/* A string with each number in it written with `digits` digits after the point, trailing zeros and a negative zero dropped (the form `parseFloat(x.toFixed(digits))` gives). */
+static char * round_numbers(const char * s, size_t n, int digits) {
+  size_t cap = n * 4 + 64, at = 0;
+  char * out = malloc(cap);
+  if (!out) {
+    abort();
+  }
+  for (size_t i = 0; i < n;) {
+    const int starts = (s[i] >= '0' && s[i] <= '9') || ((s[i] == '-' || s[i] == '+' || s[i] == '.') && i + 1 < n && ((s[i + 1] >= '0' && s[i + 1] <= '9') || s[i + 1] == '.'));
+    char num[512];
+    size_t len = 0;
+    if (starts) {
+      char * end = NULL;
+      const double d = strtod(s + i, &end);
+      if (end > s + i) {
+        snprintf(num, sizeof num, "%.*f", digits, d);
+        len = strlen(num);
+        if (strchr(num, '.')) {
+          while (len && num[len - 1] == '0') {
+            len--;
+          }
+          if (len && num[len - 1] == '.') {
+            len--;
+          }
+        }
+        if (len == 2 && num[0] == '-' && num[1] == '0') {
+          num[0] = '0';
+          len = 1;
+        }
+        i = (size_t)(end - s);
+      }
+    }
+    if (!len) {
+      num[0] = s[i++];
+      len = 1;
+    }
+    if (at + len + 1 > cap) {
+      cap = (at + len + 1) * 2;
+      out = realloc(out, cap);
+      if (!out) {
+        abort();
+      }
+    }
+    memcpy(out + at, num, len);
+    at += len;
+  }
+  out[at] = '\0';
+  return out;
+}
+
 static int op_is_quiet(const char * name) {
   static const char * const names[] = {"elem", "gcs", "style", "sget", "sattr", "sprio", "sitem", "slen", "scss", "getattr", "hasattr", "classhas", "cmp", "not", "assert_equals", "assert_not_equals",
                                        "assert_true", "assert_false", "assert_in_array", "assert_approx_equals", "assert_greater_than", "assert_less_than", "assert_greater_than_equal",
                                        "assert_less_than_equal", "nread", "contains", "matches", "child", "nchildren", "qlen", "tcget", "ihget", "ohget", "tlnow", "cget", "clen", "carr", "carr2", "test",
-                                       "fail", "select", "smeth", "sset", "ssetv", "sattrset", "sattrsetv", "scat", "isnan"};
+                                       "fail", "expect", "numarr", "select", "smeth", "sset", "ssetv", "sattrset", "sattrsetv", "scat", "isnan"};
   for (size_t i = 0; i < sizeof names / sizeof *names; i++) {
     if (strcmp(name, names[i]) == 0) {
       return 1;
@@ -9846,7 +10075,11 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     else {
       size_t len = 0;
       st = gtext_cssom_decl_length(s->decl, &len);
-      const size_t index = (size_t)strtoull(o->f[3], NULL, 10);
+      size_t index = 0;
+      if (!index_operand(w, o, 3, &index)) {
+        *program_error = 1;
+        return dups("sitem has an index the program did not make");
+      }
       if (st != GTEXT_CSS_OK) {
         return status_failure("length", st);
       }
@@ -10141,7 +10374,52 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
       return fmt("TypeError: Cannot read properties of %s (reading '%s')", a.kind == 'N' ? "null" : "a value that is not a string", o->f[3]);
     }
     const char * m = o->f[3];
-    if (strcmp(m, "trim") == 0 || strcmp(m, "trimStart") == 0 || strcmp(m, "trimEnd") == 0) {
+    if (strcmp(m, "charat") == 0) {
+      /* `s[i]`: the UTF-16 code unit at the index, else undefined; a unit of a surrogate pair, which no page asks for, is not modeled */
+      size_t index = 0, unit = 0, from = 0;
+      if (o->n != 5 || !index_operand(w, o, 4, &index)) {
+        value_free(&a);
+        *program_error = 1;
+        return dups("smeth charat: an index the program did not make");
+      }
+      value r = val('u', "", 0);
+      while (from < a.n) {
+        size_t k;
+        const uint32_t c = wtf8_at(a.s, a.n, from, &k);
+        if (unit == index) {
+          if (c > 0xffff) {
+            value_free(&a);
+            *program_error = 1;
+            return dups("smeth charat: half of a surrogate pair");
+          }
+          value_free(&r);
+          r = val('s', a.s + from, k);
+          break;
+        }
+        unit += c > 0xffff ? 2 : 1;
+        from += k;
+      }
+      put_reg(w, o->f[1], r);
+    }
+    else if (strcmp(m, "stripws") == 0) {
+      /* `s.replace(/\s/g, '')` */
+      char * out = malloc(a.n + 1);
+      if (!out) {
+        abort();
+      }
+      size_t from = 0, n = 0;
+      while (from < a.n) {
+        size_t k;
+        if (!js_space(wtf8_at(a.s, a.n, from, &k))) {
+          memcpy(out + n, a.s + from, k);
+          n += k;
+        }
+        from += k;
+      }
+      put_reg(w, o->f[1], val('s', out, n));
+      free(out);
+    }
+    else if (strcmp(m, "trim") == 0 || strcmp(m, "trimStart") == 0 || strcmp(m, "trimEnd") == 0) {
       size_t from = 0, to = a.n;
       const int front = strcmp(m, "trimEnd") != 0, back = strcmp(m, "trimStart") != 0;
       while (front && from < to) {
@@ -10442,6 +10720,97 @@ static char * run_op(world * w, const op * o, testrun * t, int * program_error) 
     value_free(&a);
     value_free(&b);
     return NULL;
+  }
+  if (strcmp(name, "expect") == 0) {
+    /* expect VALUE MODE LITERAL: the program's control flow was made for this value (tools/conformance/CSS_CSSOM_SCRIPT_REVEALS); `=` the value itself, `round:N` the strings equal once every
+       number in them is written with N digits after the point */
+    NEED(4);
+    value a = operand(w, o->f[1], o->l[1], &ok), b;
+    if (!ok) {
+      *program_error = 1;
+      return dups("expect: an operand the program did not make");
+    }
+    b = operand(w, o->f[3], o->l[3], &ok);
+    if (!ok) {
+      value_free(&a);
+      *program_error = 1;
+      return dups("expect: a literal the program did not write");
+    }
+    int eq = a.kind == b.kind || (a.kind == 'T' && b.kind == 'n');
+    if (eq && a.kind == 'n') {
+      eq = strtod(a.s, NULL) == strtod(b.s, NULL);
+    }
+    else if (eq && o->f[2][0] == 'r') {
+      const int digits = atoi(o->f[2] + 6);
+      char * x = round_numbers(a.s, a.n, digits), * y = round_numbers(b.s, b.n, digits);
+      eq = strcmp(x, y) == 0;
+      free(x);
+      free(y);
+    }
+    else if (eq) {
+      eq = a.n == b.n && memcmp(a.s, b.s, a.n) == 0;
+    }
+    char * failure = eq ? NULL : fmt("the page's control flow was made for %.400s, the library answers %.400s", b.s, a.kind == 'u' ? "undefined" : a.kind == 'N' ? "null" : a.s);
+    value_free(&a);
+    value_free(&b);
+    return failure;
+  }
+  if (strcmp(name, "numarr") == 0) {
+    /* numarr ARRAY N NUMBER... MESSAGE: assert_array_equals() of the integers of a feature value map and the numbers the page writes */
+    const size_t want = o->n > 2 ? (size_t)strtoull(o->f[2], NULL, 10) : 0;
+    if (o->n < 3 || o->n != want + 4) {
+      *program_error = 1;
+      return dups("numarr has the wrong number of fields");
+    }
+    value a = operand(w, o->f[1], o->l[1], &ok);
+    if (!ok) {
+      *program_error = 1;
+      return dups("numarr: an operand the program did not make");
+    }
+    const char * msg = o->f[o->n - 1];
+    char * failure = NULL;
+    if (a.kind != 'T') {
+      failure = fmt("assert_array_equals: %s%svalue is not an array", msg, *msg ? " " : "");
+    }
+    else if (y_length(w, &a) != want) {
+      failure = fmt("assert_array_equals: %s%slengths differ, expected %zu got %zu", msg, *msg ? " " : "", want, y_length(w, &a));
+    }
+    for (size_t i = 0; i < want && !failure; i++) {
+      value item = y_item(w, &a, i);
+      if (item.kind != 'n' || strtod(item.s, NULL) != strtod(o->f[3 + i] + 2, NULL)) {
+        failure = fmt("assert_array_equals: %s%sexpected property %zu to be %s but got %.100s", msg, *msg ? " " : "", i, o->f[3 + i] + 2, item.s);
+      }
+      value_free(&item);
+    }
+    value_free(&a);
+    return failure;
+  }
+  if (strcmp(name, "sclear") == 0) {
+    NEED(2);   /* sclear S: `while (s.length) s.removeProperty(s.item(0))` */
+    STYLE(s, 1);
+    dirty_begin(w);
+    size_t n = 0;
+    GTEXT_CSS_Status st = gtext_cssom_decl_length(s->decl, &n);
+    /* each removal takes at least one declaration, so there are no more turns than there are now */
+    for (size_t turn = 0; st == GTEXT_CSS_OK && n && turn < 100000; turn++) {
+      char * item = NULL;
+      size_t len = 0;
+      st = gtext_cssom_decl_item(s->decl, 0, &item, &len);
+      if (st != GTEXT_CSS_OK) {
+        break;
+      }
+      value key = take_string(w, item, len);
+      char * old = NULL;
+      size_t old_length = 0;
+      st = gtext_cssom_decl_remove_property(s->decl, key.s, key.n, &old, &old_length, NULL);
+      value_free(&key);
+      if (st != GTEXT_CSS_OK) {
+        break;
+      }
+      gtext_cssom_buffer_free(gtext_cssom_document_allocator(w->doc), old);
+      st = gtext_cssom_decl_length(s->decl, &n);
+    }
+    return st == GTEXT_CSS_OK ? NULL : status_failure("removeProperty", st);
   }
   if (strcmp(name, "select") == 0) {
     /* select R TEST A B: `TEST ? A : B`, and `a || b`, `a && b`, where the test is a value the library gave */
