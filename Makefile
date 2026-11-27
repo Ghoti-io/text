@@ -1361,6 +1361,8 @@ check-allocators: ## Fail if a converted file allocates without the allocator
 	@printf "\033[0;32mEvery allocation in the converted files goes through GTEXT_Allocator.\033[0m\n"
 
 check-headers: ## Fail if any installed header is not self-contained
+check-headers: | $(LIBVER_GEN)
+# (the headers it compiles include the generated libver_gen.h: without the prerequisite a fresh tree built with -j runs the gate before the file exists)
 # `make install` copies include/ghoti.io wholesale, so every header under
 # include/ ships whether or not anything includes it.  Globbing that directory
 # is therefore the authoritative list, and the reason this is a gate rather
@@ -1501,6 +1503,8 @@ else
 endif
 
 check-fuzz-harnesses: ## Fail if a fuzz harness no longer compiles
+check-fuzz-harnesses: | $(LIBVER_GEN)
+# (as check-headers: the harnesses include the library's headers, so the generated one is a prerequisite)
 # **A harness that does not compile is a gate that cannot run, and it reads exactly
 # like a gate that ran and found nothing.** Nothing else here builds tests/fuzz/:
 # `make test` does not, `conformance-all` does not, and neither does any check-*
