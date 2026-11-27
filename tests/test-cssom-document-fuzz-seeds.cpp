@@ -171,6 +171,10 @@ TEST(CssomDocumentFuzzPools, ThePoolsASeedIndexesAreUnchanged) {
 TEST(CssomDocumentFuzzPools, OnlyTheSeedsOfTheModeOfMixinsBeginWithItsMagic) {
   size_t ext = 0;
   for (const auto & entry : fs::directory_iterator(corpus_dir() + "/cssom-document")) {
+    const std::string name = entry.path().filename().string();
+    if (name.size() == 40 && name.find_first_not_of("0123456789abcdef") == std::string::npos) {
+      continue;   // an input libFuzzer found, named by its hash: not part of the corpus that is kept
+    }
     const std::string data = slurp(entry.path().generic_string());
     const bool magic = data.size() >= sizeof cssom_docfuzz::kExtMagic && std::memcmp(data.data(), cssom_docfuzz::kExtMagic, sizeof cssom_docfuzz::kExtMagic) == 0;
     const bool named = entry.path().filename().string().rfind("ext-", 0) == 0;

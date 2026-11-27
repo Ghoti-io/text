@@ -155,10 +155,15 @@ TEST(CssomSheetFuzzPools, ThePoolsASeedIndexesAreUnchanged) {
   EXPECT_EQ(pool_hash(), 0xb01bf9329477ee1bull) << "a text of a pool a seed indexes was changed, added or removed; put new texts in the pools of the mode of mixins (kRulesExt, kSheetsExt, kInitExt)";
 }
 
-// Only the seeds of the mode of mixins begin with the bytes that select it: nothing else in the corpus (a reproducer included) may, or its meaning would change.
+// Only the seeds of the mode of mixins begin with the bytes that select it: nothing else in the corpus (a reproducer included) may, or its meaning would change. A file named by the 40 hex
+// digits libFuzzer names an input it found is not part of the corpus that is kept (it is ignored by git, and `make fuzz` leaves hundreds): the mutator makes many that begin with the magic.
 TEST(CssomSheetFuzzPools, OnlyTheSeedsOfTheModeOfMixinsBeginWithItsMagic) {
   size_t ext = 0;
   for (const auto & entry : fs::directory_iterator(corpus_dir() + "/cssom-sheet")) {
+    const std::string name = entry.path().filename().string();
+    if (name.size() == 40 && name.find_first_not_of("0123456789abcdef") == std::string::npos) {
+      continue;
+    }
     const std::string data = slurp(entry.path().generic_string());
     const bool magic = data.size() >= sizeof cssom_sheetfuzz::kExtMagic && std::memcmp(data.data(), cssom_sheetfuzz::kExtMagic, sizeof cssom_sheetfuzz::kExtMagic) == 0;
     const bool named = entry.path().filename().string().rfind("ext-", 0) == 0;
