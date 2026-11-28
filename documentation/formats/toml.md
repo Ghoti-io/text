@@ -836,7 +836,7 @@ from both sides and one past each, error line and column, `max_depth` and
 `max_total_bytes`, a 100,000-deep document parsed and freed, file parsing, and
 the 1.1.0 additions refused when no version is named at all.
 
-**`tests/test-toml-version.cpp`**, 21 tests, for the option: the three routes to
+**`tests/test-toml-version.cpp`**, 32 tests, for the option: the three routes to
 the default and the unrecognised value, each of the three points of use in both
 arms with the *value* asserted and not only acceptance, where the relaxation
 stops, the four 1.1.0 changes that need no option, and the round trip that
@@ -853,14 +853,14 @@ stopping the walk at each of the first sixteen events (which is where a
 sanitizer sees the half-built tree released on a path nothing else takes), and
 the version and depth options reaching the walk.
 
-**`tests/test-toml-comments.cpp`**, 25 tests, for both halves of the round trip
+**`tests/test-toml-comments.cpp`**, 26 tests, for both halves of the round trip
 the corpus can only see together: where each kind attaches, the joining of
 consecutive lines, the verbatim text, an empty comment being a comment, the
 comment inside a value being absent from the tree and present in the stream -
 asserted together, in one test - a commented document written back byte for byte,
 and each of the four refusals above, none of which any document can reach.
 
-**`tests/test-toml-json.cpp`**, 32 tests, for the conversions: every type with a
+**`tests/test-toml-json.cpp`**, 33 tests, for the conversions: every type with a
 counterpart asserted as exact JSON text, the `int64_t` bounds keeping every digit,
 all seven arms of the three policies, the four date-time kinds as the strings the
 writer would have spelled, both documented round-trip losses asserted by value,

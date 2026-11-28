@@ -912,8 +912,8 @@ jobs:
 
 ## 13. Testing
 
-The YAML module is covered by 104 test files holding 768 tests, part of a suite
-that runs 2239 tests across 130 binaries with zero failures. The YAML figure is
+The YAML module is covered by 104 test files holding 765 tests, part of a suite
+that runs 2,450 tests across 140 programs with zero failures. The YAML figure is
 the one to quote about YAML; the suite total moves whenever any module gains a
 test, and this line has carried a stale one before. They cover:
 
@@ -1198,17 +1198,17 @@ Part of the ghoti.io text library.
 
 ---
 
-**Last Updated:** September 22, 2026  
+**Last Updated:** November 28, 2026  
 **Module Version:** 0.1.0 (Alpha)  
-**Test count:** 723 YAML test cases across 103 binaries, of 1,635 across the
+**Test count:** 765 YAML test cases across 104 binaries, of 2,450 across the
 suite, all passing.
 
 Both figures count each binary once. `make test` has three group targets
 (`Text tests`, `JSON tests`, `CSV tests`) that re-run binaries the per-target
-rules have already run, so summing every `[  PASSED  ]` line gives 2,467 -
-832 more than there are tests. The rule is to count only what follows a
-single-token `### Running <name> ###` header, and to note that 115 such
-headers appear while 114 report a total: `testHeaders` is a plain C program
+rules have already run, so summing every `[  PASSED  ]` line gives 3,334 -
+884 more than there are tests. The rule is to count only what follows a
+single-token `### Running <name> ###` header, and to note that 140 such
+headers appear while 139 report a total: `testHeaders` is a plain C program
 rather than a gtest binary and prints none.
 
 `make test` exits non-zero when any suite fails, which is worth stating

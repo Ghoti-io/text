@@ -502,7 +502,7 @@ rules are what keep the program legal. The same bytes build a shadow document
 through the DOM API, which is written with `gtext_json_write_value()` and
 compared as canonical text, so the differential is free.
 
-**Records.** `tests/test-json-records.cpp` is 21 tests over
+**Records.** `tests/test-json-records.cpp` is 23 tests over
 `GTEXT_JSON_Parse_Options::records`, and what shapes them is that a mode which
 merely accepts more is easy to assert and easy to get wrong in the direction
 that matters. So every mode is checked in both directions - the inputs it must

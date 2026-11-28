@@ -414,7 +414,7 @@ test asserts both that it ignores them and that the value writer honours them.
 **The library compiles for Windows**, which it had never been asked to do:
 five CI jobs, all `ubuntu-latest`, and a Makefile that finds Windows by looking
 for `MINGW64_NT` in `uname -s`, true only under MSYS2. `make
-check-windows-cross` builds all 75 sources with mingw-w64 in a container, with
+check-windows-cross` builds all 76 sources with mingw-w64 in a container, with
 this library's own warning set and -Werror, and checks on the artifact that the
 Windows arm of macros.h was the one compiled - `__declspec(dllexport)` writes a
 `.drectve` section an ELF object has none of. An LLP64 probe runs under wine

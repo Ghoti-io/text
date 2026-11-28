@@ -847,10 +847,10 @@ The library implements safe resource management patterns:
 
 The library includes comprehensive test coverage for security-critical scenarios:
 
-- **Overflow/underflow tests**: 6 test cases covering overflow scenarios
+- **Overflow/underflow tests**: 3 test cases covering overflow scenarios
 - **NULL pointer tests**: 8 test cases covering NULL pointer handling
 - **Bounds violation tests**: 4 test cases covering bounds checking
-- **Invalid state tests**: 5 test cases covering state machine validation
+- **Invalid state tests**: 4 test cases covering state machine validation
 - **Memory safety**: All tests pass Valgrind validation (no memory leaks)
 
 **Test Coverage:**

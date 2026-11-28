@@ -241,7 +241,7 @@ keeps finding: a sentence that was true of an intention rather than of the
 code. @subpage format_json "json.md" has the modes and what each refuses.
 
 **The library is compiled for Windows**, by `make check-windows-cross`, which
-builds all 75 sources with mingw-w64 in a container and runs an LLP64 probe
+builds all 76 sources with mingw-w64 in a container and runs an LLP64 probe
 under wine. Before it existed this code had never been built off Linux - five
 CI jobs, all `ubuntu-latest` - and the Makefile detects Windows by looking for
 `MINGW64_NT` in `uname -s`, true only under MSYS2, so the Windows arms of the

@@ -1142,11 +1142,12 @@ pinned, because no Desktop Entry test suite exists to fetch; the denominator is
 derived at run time and printed, and an **empty corpus fails** rather than
 scoring a vacuous 0 of 0.
 
-**`tests/test-ini.cpp`** - 48 tests. Every refusal in the checklist above, the
-escape set in both directions with a round trip over eight subjects, the list
-terminator rule, the locale fallback chain, the duplicate-key storage shape, the
-byte-identical rewrite of a document with deliberately awkward spacing, and the
-generic dialect's parity over eleven shapes the corpus does not contain.
+**`tests/test-ini.cpp`** - 189 tests, the other dialects' included. Among
+them: every refusal in the checklist above, the escape set in both directions
+with a round trip over eight subjects, the list terminator rule, the locale
+fallback chain, the duplicate-key storage shape, the byte-identical rewrite of a
+document with deliberately awkward spacing, and the generic dialect's parity
+over eleven shapes the corpus does not contain.
 
 **Where each reach ends, measured rather than assumed.** Four mutations were
 planted and the gate that caught each one recorded:
