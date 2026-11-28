@@ -232,7 +232,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
       size_t str_len = token->data.string.value_len;
       if (str_len > SIZE_MAX - 1) {
         result = GTEXT_JSON_E_LIMIT;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -240,7 +240,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
           (char *)json_arena_alloc_for_context(ctx, str_len + 1, 1);
       if (!str_data) {
         result = GTEXT_JSON_E_OOM;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -293,7 +293,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
       size_t lexeme_len = num->lexeme_len;
       if (lexeme_len > SIZE_MAX - 1) {
         result = GTEXT_JSON_E_LIMIT;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -301,7 +301,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
           (char *)json_arena_alloc_for_context(ctx, lexeme_len + 1, 1);
       if (!lexeme) {
         result = GTEXT_JSON_E_OOM;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -415,7 +415,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
       // Check for overflow in lexeme_len + 1
       if (lexeme_len > SIZE_MAX - 1) {
         result = GTEXT_JSON_E_LIMIT;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -423,7 +423,7 @@ static GTEXT_JSON_Status json_parse_array_element(json_parser * parser,
           (char *)json_arena_alloc_for_context(ctx, lexeme_len + 1, 1);
       if (!lexeme_copy) {
         result = GTEXT_JSON_E_OOM;
-        gtext_json_free(element);
+        // Not freed: the element lives in the array's arena (ctx), which its owner frees.
         json_token_cleanup(token);
         break;
       }
@@ -1095,7 +1095,7 @@ static GTEXT_JSON_Status json_parse_object(
       status = json_object_add_pair(
           object, key_copy ? key_copy : "", key_len, value);
       if (status != GTEXT_JSON_OK) {
-        gtext_json_free(value);
+        // Not freed: the value lives in the object's arena, which its owner frees.
         result = status;
         if (key_copy) {
           gtext_allocator_free(
@@ -1543,7 +1543,7 @@ static GTEXT_JSON_Status json_parse_value(
             (char *)json_arena_alloc_for_context(ctx, lexeme_len + 1, 1);
         if (!lexeme_copy) {
           result = GTEXT_JSON_E_OOM;
-          gtext_json_free(value);
+          // Not freed here: the exit below frees a root value, and any other lives in its parent's arena.
           json_token_cleanup(&token);
           break;
         }
