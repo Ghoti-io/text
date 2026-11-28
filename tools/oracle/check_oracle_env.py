@@ -373,8 +373,15 @@ run_child python3 %s plain
             time.sleep(0.05)
         return predicate()
 
+    def defaults():
+        # The child starts with the three signals at their default actions. A signal ignored on entry stays ignored across exec, and the guard
+        # rightly leaves an ignored signal alone (a gate run under nohup keeps SIGHUP ignored, and a shell's background job SIGINT), so a check run
+        # from such a process inherited the ignoring and reported a driver that "did not stop" on a signal it had never been able to receive.
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signal.signal(number, signal.SIG_DFL)
+
     def start(argv, env=None):
-        proc = subprocess.Popen(argv, env=dict(os.environ, **(env or {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(argv, env=dict(os.environ, **(env or {})), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, preexec_fn=defaults)
         if not wait_for(lambda: len(live()) >= 1):
             proc.kill()
             proc.wait()
