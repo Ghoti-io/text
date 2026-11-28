@@ -47,13 +47,13 @@ extern "C" {
 
 namespace {
 
-/* Seconds to parse n nested flow sequences, best of three. */
-double BestParseSeconds(size_t n, size_t *depth_seen) {
+/* Seconds to parse n nested flow sequences, best of `runs`. */
+double BestParseSeconds(size_t n, size_t *depth_seen, int runs = 3) {
 	const std::string doc =
 		std::string(n, '[') + "x" + std::string(n, ']');
 
 	double best = 1e9;
-	for (int run = 0; run < 3; run++) {
+	for (int run = 0; run < runs; run++) {
 		GTEXT_YAML_Parse_Options opts = gtext_yaml_parse_options_default();
 		opts.max_depth = SIZE_MAX;
 		GTEXT_YAML_Error err;
@@ -98,8 +98,20 @@ TEST(YamlParseScaling, TheFixtureReallyNests) {
 TEST(YamlParseScaling, DepthCostsLinearTime) {
 	const size_t n = 100000;
 
-	const double small = BestParseSeconds(n, nullptr);
-	const double large = BestParseSeconds(n * 2, nullptr);
+	/* Best of five rounds, each one parse of each depth, the two in turn. It was
+	   three of the smaller depth and then three of the larger, and a host whose
+	   load rose between the two (a build starting beside the test) charged the
+	   rise to the depth: 0.169 s -> 0.588 s, a ratio of 3.47, from a parser whose
+	   ratio measured alone is 2.0. Processor time does not hide that, since a
+	   shared core and cache slow the thread itself. Taken in turn, the two depths
+	   of a round see the same load, and the best of each comes from the quietest
+	   rounds. */
+	double small = 1e9;
+	double large = 1e9;
+	for (int round = 0; round < 5; round++) {
+		small = std::min(small, BestParseSeconds(n, nullptr, 1));
+		large = std::min(large, BestParseSeconds(n * 2, nullptr, 1));
+	}
 	ASSERT_GT(small, 0.0);
 	ASSERT_GT(large, 0.0);
 
