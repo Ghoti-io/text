@@ -21,10 +21,9 @@
 #
 # Refuse a ThreadSanitizer run whose cutil is not built with ThreadSanitizer.
 #
-# cutil's atomics and mutexes are functions of cutil. ThreadSanitizer sees an atomic only in code it instrumented, so against a plain cutil it cannot see the release
-# store that publishes a lazily compiled grammar, nor the last decrement of a reference count that hands an object from its last reader to the thread that frees it, and
-# it reports both as data races. They are not races (the same program is silent with cutil built for it), but a gate that prints them teaches its reader to ignore
-# its reports, so it is refused here instead of run.
+# Every thread of the concurrency tests allocates through cutil's default allocator and reads files through its file module, and ThreadSanitizer sees only code it
+# instrumented: against a plain cutil the part of each call that runs inside cutil is invisible to it. A run that cannot see the code its threads share is refused here
+# instead of reported as clean.
 #
 # EXECUTABLE is a test program built for ThreadSanitizer; LIBRARY_DIR the directory its own shared library is loaded from. The cutil that the loader would use for the program
 # (what ldd resolves, with LD_LIBRARY_PATH as the gate sets it) has to reference the ThreadSanitizer runtime's entry points. Exit 0: it does. Exit 1, with the invocation
@@ -44,8 +43,8 @@ fi
 cat >&2 <<EOF
 ThreadSanitizer needs a cutil built with ThreadSanitizer; the one these tests load is not:
   $lib
-Its atomics are functions of cutil, which ThreadSanitizer cannot see inside, so it would report the hand-off of a lazily compiled grammar and of the last reference to a
-rule index as data races that are not. Build cutil that way into a prefix of its own, with the dependencies of this library beside it, and pass that prefix:
+ThreadSanitizer cannot see inside an uninstrumented cutil, which every thread of the tests calls into. Build cutil that way into a prefix of its own, with the
+dependencies of this library beside it, and pass that prefix:
 
   make -C <cutil> install PREFIX=<tsan-prefix> EXTRA_CFLAGS=-fsanitize=thread EXTRA_LDFLAGS=-fsanitize=thread
   (the other dependencies, plain, into the same prefix, in the order of the suite's manifest)

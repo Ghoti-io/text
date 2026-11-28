@@ -41,7 +41,7 @@ dir=build/linux/release-tsan/apps
 jobs=${JOBS_MAKE:-4}
 build() { make -j"$jobs" PREFIX="$prefix" "$@" >"$work/build.log" 2>&1 || { echo "check-tsan-plants: the build of $* failed" >&2; tail -20 "$work/build.log" >&2; exit 1; }; }
 run() { # program -> log in $work/run.log, status on stdout
-	LD_PRELOAD= LD_LIBRARY_PATH="$dir" GTEXT_TEST_SLOWDOWN=4 TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
+	LD_PRELOAD= LD_LIBRARY_PATH="$dir" TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
 		timeout 900 "$dir/$1" --gtest_brief=1 >"$work/run.log" 2>&1
 	echo $?
 }

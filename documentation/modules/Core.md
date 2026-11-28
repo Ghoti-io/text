@@ -381,17 +381,14 @@ documented prohibition and is deliberately *not* tested. A test for it would be
 a race on purpose: it would pass the plain build most of the time and fail
 `make test-tsan` by design, which is a gate reporting a defect that is not one.
 
-**`make test-tsan` needs a ThreadSanitizer build of cutil, and refuses to run without one.** The
-library's atomics (`gcu_atomic_int_load` and the rest) are functions of cutil, so against a plain
-cutil ThreadSanitizer cannot see the ordering they provide. Where the library publishes data
-through one - the CSS registry compiles a grammar on first use under its lock, stores the result,
-and then stores the state with a sequentially consistent atomic that every reader loads before it
-reads the result; a rule index is freed by the thread whose decrement of an atomic count takes it
-to zero - ThreadSanitizer then reports the read, or the free, as a race although the accesses are
-ordered (measured: 25 reports in `testCssRegistry`, 1 in `testCssRuleIndexRetain` and 141 in
-`testCssomThreads` against a plain cutil, 0 against one built for it). So the two targets check
+**`make test-tsan` needs a ThreadSanitizer build of cutil, and refuses to run without one.** Every
+thread of the concurrency tests allocates through cutil's default allocator and reads files
+through its file module, and ThreadSanitizer sees only the code it instrumented: against a plain
+cutil the part of each call that runs inside cutil is invisible to it. So the two targets check
 (`tools/tsan/require-tsan-cutil.sh`) that the cutil the test programs would load references the
-ThreadSanitizer runtime, and stop with the invocation when it does not.
+ThreadSanitizer runtime, and stop with the invocation when it does not. `make check-tsan-plants`
+shows the gate report a race planted in the library: a counter every parse shares, the mutable
+global state this library promises not to have.
 
 The invocation: build cutil with `EXTRA_CFLAGS=-fsanitize=thread EXTRA_LDFLAGS=-fsanitize=thread`
 into a prefix of its own, the other dependencies of the library plain beside it, and pass that

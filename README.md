@@ -4,13 +4,16 @@ Parsers and writers for structured text, in C. Each format below has a
 document you can walk, a streaming parser, and a writer. They share one
 contract for errors, limits and allocation.
 
+The document model - CSS with its object model, HTML, XML, the tree they
+share, animation and the Encoding Standard - is a library of its own,
+[Ghoti.io Markup](https://github.com/Ghoti-io/markup).
+
 ## Formats
 
 This is what the library implements.
 
 - **JSON.** RFC 8259 / ECMA-404, plus JSON Pointer (RFC 6901), JSONPath (RFC 9535), JSON Patch (RFC 6902), JSON Merge Patch (RFC 7386), and JSON Schema (2020-12, 2019-09, draft-07, draft-06 and draft-04, each with its own keyword set and every required assertion of the suite answered). JSONC and JSON5 are each a set of options.
 - **CSV.** RFC 4180, and other dialects through `GTEXT_CSV_Dialect`.
-- **CSS.** CSS Syntax Module Level 3 (Editor's Draft of 20 October 2026), from decoded text: the tokenizer with the input stream's preprocessing, every parser entry point with CSS Nesting's interleaved declarations and rules, `!important`, a custom property's original text, the unicode-range reading, the An+B microsyntax, the stylesheet's bytes (BOM, `@charset`, transport and environment encodings) with every position reported in the caller's bytes, an incremental parser that answers the same at every cut, parse errors with their positions, a limit for every unbounded quantity, and a serializer whose text parses back to the same tree. Scored against css-parsing-tests and the tables of web-platform-tests' `css/css-syntax`, both pinned, and compared with tinycss2, cssparser and csstree; the typed values and the Value Definition Syntax engine that decide what a grammar accepts are in \ref format_css_values "css-values.md"; the registry of every property, descriptor and type of the specifications (generated from the W3C's curated data, pinned by commit and file hashes) with property-level parsing is in \ref format_css_registry "css-registry.md"; Selectors Level 4 (parse, serialize, specificity, matching over the caller's tree, the Markup `querySelector()` family) are in \ref format_css_selectors "css-selectors.md" and style sheets, the rule index and shadow trees in \ref format_css_sheets "css-sheets.md"; the cascade is in \ref format_css_cascade "css-cascade.md" (\ref format_css "css.md").
 - **YAML.** YAML 1.2.2, including its Core, JSON and Failsafe schemas, plus a YAML 1.1 resolution mode and the 1.1 types `!!timestamp`, `!!set`, `!!omap`, `!!pairs` and the `<<` merge key. Documents validate against a JSON Schema, with the failure reported at the line and column of the YAML rather than at a pointer into a converted document.
 - **TOML.** TOML v1.0.0, read and write, and the v1.1.0 draft read behind an option: the whole grammar, all four date-time types through `ghoti.io-chron`, comments kept on request, a statement-by-statement event walk, conversions to and from the JSON tree, and 3,377 of 3,377 against toml-test's 1.0.0 manifest with 3,883 of 3,883 against its 1.1.0 one - ten scores from the one corpus and twelve on the newer arm, including each document rebuilt from the event stream alone, every comment carried through a write and a second read, every case sent out to JSON and back, and a crossed mode that runs each version arm over the cases the other manifest drops and requires the wrong answer. The writer has no version *option*, which is a measurement rather than an omission: 1.1.0 adds spellings, not values, so the encode rows score 218 of 218 against its manifest unchanged. The spellings it adds are a style option instead - `\e`, `\xHH`, omitted `:00` seconds, a multi-line inline table and its trailing comma - five bits, off by default because each one produces a document a 1.0.0 reader refuses, and measured over the corpus two ways: the values survive a write and a second read, and the bytes change exactly where the strict arm then refuses them (52 of the 218 valid cases).
 - **INI.** No such specification exists, so the dialect is named rather than guessed: the freedesktop.org **Desktop Entry Specification 1.5 (2020-04-27)**, read and written, with a generic dialect defined as that grammar plus seven named changes - six relaxations and one CRLF normalisation, separated because only the six carry the property that every document the strict dialect accepts reads identically under both. Sections 3, 4 and 5 in full - the `#`-only comment rule, the `A-Za-z0-9-` key charset, `\\s \\n \\t \\r \\\\` escapes, `;`-separated lists with the specification's awkward trailing-terminator rule, and the `key[lang_COUNTRY@MODIFIER]` fallback chain. Values are decoded at the accessor and not during the parse, which is where both reference implementations put it and what lets an unmodified document write back **byte for byte**, comments and unknown keys included, as section 3 requires. 202 of 202 real `.desktop` files on this machine parse, rewrite byte-identically, and read identically under both dialects. A third dialect is **`git-config(1)`'s**, which is not a relaxation of Desktop Entry in either direction - it accepts a preamble, comments anywhere on a line, backslash continuation, quoted runs that toggle, subsections in both spellings, valueless keys and repeated keys, and it *refuses* a key not beginning with a letter and a group name outside `A-Za-z0-9-.`. Compared against git itself over 20,000 generated documents: its accept/reject, every canonical name and value, every single-value lookup and every byte-identical rewrite agree, across 93 constructs. Generated rather than collected because the 25 git config files on this machine carry one of those constructs between them. A fourth dialect is **EditorConfig 0.17.2**, the only one of the four with a *normative conformance suite* - its specification requires a conforming core to pass `editorconfig-core-test` - and the only place this library scores higher than the reference implementations: **34 of 34** of that suite's grammar assertions, where `editorconfig-core-c` and `editorconfig-core-py` each score 33. Both fail the same one, and for one shared reason: both descend from Python's `ConfigParser` and truncate a value at a whitespace-preceded `#`, which the specification says is part of the value. So the two cores are used as differential oracles rather than as authorities, over 20,000 generated documents, with a third score that asserts each of their twenty measured departures from the specification is *still* there - a core fixed upstream fails loudly instead of quietly inflating the agreement.
@@ -246,8 +249,9 @@ installs `ghoti.io-text-dev` instead.
 ## Building the library
 
 [cutil](https://github.com/Ghoti-io/cutil),
-[chron](https://github.com/Ghoti-io/chron) and
-[unicode](https://github.com/Ghoti-io/unicode) must already be installed
+[chron](https://github.com/Ghoti-io/chron),
+[unicode](https://github.com/Ghoti-io/unicode) and
+[regex](https://github.com/Ghoti-io/regex) must already be installed
 where pkg-config can see them. A dependency it cannot find is a hard error
 naming the fix.
 
@@ -257,7 +261,7 @@ make test
 sudo make install
 ```
 
-From the parent of a suite checkout, which installs cutil, chron, and unicode first:
+From the parent of a suite checkout, which installs cutil, chron, unicode and regex first:
 
 ```bash
 ./suite/install.sh
@@ -280,42 +284,6 @@ outside this repository:
 | `make conformance-toml-next` | TOML against its 1.1.0 manifest |
 | `make check-toml-oracle` | The TOML reader against a pinned `tomllib`, over generated documents |
 | `make check-toml-1-1-oracle` | The v1.1.0 reader against toml++'s unreleased set |
-| `make conformance-xml` | XML against the W3C XML Conformance Test Suite |
-| `make check-xml-oracle` | The XML parser against libxml2 and expat, every disagreement listed, and the gate shown to fail |
-| `make conformance-html-tree` | The HTML tree builder, and the public HTML API over it, against the web-platform-tests tree-construction vectors (all in scope, four of them listed exceptions with a reason), cut every way, and the gate shown to fail |
-| `make conformance-html-serializer` | The HTML serializer against html5lib-tests' serializer vectors (with the 7 listed exceptions), the round trip of the tree-construction vectors' inputs (stable, or explained by a case the standard names), and the gate shown to fail 41 ways |
-| `make check-html-serialize-oracle` | The HTML serializer against html5lib's and parse5's on one tree at a time (parsed trees and trees no parser makes), every divergence explained by features of the tree, and the gate shown to fail |
-| `make check-html-sniff-oracle` | The HTML encoding sniffing against html5lib's input stream and a second reading of the standard (every departure of html5lib's named, with a witness and a control), the incremental parser against the whole one, and the gate shown to fail |
-| `make check-html-pipeline-oracle` | The whole HTML pipeline (bytes in many encodings with and without a byte order mark, `<meta>`, transport label or default; fragments in random contexts) against html5lib and parse5: the encoding decision, the reading of the bytes, the tree, the serializer, the serialization read again and the stability of parse-serialize-parse, every divergence reduced to a minimal reproducer and classified, and the gate shown to fail |
-| `make check-html-quadratic` | The quadratic-nesting suite: the work counters of every shape the suite lists (`tools/html/counts.py` counts them; nesting, formatting, tables, foreign content, fragments, attributes, tokenizer states, the serializer, the decoders, the sniffer, the public parser's allocations) at n, 4n and 16n units held to a ratio bound; `make check-html-quadratic-plants` plants a quadratic in each layer and shows it fail, `make check-html-quadratic-instructions` records the callgrind instruction counts beside the counters |
-| `make check-html-oracle` | The XHTML write mode, the HTML tokenizer and the HTML tree builder against html5lib and parse5 (after proving both on the standard's tree-construction vectors), every divergence classified, and the gates shown to fail |
-| `make fuzz-run-xml`, `make fuzz-run-xml-writer` | The XML parsers' and the XML writer's fuzzers |
-| `make fuzz-run-html-serialize` | The HTML serializer's fuzzer (a model of the algorithm, the token stream against the walk, the sink, the limits and the allocator; `make check-html-fuzz-plants` plants seventeen defects in the serializer and shows it find each) |
-| `make fuzz-run-html` | The public HTML API's fuzzer (`make check-html-fuzz-plants` plants defects in the tokenizer, the tree builder and the API and shows each fuzzer find them) |
-| `make conformance-css-syntax` | CSS Syntax against the pinned css-parsing-tests and the WPT `css/css-syntax` tables (every case passes or is listed with the draft's answer and sentence, every case round-trips), and the gate shown to fail |
-| `make fuzz-run-css-syntax` | The CSS Syntax fuzzer (a well-formed tree, the round trip, every limit exact, a failed allocation, linear work; `make check-css-fuzz-plants` plants eleven defects and shows it find each) |
-| `make fuzz-run-css-bytes` | The CSS byte decode and incremental parser's fuzzer (the bytes of a stylesheet cut at chosen points, the one-shot and incremental answers equal, every position in the caller's bytes; seven planted defects, shown found by `make check-css-fuzz-plants`) |
-| `make check-css-oracle` | CSS Syntax against tinycss2, cssparser and csstree in pinned containers: every divergence falls in a listed class (an experiment that removes one cause), the list's counts hold, and the gate is shown to fail on planted library defects |
-| `make check-css-tables` | The committed CSS registry tables are what `tools/css/gen-css-tables.py` writes from the pinned `w3c/webref` data (checked file by file against `tools/css/WEBREF_SHA256`), twice the same |
-| `make check-css-grammars` | Every grammar of the pin compiles and links, or is listed with its reason in `tools/css/UNRESOLVED_REFERENCES` (stale and unlisted entries fail; a floor holds) |
-| `make check-css-depth` | The depth ledger `tools/css/depth.tsv`: no column went from 1 to 0, no property missing |
-| `make check-css-registry-controls` | The three gates above shown to fail: a hand edit, a changed pin, a tampered list, a regression, and defects planted in the library |
-| `make fuzz-run-css-registry` | The registry and property-parsing fuzzer (every property and descriptor by index, names, registrations, a failed allocation is out of memory and leaks nothing; eight planted defects, shown found by `make check-css-fuzz-plants`) |
-| `make check-css-grammar-plants` | The Value Definition Syntax engine: a defect planted for each construct, shown to fail the grammar-corpus gate (`tools/css/grammar-corpus.txt`) and the engine's tests |
-| `make fuzz-run-css-grammar` | The grammar engine's fuzzer (a grammar read, linked and matched, the typed value well formed, every bound exact, the fixed point, a failed allocation; six defects planted in `make check-css-fuzz-plants`) |
-| `make conformance-css-computed` | The computed values of the pinned web-platform-tests' `test_computed_value` calls asked of this library in the document each page builds (its rules that need no selector, a user-agent sheet, `target.style[property] = value`), as the browsers resolve a computed value: every scored case passes or is listed (the CSSOM's resolved values with their sentence, the library's defects with an owner under a ceiling that only goes down), every page that is not scored is listed, and the gate is shown to fail |
-| `make check-css-presentation` | The table of SVG 2's presentation attributes is what `tools/css/gen-presentation-table.py` writes from `tools/css/svg_presentation.tsv`, agrees with the properties that must be computable, every sentence of SVG 2, CSS Transforms 1, Filter Effects 1 and Color 4 that the sources and the manual quote is in the pinned page (`tools/css/check-pinned-quotes.py`), and both checks are shown to fail on planted mistakes |
-| `make fuzz-run-css-style` | The computed-style call's fuzzer (an element's `style` and presentation attributes and entries, in every combination of the attribute-only spellings: a style computed twice, the dump a line a property and the hash its SHA-256, the entries in any order, an attribute and a declaration one thing, a failed allocation; five defects planted in `make check-css-fuzz-plants`, and the same plants run against the seed replay in `make test`) |
-| `make conformance-css-selectors` | The 619 selector vectors of the pinned web-platform-tests asked of the selector parser and serializer (every case passes or is listed with the draft's sentence) |
-| `make conformance-css-selector-queries` | The dom/nodes query tables asked of the Markup queries through the adapter (all pass), shown to fail |
-| `make check-css-selector-plants` | Defects planted in the selector parser, matcher, sheets and index, each shown to fail the unit tests, the cost suite or the fuzzers' replay |
-| `make fuzz-run-css-selector` `fuzz-run-css-match` `fuzz-run-css-sheet` | The fuzzers of the selector parser, of the matcher (against a naive reference) and of sheets and the rule index (against the brute force) |
-| `make check-css-sheet-oracle` | Style sheets, selectors and shadow trees against Chromium, Firefox and the Servo `selectors` crate in pinned containers: every divergence falls in a listed class, and the gate is shown to fail |
-| `make check-css-numbers` | Fails if a CSS source reaches the host's number routines or a private stand-in, and shows it refuse a planted use |
-| `make check-encoding-tables` | The committed Encoding Standard tables (labels, names, the single-byte indexes) against the generator and the pinned `encodings.json` and `indexes.json`; fails without the data (`tools/encoding/fetch.sh`) |
-| `make check-encoding-oracle` | The Encoding module against the standard's own web-platform-tests `encoding/` suite and against Node's `TextDecoder`/`TextEncoder` and CPython's codecs (every difference explained by the standard's data), and both gates shown to fail; the numbers are in the manual's "Measured" |
-| `make fuzz-run-encoding` | The Encoding fuzzer (decoders and encoders of the encodings that have a codec, and of the ones that have none, against reference decoders and a model, cut anywhere, limits, a refusing sink, a failing allocator; `make check-encoding-fuzz-plants` plants defects and shows it find each) |
-| `make check-xml-fuzz-plants` | Plant a defect in a copy of the library and show each XML fuzzer and the differential find it |
 | `make fuzz` | Build and run the parsers' fuzzers |
 | `make docs` | The Doxygen manual, into `./docs` |
 
@@ -362,9 +330,6 @@ them, so a program that links `ghoti.io-text-0` links these too.
   `match()` and `search()`. It is a link dependency: it does not appear in a
   public header. JSON Schema's `pattern` keyword is a different dialect and
   still takes the caller-supplied provider.
-- [ghoti.io-math](https://github.com/Ghoti-io/math) — CSS numbers: the
-  correctly rounded reading of a decimal and the shortest digits that read
-  back. It is a link dependency: it does not appear in a public header.
 
 ## Documentation
 

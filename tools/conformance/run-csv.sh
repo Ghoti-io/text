@@ -35,7 +35,7 @@ fi
 cflags=$(PKG_CONFIG_PATH="$PREFIX/share/pkgconfig" pkg-config --cflags $DEP_PCS)
 libs=$(PKG_CONFIG_PATH="$PREFIX/share/pkgconfig" pkg-config --libs $DEP_PCS)
 conformance_library
-runner=$suite/../css-runner
+runner=$suite/../csv-runner
 cc -O1 -o "$runner" "$root/tools/conformance/csv_spectrum.c" \
 	-I"$root/include" -I"$generated" $cflags "$archive" $libs -lm \
 	-Wl,-rpath,"$PREFIX/lib/ghoti.io"

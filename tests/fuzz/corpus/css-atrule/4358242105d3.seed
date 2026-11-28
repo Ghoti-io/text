@@ -1,1 +1,0 @@
-5A@property --a, --b { } @property --c { syntax: "<nosuch>"; inherits: maybe; initial-value: 1 } @property -

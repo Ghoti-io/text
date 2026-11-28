@@ -38,7 +38,7 @@
 
 #include <gtest/gtest.h>
 
-#include "markup_test_support.h"
+#include "fault_allocator.h"
 
 #include <ghoti.io/text/ini.h>
 

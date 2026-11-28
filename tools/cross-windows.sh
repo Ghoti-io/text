@@ -130,7 +130,7 @@ CC=x86_64-w64-mingw32-gcc
 OBJDUMP=x86_64-w64-mingw32-objdump
 
 INC="-I include/ -I build/linux/release/generated/"
-for d in cutil chron unicode regex security math; do
+for d in cutil chron unicode regex; do
   INC="$INC -I $WORKROOT/.local/include/ghoti.io/$d-0"
 done
 
@@ -193,10 +193,11 @@ if [ -n "$failed" ]; then
   exit 1
 fi
 
-# **The check is seen to fail.** The identifier `at_far_edge` of src/css/css_compute_algo.c was `far` once, and windef.h's `#define far` broke every consumer that
-# included windows.h first. The same source with that rename undone, compiled the same way, has to be refused, and for that identifier.
-sed 's/at_far_edge/far/g' src/css/css_compute_algo.c > /tmp/plant.c
-if $CC $FLAGS $PRE $INC -iquote src/css -c /tmp/plant.c -o /tmp/plant.obj 2> /tmp/plant.err; then
+# **The check is seen to fail.** windef.h's `#define far` breaks every source that names a variable `far` once windows.h is included first (an identifier of this
+# library's CSS code was `far` once, and it broke every consumer that did). A source with such a variable added, compiled the same way, has to be refused, and for
+# that identifier.
+{ cat src/json/json_writer.c; printf '\nint gtext_plant_far(void) { int far = 1; return far; }\n'; } > /tmp/plant.c
+if $CC $FLAGS $PRE $INC -iquote src/json -c /tmp/plant.c -o /tmp/plant.obj 2> /tmp/plant.err; then
   echo "PLANT NOT CAUGHT: a variable named far compiled after windows.h" >&2
   exit 1
 fi

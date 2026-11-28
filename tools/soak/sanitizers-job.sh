@@ -1,10 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: LGPL-3.0-only
 #
-# The test programs of the XML, HTML, Encoding and markup work under a checker, full strength, as one job
-# on a build host.
+# The test programs under a checker, full strength, as one job on a build host.
 #
-# The job directory is $JOB and holds src/<library> for cutil, security, chron, unicode, regex, math and text; PREFIX names an empty
+# The job directory is $JOB and holds src/<library> for cutil, chron, unicode, regex and text; PREFIX names an empty
 # prefix and RESULTS (default $JOB/results) the directory the results go to:
 #
 #   JOB=DIR PREFIX=DIR/prefix sh DIR/src/text/tools/soak/sanitizers-job.sh asan|tsan|valgrind|plain [REGEX]
@@ -12,14 +11,14 @@
 # asan: the Makefile's ASan+UBSan build and options; tsan: its ThreadSanitizer build and options; valgrind:
 # the release build under valgrind with the Makefile's VALGRIND_FLAGS (leaks all kinds, origins, the repository's
 # suppressions); plain: the release build, no checker (the control for the other three: it must pass on the box
-# too).  GTEXT_TEST_FULL=1 is set in all of them, so the strided sweeps (testEncodingCjk's, testEncodingFuzzSeeds'
-# time allowance) run in full.  REGEX picks the programs (default: Html, Xml, Xhtml, Encoding, Markup, Quadratic).
+# too).  GTEXT_TEST_FULL=1 is set in all of them, so the strided sweeps (testIniSweep's) run in full.  REGEX picks
+# the programs (default: every one).
 # The dependencies are built into $PREFIX first, then every tools/*/fetch.sh runs (the data the vector suites read
 # is not shipped: it is fetched, as on a fresh clone).  Every program is run even if one fails; the status is the
 # number that did not pass.  results/<mode>/<program>.log, results/<mode>.summary.
 set -u
 MODE=${1:?asan|tsan|valgrind|plain}
-FILTER=${2:-^test(Html|Xml|Xhtml|Encoding|Markup|Quadratic)}
+FILTER=${2:-^test}
 R=${RESULTS:-$JOB/results}
 mkdir -p "$R/$MODE" "$R/logs"
 cd "$JOB/src" || exit 1
@@ -27,7 +26,7 @@ cd "$JOB/src" || exit 1
 # through, and a checker that cannot see inside them reports every such publication as a race.
 tsan_dep=""
 [ "$MODE" = tsan ] && tsan_dep=1
-for l in cutil security chron unicode regex math; do
+for l in cutil chron unicode regex; do
 	extra_dep=""
 	[ "$l" = cutil ] && [ -n "$tsan_dep" ] && extra_dep="EXTRA_CFLAGS=-fsanitize=thread EXTRA_LDFLAGS=-fsanitize=thread"
 	make -C "$l" -j${JOBS_MAKE:-8} install PREFIX="$PREFIX" $extra_dep > "$R/logs/dep-$l.log" 2>&1 || { echo "dependency $l failed"; tail -30 "$R/logs/dep-$l.log"; exit 1; }
@@ -49,8 +48,6 @@ extra=""
 [ "$MODE" = asan ] && extra="$dir/libghoti.io-text-0-asan.so"
 make -j${JOBS_MAKE:-8} PREFIX="$PREFIX" $extra $tgt > "$R/logs/build-$MODE.log" 2>&1 || { echo "build failed"; grep -a -E " error|Error [0-9]" "$R/logs/build-$MODE.log" | head -20; exit 1; }
 export GTEXT_TEST_FULL=1
-# the one test that reads a clock (testEncodingFuzzSeeds) is told how slow the checker is
-[ "$MODE" = valgrind ] && export GTEXT_TEST_SLOWDOWN=${GTEXT_TEST_SLOWDOWN:-200}
 echo "$MODE, $(echo "$sel" | wc -w) programs, GTEXT_TEST_FULL=1"
 fails=""; ok=0
 for n in $sel; do

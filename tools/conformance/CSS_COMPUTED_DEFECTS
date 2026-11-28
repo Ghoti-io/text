@@ -1,3 +1,0 @@
-# The cases of the computed-value gate where the page is right and this library is not: the vector, the property, the value, the stage, the answer this library gives,
-# the owner (the piece of work that closes it) and what the library lacks. Written by tools/conformance/classify-computed.py from tools/conformance/computed_classes.tsv;
-# do not edit. The number of lines only goes down (CSS_COMPUTED_MAX_DEFECTS in the Makefile).

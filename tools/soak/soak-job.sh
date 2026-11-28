@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: LGPL-3.0-only
 #
-# The Phase 3 fuzz soak, run as one job on a build host with many cores.
+# A fuzz soak of the data formats' harnesses, run as one job on a build host with many cores.
 #
-# The job directory is $JOB and holds src/<library> for cutil, security, chron, unicode, regex, math and text; PREFIX names an empty
+# The job directory is $JOB and holds src/<library> for cutil, chron, unicode, regex and text; PREFIX names an empty
 # prefix and RESULTS (default $JOB/results) the directory the results go to:
 #
 #   JOB=DIR PREFIX=DIR/prefix sh DIR/src/text/tools/soak/soak-job.sh SECONDS [harness...]
@@ -17,7 +17,7 @@
 set -u
 T=${1:-1860}
 shift
-ALL="xml:fuzz_xml xml-writer:fuzz_xml_writer html-tokenizer:fuzz_html_tokenizer html-tree:fuzz_html_tree html:fuzz_html html-serialize:fuzz_html_serialize encoding:fuzz_encoding markup-tree:fuzz_markup_tree css-style:fuzz_css_style css-compute:fuzz_css_compute css-custom:fuzz_css_custom css-selector:fuzz_css_selector css-match:fuzz_css_match css-sheet:fuzz_css_sheet css-syntax:fuzz_css_syntax css-bytes:fuzz_css_bytes css-grammar:fuzz_css_grammar css-values:fuzz_css_values css-registry:fuzz_css_registry css-cascade:fuzz_css_cascade css-condition:fuzz_css_condition css-container:fuzz_css_container css-atrule:fuzz_css_atrule"
+ALL="json:fuzz_json json-writer:fuzz_json_writer json-records:fuzz_json_records json-dupkeys:fuzz_json_dupkeys yaml:fuzz_yaml yaml-writer:fuzz_yaml_writer csv:fuzz_csv csv-writer:fuzz_csv_writer toml:fuzz_toml toml-writer:fuzz_toml_writer ini:fuzz_ini ini-writer:fuzz_ini_writer"
 if [ $# -gt 0 ]; then
 	SEL=""
 	for w in "$@"; do
@@ -31,15 +31,12 @@ fi
 R=${RESULTS:-$JOB/results}
 mkdir -p "$R/logs" "$R/artifacts" "$R/corpus" "$R/merged"
 cd "$JOB/src" || exit 1
-for l in cutil security chron unicode regex math; do
+for l in cutil chron unicode regex; do
 	make -C "$l" -j8 install PREFIX="$PREFIX" > "$R/logs/dep-$l.log" 2>&1 || { echo "dependency $l failed"; tail -30 "$R/logs/dep-$l.log"; exit 1; }
 done
 cd text || exit 1
 # The harnesses read the pinned data (fuzz_encoding aborts without third_party/encoding): it is not shipped, so it is fetched, as on a fresh clone.
 # (The first soak of Phase 3k ran without it: fuzz_encoding aborted in its first four executions. The script now fails if a fetch does.)
-for f in tools/encoding/fetch.sh tools/html/fetch.sh tools/xml/fetch.sh; do
-	sh "$f" > "$R/logs/fetch-$(basename "$(dirname "$f")").log" 2>&1 || { echo "fetch failed: $f"; tail -5 "$R/logs/fetch-$(basename "$(dirname "$f")").log"; exit 1; }
-done
 for p in $SEL; do mkdir -p "tests/fuzz/corpus/${p%%:*}"; done
 targets=""
 for p in $SEL; do targets="$targets fuzz-${p%%:*}"; done

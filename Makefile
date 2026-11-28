@@ -209,9 +209,8 @@ LFS_FLAGS := -D_FILE_OFFSET_BITS=64
 CXXFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -std=c++20 -O1 -g $(LFS_FLAGS) $(EXTRA_CXXFLAGS)
 CC := cc
 CFLAGS := -pedantic-errors -Wall -Wextra -Werror -Wno-error=unused-function -Wfatal-errors -std=c17 $(OPT_CFLAGS) -g $(LFS_FLAGS) $(EXTRA_CFLAGS)
-# A 32-bit x86 target does its double arithmetic on the x87 stack by default, in 80 bits, so a color converted there is not the color every other target computes
-# (the same mixing of rounding and extended precision, one bit in the last place, which the powerless-hue and tolerance tests then read as a difference). SSE2
-# arithmetic is IEEE double, as everywhere else, and every x86 CPU that runs 32-bit code today has it.
+# A 32-bit x86 target does its double arithmetic on the x87 stack by default, in 80 bits, which mixes rounding and extended precision and can differ from every
+# other target in the last place. SSE2 arithmetic is IEEE double, as everywhere else, and every x86 CPU that runs 32-bit code today has it.
 FP_TARGET := $(shell $(CC) -dumpmachine 2>/dev/null)
 ifneq (,$(filter i386-% i486-% i586-% i686-%,$(FP_TARGET)))
 CFLAGS += -msse2 -mfpmath=sse
@@ -380,38 +379,7 @@ endif
 INCLUDE += $(REGEX_CFLAGS)
 LDFLAGS += $(REGEX_LIBS)
 
-# The external-DTD snapshot fingerprint uses the suite SHA-256 API. Keep the
-# implementation in the sibling security library instead of copying hash code.
-SECURITY_PC ?= ghoti.io-security$(BRANCH)
-SECURITY_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(SECURITY_PC) 2>/dev/null)
-SECURITY_LIBS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs $(SECURITY_PC) 2>/dev/null)
-ifeq ($(strip $(SECURITY_CFLAGS)),)
-ifndef SKIP_DEP_CHECK
-$(error ghoti.io-security was not found by pkg-config. Run suite/install.sh from a checkout of the suite to build and install it into a local prefix, then pass the same PREFIX here - or point PKG_CONFIG_PATH at the directory holding its .pc file.)
-endif
-endif
-INCLUDE += $(SECURITY_CFLAGS)
-LDFLAGS += $(SECURITY_LIBS)
-
-# ghoti.io-math, for CSS numbers.  A CSS number is converted by math's correctly
-# rounded decimal-to-double and written by its shortest round-tripping inverse,
-# which are integer arithmetic and read nothing from the host (no locale, no
-# rounding mode), so a stylesheet means the same number on every target; the
-# conversion this library had before, gtext_number_strtod, goes through the C
-# library's strtod and does not.  math depends only on cutil, and the order in
-# suite/libraries.txt puts it ahead of this library.
-MATH_PC ?= ghoti.io-math$(BRANCH)
-MATH_CFLAGS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --cflags $(MATH_PC) 2>/dev/null)
-MATH_LIBS := $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs $(MATH_PC) 2>/dev/null)
-ifeq ($(strip $(MATH_CFLAGS)),)
-ifndef SKIP_DEP_CHECK
-$(error ghoti.io-math was not found by pkg-config. Run suite/install.sh from a checkout of the suite to build and install it into a local prefix, then pass the same PREFIX here - or point PKG_CONFIG_PATH at the directory holding its .pc file. There is deliberately no sibling-checkout fallback: a second resolution path that only in-tree builds exercise is one that silently rots.)
-endif
-endif
-INCLUDE += $(MATH_CFLAGS)
-LDFLAGS += $(MATH_LIBS)
-
-# The four above, in one place, because every consumer of this list used to
+# The dependencies above, in one place, because every consumer of this list used to
 # carry its own copy and they drifted.  When chron arrived, tools/conformance's
 # scripts still asked pkg-config for cutil alone, so `make conformance` stopped
 # compiling and nothing noticed - it is not a target `make test` runs.  The same
@@ -419,9 +387,9 @@ LDFLAGS += $(MATH_LIBS)
 # fuzzers all failed to link, in fourteen hand-written dependency lists.  So the
 # Makefile hands the list to the scripts the way it hands them PREFIX, and a
 # script with no list refuses rather than falling back to a stale one.
-DEP_PCS := $(CUTIL_PC) $(CHRON_PC) $(UNICODE_PC) $(REGEX_PC) $(SECURITY_PC) $(MATH_PC)
-DEP_CFLAGS := $(CUTIL_CFLAGS) $(CHRON_CFLAGS) $(UNICODE_CFLAGS) $(REGEX_CFLAGS) $(SECURITY_CFLAGS) $(MATH_CFLAGS)
-DEP_LIBS := $(CUTIL_LIBS) $(CHRON_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS) $(SECURITY_LIBS) $(MATH_LIBS)
+DEP_PCS := $(CUTIL_PC) $(CHRON_PC) $(UNICODE_PC) $(REGEX_PC)
+DEP_CFLAGS := $(CUTIL_CFLAGS) $(CHRON_CFLAGS) $(UNICODE_CFLAGS) $(REGEX_CFLAGS)
+DEP_LIBS := $(CUTIL_LIBS) $(CHRON_LIBS) $(UNICODE_LIBS) $(REGEX_LIBS)
 
 # Automatically collect all .c source files under the src directory.
 SOURCES := $(shell find src -type f -name '*.c')
@@ -571,20 +539,13 @@ ASAN_LIBOBJECTS := $(patsubst src/%.c,$(ASAN_OBJ_DIR)/%.o,$(SOURCES))
 # cutil has to be built with ThreadSanitizer too: installed into the prefix the
 # tests are linked against with `make install EXTRA_CFLAGS=-fsanitize=thread
 # EXTRA_LDFLAGS=-fsanitize=thread` run in cutil (tools/soak/sanitizers-job.sh
-# tsan does that, and builds the other dependencies plain beside it). Its atomics
-# are functions of cutil, so against a plain cutil ThreadSanitizer cannot see the
-# sequentially consistent store and load that publish a lazily compiled grammar in
-# css_registry.c, nor the last decrement of a rule index's reference count, and
-# reports the read of the compiled grammar and the free of the index as races
-# (25, 1 and 141 reports in testCssRegistry, testCssRuleIndexRetain and
-# testCssomThreads). They are not races: the grammar and its report are written
-# under the registry's lock before the state is stored, and are read only after a
-# load that sees that state, and the index is freed by the thread whose decrement
-# took the count to zero. The two targets below refuse to run (tools/tsan/
-# require-tsan-cutil.sh) when the cutil their programs would load does not
-# reference the ThreadSanitizer runtime. `make check-tsan-plants` shows the gate
-# reports a race planted in the library, and so shows that the refusal above is
-# the only reason a clean run is clean.
+# tsan does that, and builds the other dependencies plain beside it). Every
+# thread of the concurrency tests allocates through cutil's default allocator
+# and reads files through its file module, and an uninstrumented cutil is code
+# ThreadSanitizer cannot see into. The two targets below refuse to run
+# (tools/tsan/require-tsan-cutil.sh) when the cutil their programs would load
+# does not reference the ThreadSanitizer runtime. `make check-tsan-plants` shows
+# the gate reports a race planted in the library.
 #
 # LD_PRELOAD *is* cleared, for the same reason the ASan target clears it: a
 # desktop-wide preload inherited from the session (Debian sets
@@ -626,11 +587,7 @@ ALL_TEST_GATES := check-symbols check-allocators check-allocator-callees check-h
 	check-fuzz-harnesses \
 	check-oracle-env \
 	check-idna-tables check-idna-oracle check-nfc-oracle check-ucd-pin \
-	check-metaschema check-html-tables check-xhtml-test-data check-foreign-tables \
-	check-encoding-tables check-encoding-transcription check-conformance-vectors \
-	check-html-quadratic check-fuzz-plant-anchors check-fuzz-seed-generators check-plant-anchors check-css-numbers check-css-libm check-css-grammar-plants \
-	check-css-tables check-css-package check-css-grammars check-css-depth check-css-table-objects \
-	check-size-shifts check-css-compute check-css-typed check-css-color check-css-color-plants check-css-animation-plants check-css-transition-plants check-css-function-plants check-css-color-cross check-css-presentation check-css-selectors check-css-selector-plants check-css-conditions check-css-condition-plants check-css-atrule-plants check-css-atrules check-cssom check-cssom-plants check-cssom-eval
+	check-metaschema check-plant-anchors check-size-shifts
 TEST_GATES ?= $(ALL_TEST_GATES)
 
 # Four of those gates used to exit 0 when they could not run: three printed
@@ -697,20 +654,18 @@ TSAN_TEST_EXECUTABLES := $(patsubst $(APP_DIR)/%,$(TSAN_APP_DIR)/%,$(TEST_EXECUT
 # module's examples are picked up by adding it to EXAMPLE_MODULES; yaml was
 # omitted here for a long time, so its examples were never compiled and nothing
 # noticed when they stopped building.
-EXAMPLE_MODULES := json csv yaml xml
+EXAMPLE_MODULES := json csv yaml
 
 JSON_EXAMPLE_SOURCES := $(shell find examples/json -type f -name '*.c' 2>/dev/null)
 CSV_EXAMPLE_SOURCES := $(shell find examples/csv -type f -name '*.c' 2>/dev/null)
 YAML_EXAMPLE_SOURCES := $(shell find examples/yaml -type f -name '*.c' 2>/dev/null)
-XML_EXAMPLE_SOURCES := $(shell find examples/xml -type f -name '*.c' 2>/dev/null)
-EXAMPLE_SOURCES := $(JSON_EXAMPLE_SOURCES) $(CSV_EXAMPLE_SOURCES) $(YAML_EXAMPLE_SOURCES) $(XML_EXAMPLE_SOURCES)
+EXAMPLE_SOURCES := $(JSON_EXAMPLE_SOURCES) $(CSV_EXAMPLE_SOURCES) $(YAML_EXAMPLE_SOURCES)
 
 # Convert each example source file path to an executable path.
 JSON_EXAMPLES := $(patsubst examples/json/%.c,$(APP_DIR)/examples/json/%$(EXE_EXTENSION),$(JSON_EXAMPLE_SOURCES))
 CSV_EXAMPLES := $(patsubst examples/csv/%.c,$(APP_DIR)/examples/csv/%$(EXE_EXTENSION),$(CSV_EXAMPLE_SOURCES))
 YAML_EXAMPLES := $(patsubst examples/yaml/%.c,$(APP_DIR)/examples/yaml/%$(EXE_EXTENSION),$(YAML_EXAMPLE_SOURCES))
-XML_EXAMPLES := $(patsubst examples/xml/%.c,$(APP_DIR)/examples/xml/%$(EXE_EXTENSION),$(XML_EXAMPLE_SOURCES))
-EXAMPLES := $(JSON_EXAMPLES) $(CSV_EXAMPLES) $(YAML_EXAMPLES) $(XML_EXAMPLES)
+EXAMPLES := $(JSON_EXAMPLES) $(CSV_EXAMPLES) $(YAML_EXAMPLES)
 
 
 all: $(APP_DIR)/$(TARGET) $(APP_DIR)/$(STATIC_TARGET) ## Build the shared and static libraries
@@ -921,13 +876,6 @@ $(APP_DIR)/examples/yaml/%$(EXE_EXTENSION): examples/yaml/%.c \
 	@mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(TEXTLIBRARY) $(LDFLAGS)
 
-# Pattern rule for XML examples
-$(APP_DIR)/examples/xml/%$(EXE_EXTENSION): examples/xml/%.c \
-		$(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
-	@printf "\n### Compiling Example: $* ###\n"
-	@mkdir -p $(@D)
-	$(CC) $(CFLAGS) $(INCLUDE) -o $@ $< $(TEXTLIBRARY) $(LDFLAGS)
-
 ####################################################################
 # Sanitizer Builds (ASan + UBSan)
 ####################################################################
@@ -1019,7 +967,10 @@ $(foreach pair,$(TEST_PAIRS),$(eval $(call tsan-test-executable-rule,$(word 1,$(
 ####################################################################
 
 # General commands
-.PHONY: conformance-css-cssom conformance-css-selector-queries conformance-css-selectors conformance-css-conditions conformance-css-atrules conformance-css-values conformance-css-property conformance-css-variables conformance-css-mixins conformance-css-computed check-xhtml-test-data clean cloc docs docs-pdf examples help coverage conformance conformance-ini-desktop-entry conformance-ini-editorconfig conformance-ini-systemd conformance-ini-configparser conformance-ini-win32 conformance-roundtrip conformance-fastpath conformance-json conformance-json-to-toml conformance-csv conformance-xml conformance-html-tokenizer conformance-html-tree conformance-html-encoding conformance-html-tree-asan conformance-html-serializer conformance-html-serializer-asan conformance-css-syntax conformance-json-schema conformance-json-schema-all conformance-jsonpath conformance-toml conformance-toml-next conformance-all fuzz fuzz-clean check-symbols check-allocators check-allocator-callees check-windows-cross check-headers check-idna-tables check-html-tables check-foreign-tables check-conformance-vectors check-idna-oracle check-nfc-oracle check-ucd-pin check-metaschema check-oracle-env check-fuzz-harnesses check-nfc-oracle-strict check-toml-oracle check-toml-1-1-oracle check-ini-oracle check-ini-git-oracle check-ini-editorconfig-oracle check-ini-systemd-oracle check-ini-configparser-oracle check-ini-win32-oracle check-ini-win32-encoding-oracle check-ini-win32-authored-oracle check-xml-oracle check-html-oracle check-css-oracle check-css-property-oracle check-css-style-oracle check-css-sheet-oracle check-css-cond-oracle check-css-rule-oracle check-css-ruleops-oracle check-css-cssom-oracle check-css-page-oracle check-css-script-plants check-cssom-eval check-html-serialize-oracle check-html-sniff-oracle check-html-pipeline-oracle check-encoding-oracle check-encoding-transcription check-fuzz-plant-anchors check-fuzz-seed-generators check-plant-anchors check-xml-fuzz-plants check-html-fuzz-plants check-css-fuzz-plants check-css-grammar-plants check-css-numbers check-css-libm check-css-tables check-css-package check-css-grammars check-css-depth check-css-compute check-css-typed check-css-color check-css-color-plants check-css-animation-plants check-css-transition-plants check-css-function-plants check-css-color-cross check-css-presentation check-css-selectors check-css-selector-plants check-css-conditions check-css-condition-plants check-css-atrule-plants check-css-atrules check-css-table-objects check-css-registry-controls check-encoding-fuzz-plants check-markup-fuzz-plants check-encoding-unit-plants check-ini-sweep-plants check-encoding-tables check-html-quadratic check-html-quadratic-plants check-html-quadratic-instructions oracle-images oracle-version oracle-clean
+.PHONY: clean cloc docs docs-pdf examples help coverage fuzz fuzz-clean check-symbols check-allocators check-allocator-callees check-windows-cross check-headers check-oracle-env check-fuzz-harnesses check-plant-anchors check-size-shifts
+.PHONY: conformance conformance-all conformance-roundtrip conformance-fastpath conformance-json conformance-json-to-toml conformance-csv conformance-json-schema conformance-json-schema-all conformance-jsonpath conformance-toml conformance-toml-next conformance-ini-desktop-entry conformance-ini-editorconfig conformance-ini-systemd conformance-ini-configparser conformance-ini-win32
+.PHONY: check-idna-tables check-idna-oracle check-nfc-oracle check-nfc-oracle-strict check-ucd-pin check-metaschema check-ini-sweep-plants
+.PHONY: oracle-images oracle-version oracle-clean check-toml-oracle check-toml-1-1-oracle check-ini-oracle check-ini-git-oracle check-ini-editorconfig-oracle check-ini-systemd-oracle check-ini-configparser-oracle check-ini-win32-oracle check-ini-win32-encoding-oracle check-ini-win32-authored-oracle
 # Release build commands
 .PHONY: all install test test-quiet test-valgrind test-valgrind-quiet test-watch uninstall watch
 # Debug build commands
@@ -1051,7 +1002,7 @@ test-watch: ## Watch the file directory for changes and run the unit tests
 		inotifywait -qr -e modify -e create -e delete -e move src include tests Makefile --exclude '/\.'; \
 		done
 
-examples: ## Build all JSON, CSV, YAML and XML examples
+examples: ## Build all JSON, CSV and YAML examples
 examples: $(APP_DIR)/$(TARGET) $(EXAMPLES)
 	@printf "\033[0;32m\n"
 	@printf "############################\n"
@@ -1061,7 +1012,6 @@ examples: $(APP_DIR)/$(TARGET) $(EXAMPLES)
 	@printf "JSON examples are available in: $(APP_DIR)/examples/json/\n"
 	@printf "CSV examples are available in: $(APP_DIR)/examples/csv/\n"
 	@printf "YAML examples are available in: $(APP_DIR)/examples/yaml/\n"
-	@printf "XML examples are available in: $(APP_DIR)/examples/xml/\n"
 	@printf "\n"
 	@printf "\033[0;33mTo run examples:\033[0m\n"
 ifeq ($(OS_NAME), Linux)
@@ -1157,168 +1107,7 @@ ALLOCATOR_CLEAN_SOURCES := \
 	src/ini/ini_parser.c \
 	src/ini/ini_value.c \
 	src/ini/ini_writer.c \
-	src/ini/ini_file_io.c \
-	src/encoding/encoding_cjk.c \
-	src/encoding/encoding_core.c \
-	src/encoding/encoding_decode.c \
-	src/encoding/encoding_encode.c \
-	src/css/css_anb.c \
-	src/css/css_atrule.c \
-	src/css/css_page.c \
-	src/css/css_font_rules.c \
-	src/css/css_counter_style.c \
-	src/css/css_keyframes.c \
-	src/css/css_animation.c \
-	src/css/css_anim_timing.c \
-	src/css/css_anim_interp.c \
-	src/css/css_anim_transform.c \
-	src/css/css_anim_list.c \
-	src/css/css_anim_sample.c \
-	src/css/css_transition.c \
-	src/animation/timing.c \
-	src/animation/animation.c \
-	src/animation/events.c \
-	src/animation/css_animations.c \
-	src/animation/world.c \
-	src/css/css_atrule_set.c \
-	src/css/css_at_property.c \
-	src/css/css_custom_function.c \
-	src/css/css_block.c \
-	src/css/cssom_computed.c \
-	src/css/cssom_core.c \
-	src/css/cssom_events.c \
-	src/css/cssom_feature_map.c \
-	src/css/cssom_markup.c \
-	src/css/cssom_decl.c \
-	src/css/cssom_index.c \
-	src/css/cssom_mql.c \
-	src/css/cssom_scope.c \
-	src/css/cssom_decl_idl.c \
-	src/css/cssom_inline.c \
-	src/css/cssom_dump.c \
-	src/css/cssom_object.c \
-	src/css/cssom_parse.c \
-	src/css/cssom_resolved.c \
-	src/css/cssom_rule.c \
-	src/css/cssom_rule_kinds.c \
-	src/css/cssom_insert.c \
-	src/css/cssom_ns.c \
-	src/css/cssom_rule_list.c \
-	src/css/cssom_rule_serialize.c \
-	src/css/cssom_sheet.c \
-	src/css/cssom_snapshot.c \
-	src/css/cssom_util.c \
-	src/css/css_tree_copy.c \
-	src/css/css_cascade.c \
-	src/css/css_color.c \
-	src/css/css_color_names.c \
-	src/css/css_color_serialize.c \
-	src/css/css_color_space.c \
-	src/css/css_color_compute.c \
-	src/css/css_compute.c \
-	src/css/css_compute_algo.c \
-	src/css/css_compute_units.c \
-	src/css/css_compute_value.c \
-	src/css/css_computed_shorthand.c \
-	src/css/css_core.c \
-	src/css/css_cmap.c \
-	src/css/css_creg.c \
-	src/css/css_dump.c \
-	src/css/css_custom.c \
-	src/css/css_easing.c \
-	src/css/css_element.c \
-	src/css/css_function.c \
-	src/css/css_grammar_link.c \
-	src/css/css_grammar_match.c \
-	src/css/css_grammar_parse.c \
-	src/css/css_grid_text.c \
-	src/css/css_image.c \
-	src/css/css_conditions.c \
-	src/css/css_container.c \
-	src/css/css_container_style.c \
-	src/css/css_style_range.c \
-	src/css/css_layer.c \
-	src/css/css_markup.c \
-	src/css/css_match.c \
-	src/css/css_match_bloom.c \
-	src/css/css_match_has.c \
-	src/css/css_match_lang.c \
-	src/css/css_match_memo.c \
-	src/css/css_match_nth.c \
-	src/css/css_logical.c \
-	src/css/css_math.c \
-	src/css/css_media_eval.c \
-	src/css/css_media_parse.c \
-	src/css/css_media_serialize.c \
-	src/css/css_math_serialize.c \
-	src/css/css_math_simplify.c \
-	src/css/css_parser.c \
-	src/css/css_presentation.c \
-	src/css/css_presentation_table.c \
-	src/css/css_property.c \
-	src/css/css_pseudo_apply.c \
-	src/css/css_registry.c \
-	src/css/css_rule_index.c \
-	src/css/css_sheet.c \
-	src/css/css_supports.c \
-	src/css/css_revert.c \
-	src/css/css_selector_parse.c \
-	src/css/css_selector_serialize.c \
-	src/css/css_selector_specificity.c \
-	src/css/css_rope.c \
-	src/css/css_serialize.c \
-	src/css/css_shape.c \
-	src/css/css_shape_compute.c \
-	src/css/css_shorthand.c \
-	src/css/css_shorthand_serialize.c \
-	src/css/css_style.c \
-	src/css/css_substitute.c \
-	src/css/css_substitution.c \
-	src/css/css_syntax_string.c \
-	src/css/css_tokenizer.c \
-	src/css/css_transform.c \
-	src/css/css_units.c \
-	src/css/css_value.c \
-	src/css/css_value_serialize.c \
-	src/css/css_vbuild.c \
-	src/css/tables/css_tables_atrules.c \
-	src/css/css_color_tables.c \
-	src/css/tables/css_tables_compute.c \
-	src/css/tables/css_tables_misc.c \
-	src/css/tables/css_tables_pool.c \
-	src/css/tables/css_tables_props.c \
-	src/css/tables/css_tables_types.c \
-	src/html/html_api.c \
-	src/html/html_charref.c \
-	src/html/html_core.c \
-	src/html/html_file_io.c \
-	src/html/html_serialize.c \
-	src/html/html_sniff.c \
-	src/html/html_tokenizer.c \
-	src/html/html_tokenizer_errors.c \
-	src/html/html_tree.c \
-	src/html/html_tree_foreign.c \
-	src/html/html_tree_fragment.c \
-	src/html/html_tree_modes.c \
-	src/markup/markup_check.c \
-	src/markup/markup_core.c \
-	src/markup/markup_escape.c \
-	src/markup/markup_html.c \
-	src/markup/markup_query.c \
-	src/markup/markup_support.c \
-	src/markup/markup_tree.c \
-	src/markup/markup_walk.c \
-	src/xml/xml_core.c \
-	src/xml/xml_doctype.c \
-	src/xml/xml_encoding.c \
-	src/xml/xml_file_io.c \
-	src/xml/xml_lexer.c \
-	src/xml/xml_namespace.c \
-	src/xml/xml_parser.c \
-	src/xml/xml_reader.c \
-	src/xml/xml_source.c \
-	src/xml/xml_stream.c \
-	src/xml/xml_writer.c
+	src/ini/ini_file_io.c
 
 check-allocator-callees: ## Fail if a converted file calls into an unconverted one that allocates
 	@python3 tools/check-allocator-callees.py
@@ -1597,9 +1386,6 @@ test: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES) $(TEST_GATES)
 # a TOTAL of zero failures prints PASS. The run was green with a whole suite
 # unexecuted. Anything that exited non-zero counts as at least one failure,
 # and the passed tally never goes below zero when it does.
-testHtmlSanitize: $(APP_DIR)/testHtmlSanitize$(EXE_EXTENSION) ## Run the focused HTML sanitizer tests
-	LD_LIBRARY_PATH="$(APP_DIR)" $(APP_DIR)/testHtmlSanitize$(EXE_EXTENSION) --gtest_brief=1
-
 test-quiet: ## Run tests with minimal output (one line per test suite)
 test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES)
 	@total_tests=0; total_passed=0; total_failed=0; total_time=0; failed_suites=""; \
@@ -1642,8 +1428,6 @@ test-quiet: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES)
 test-valgrind: ## Run all tests under valgrind (Linux only)
 test-valgrind: $(APP_DIR)/$(TARGET) $(TEST_EXECUTABLES)
 ifeq ($(OS_NAME), Linux)
-# GTEXT_TEST_SLOWDOWN=20: the seed replays of the CSS fuzz harnesses bound their time (tests/css_test_support.h, slowdown()), and valgrind is about twenty
-# times slower than a native run for a reason that is not the library; the bound is multiplied by it.
 # VALGRIND_FLAGS carries --error-exitcode=1, so valgrind already reports a
 # memory error as a non-zero status.  This loop simply did not look at it.
 	@failed=""; \
@@ -1654,7 +1438,7 @@ ifeq ($(OS_NAME), Linux)
 		printf "### Running %s tests under Valgrind ###\n" "$$test_name"; \
 		printf "############################"; \
 		printf "\033[0m\n\n"; \
-		if ! GTEXT_TEST_SLOWDOWN=20 LD_LIBRARY_PATH="$(APP_DIR)" valgrind $(VALGRIND_FLAGS) $$test_exe --gtest_brief=1; then \
+		if ! LD_LIBRARY_PATH="$(APP_DIR)" valgrind $(VALGRIND_FLAGS) $$test_exe --gtest_brief=1; then \
 			failed="$$failed $$test_name"; \
 		fi; \
 	done; \
@@ -1677,7 +1461,7 @@ ifeq ($(OS_NAME), Linux)
 	printf "\033[1;35m%-30s %8s %10s %s\033[0m\n" "------------------------------" "--------" "----------" "------"; \
 	for test_exe in $(TEST_EXECUTABLES); do \
 		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
-		output=$$(GTEXT_TEST_SLOWDOWN=20 LD_LIBRARY_PATH="$(APP_DIR)" valgrind $(VALGRIND_FLAGS) $$test_exe --gtest_brief=1 2>&1); \
+		output=$$(LD_LIBRARY_PATH="$(APP_DIR)" valgrind $(VALGRIND_FLAGS) $$test_exe --gtest_brief=1 2>&1); \
 		exit_code=$$?; \
 		num_tests=$$(echo "$$output" | grep -oP '\[\s*=+\s*\]\s*\K\d+(?=\s+tests?)' | head -1); \
 		time_ms=$$(echo "$$output" | grep -oP '\(\K\d+(?=\s*ms\s*total\))' | head -1); \
@@ -1721,8 +1505,6 @@ else
 	@exit 1
 endif
 
-# GTEXT_TEST_SLOWDOWN=8: the seed replays of the CSS fuzz harnesses bound their time (tests/css_test_support.h, slowdown()), and the sanitizers run them about seven times slower (the tree scope
-# replay is 28 seconds native and 195 under them, against a bound of 60).
 test-asan: ## Run all tests with AddressSanitizer + UndefinedBehaviorSanitizer (Linux only)
 # LD_PRELOAD is cleared for each run: the ASan runtime has to be first in the
 # initial library list, and a desktop-wide preload (Debian sets
@@ -1748,7 +1530,7 @@ ifeq ($(OS_NAME), Linux)
 		printf "### Running %s tests (ASan+UBSan) ###\n" "$$test_name"; \
 		printf "############################"; \
 		printf "\033[0m\n\n"; \
-		GTEXT_TEST_SLOWDOWN=8 LD_PRELOAD= LD_LIBRARY_PATH="$(ASAN_APP_DIR)" ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 $$test_exe --gtest_brief=1 || exit 1; \
+		LD_PRELOAD= LD_LIBRARY_PATH="$(ASAN_APP_DIR)" ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 $$test_exe --gtest_brief=1 || exit 1; \
 	done
 	@printf "\033[0;32m\n"
 	@printf "###########################################\n"
@@ -1765,7 +1547,6 @@ endif
 test-ubsan: ## Alias for test-asan (ASan+UBSan are run together)
 test-ubsan: test-asan
 
-# GTEXT_TEST_SLOWDOWN=30: the tree scope seed replay (tests/test-cssom-scope-fuzz-seeds.cpp) takes 28 seconds native and 761 under ThreadSanitizer, against a bound of 60 seconds times this factor.
 test-tsan: ## Run all tests with ThreadSanitizer (Linux only)
 # See the ThreadSanitizer block near ASAN_UBSAN_FLAGS for what this gate is
 # for, why it builds every test rather than the three that run threads, and
@@ -1802,7 +1583,7 @@ ifeq ($(OS_NAME), Linux)
 		printf "############################"; \
 		printf "\033[0m\n\n"; \
 		LD_PRELOAD= LD_LIBRARY_PATH="$(TSAN_APP_DIR)" \
-			GTEXT_TEST_SLOWDOWN=30 TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
+			TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
 			$$test_exe --gtest_brief=1 || failed="$$failed $$test_name"; \
 	done; \
 	if [ -n "$$failed" ]; then \
@@ -1844,7 +1625,7 @@ ifeq ($(OS_NAME), Linux)
 	for test_exe in $(TSAN_TEST_EXECUTABLES); do \
 		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
 		output=$$(LD_PRELOAD= LD_LIBRARY_PATH="$(TSAN_APP_DIR)" \
-			GTEXT_TEST_SLOWDOWN=30 TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
+			TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1:allocator_may_return_null=1 \
 			$$test_exe --gtest_brief=1 2>&1); \
 		code=$$?; \
 		num=$$(printf '%s' "$$output" | grep -oE '\[=+\] [0-9]+ tests? from' | grep -oE '[0-9]+' | head -1); \
@@ -1874,8 +1655,8 @@ else
 endif
 
 check-tsan-plants: ## Plant a data race in the library and show that the ThreadSanitizer gate reports it (needs a cutil built with ThreadSanitizer in PREFIX)
-# tools/tsan/check-tsan-plants.sh and tools/tsan/tsan-plants.txt: the unedited tree runs clean (the control), then each planted edit (a state published before what it
-# publishes, an object freed by the first of its releases) is built and run alone and has to end with a ThreadSanitizer report. Not one of the gates of `make test`: it
+# tools/tsan/check-tsan-plants.sh and tools/tsan/tsan-plants.txt: the unedited tree runs clean (the control), then each planted edit (a counter shared by every parse,
+# which is the mutable global state this library promises not to have) is built and run alone and has to end with a ThreadSanitizer report. Not one of the gates of `make test`: it
 # builds the library for ThreadSanitizer, needs the cutil of tools/tsan/require-tsan-cutil.sh, and takes minutes.
 check-tsan-plants:
 	@$(REQUIRE_PYTHON3); \
@@ -1889,7 +1670,7 @@ ifeq ($(OS_NAME), Linux)
 	printf "\033[1;33m%-30s %8s %10s %s\033[0m\n" "------------------------------" "--------" "----------" "------"; \
 	for test_exe in $(ASAN_TEST_EXECUTABLES); do \
 		test_name=$$(basename $$test_exe $(EXE_EXTENSION)); \
-		output=$$(GTEXT_TEST_SLOWDOWN=8 LD_PRELOAD= LD_LIBRARY_PATH="$(ASAN_APP_DIR)" ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 $$test_exe --gtest_brief=1 2>&1); \
+		output=$$(LD_PRELOAD= LD_LIBRARY_PATH="$(ASAN_APP_DIR)" ASAN_OPTIONS=detect_leaks=1:allocator_may_return_null=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 $$test_exe --gtest_brief=1 2>&1); \
 		exit_code=$$?; \
 		num_tests=$$(echo "$$output" | grep -oP '\[\s*=+\s*\]\s*\K\d+(?=\s+tests?)' | head -1); \
 		time_ms=$$(echo "$$output" | grep -oP '\(\K\d+(?=\s*ms\s*total\))' | head -1); \
@@ -2167,8 +1948,6 @@ $(FUZZ_OBJ_DIR)/%.o: src/%.c $(FUZZ_FLAGS_STAMP) | $(LIBVER_GEN)
 	@$(FUZZ_CC) $(FUZZ_LIB_FLAGS) -std=c17 -w $(INCLUDE) -c $< -MMD -MP -MF $(@:.o=.d) -o $@
 
 # $1 = harness basename (fuzz_json), $2 = target suffix (json)
-# The harnesses that share a test support header with the gtest programs link gtest too (its EXPECT_* are in the header).
-FUZZ_EXTRA_LIBS_fuzz_css_container = `PKG_CONFIG_PATH=$(PKG_CONFIG_LOOKUP_PATH) pkg-config --libs gtest`
 
 define fuzz-rule
 fuzz-$2: ## Build the $2 fuzz harness (requires clang)
@@ -2204,35 +1983,7 @@ $(eval $(call fuzz-rule,fuzz_csv_writer,csv-writer))
 $(eval $(call fuzz-rule,fuzz_ini_writer,ini-writer))
 $(eval $(call fuzz-rule,fuzz_json_records,json-records))
 $(eval $(call fuzz-rule,fuzz_json_dupkeys,json-dupkeys))
-$(eval $(call fuzz-rule,fuzz_markup_tree,markup-tree))
-$(eval $(call fuzz-rule,fuzz_xml,xml))
-$(eval $(call fuzz-rule,fuzz_xml_writer,xml-writer))
-$(eval $(call fuzz-rule,fuzz_html_tokenizer,html-tokenizer))
-$(eval $(call fuzz-rule,fuzz_html_tree,html-tree))
-$(eval $(call fuzz-rule,fuzz_html,html))
-$(eval $(call fuzz-rule,fuzz_html_serialize,html-serialize))
-$(eval $(call fuzz-rule,fuzz_html_sanitize,html-sanitize))
-$(eval $(call fuzz-rule,fuzz_encoding,encoding))
-$(eval $(call fuzz-rule,fuzz_css_syntax,css-syntax))
-$(eval $(call fuzz-rule,fuzz_css_bytes,css-bytes))
-$(eval $(call fuzz-rule,fuzz_css_grammar,css-grammar))
-$(eval $(call fuzz-rule,fuzz_css_values,css-values))
-$(eval $(call fuzz-rule,fuzz_css_registry,css-registry))
-$(eval $(call fuzz-rule,fuzz_css_compute,css-compute))
-$(eval $(call fuzz-rule,fuzz_css_cascade,css-cascade))
-$(eval $(call fuzz-rule,fuzz_css_custom,css-custom))
-$(eval $(call fuzz-rule,fuzz_css_style,css-style))
-$(eval $(call fuzz-rule,fuzz_css_transition,css-transition))
-$(eval $(call fuzz-rule,fuzz_css_selector,css-selector))
-$(eval $(call fuzz-rule,fuzz_css_match,css-match))
-$(eval $(call fuzz-rule,fuzz_css_sheet,css-sheet))
-$(eval $(call fuzz-rule,fuzz_cssom_decl,cssom-decl))
-$(eval $(call fuzz-rule,fuzz_cssom_sheet,cssom-sheet))
-$(eval $(call fuzz-rule,fuzz_cssom_document,cssom-document))
-$(eval $(call fuzz-rule,fuzz_cssom_scope,cssom-scope))
-$(eval $(call fuzz-rule,fuzz_css_condition,css-condition))
-$(eval $(call fuzz-rule,fuzz_css_container,css-container))
-$(eval $(call fuzz-rule,fuzz_css_atrule,css-atrule))
+
 
 # Every format with a writer now has a harness for it. YAML and TOML had one
 # and JSON, CSV and INI did not, which is the asymmetry that let an object of
@@ -2244,336 +1995,15 @@ fuzz: ## Build and run every fuzzer for $(FUZZ_TIME) seconds each
 fuzz: fuzz-run-json fuzz-run-yaml fuzz-run-yaml-writer fuzz-run-csv
 fuzz: fuzz-run-toml fuzz-run-toml-writer fuzz-run-ini
 fuzz: fuzz-run-json-writer fuzz-run-csv-writer fuzz-run-ini-writer
-fuzz: fuzz-run-json-records fuzz-run-json-dupkeys fuzz-run-markup-tree
-fuzz: fuzz-run-xml fuzz-run-xml-writer fuzz-run-html-tokenizer fuzz-run-html-tree fuzz-run-html fuzz-run-html-serialize
-fuzz: fuzz-run-encoding fuzz-run-css-syntax fuzz-run-css-bytes fuzz-run-css-grammar fuzz-run-css-values fuzz-run-css-registry fuzz-run-css-compute fuzz-run-css-cascade fuzz-run-css-custom fuzz-run-css-style fuzz-run-css-transition fuzz-run-css-selector fuzz-run-css-match fuzz-run-css-sheet fuzz-run-cssom-decl fuzz-run-cssom-sheet fuzz-run-cssom-document fuzz-run-cssom-scope fuzz-run-css-condition fuzz-run-css-container fuzz-run-css-atrule
-
-check-fuzz-plant-anchors: ## Fail if a planted edit of the XML, HTML, CSS or Encoding fuzz plants no longer applies to its source
-# tools/check-fuzz-plant-anchors.py: each plant is a text that must occur exactly once in one source file, and a later commit
-# that moves the text makes the plant fail to apply, which the gate that runs the fuzzer (check-*-fuzz-plants, a minute a plant
-# and a fuzz build) reports only when someone runs it. This reads the sources and tables and nothing else, so it is in `make test`.
-check-fuzz-plant-anchors:
-	@$(REQUIRE_PYTHON3); \
-	python3 tools/check-fuzz-plant-anchors.py
-
-check-fuzz-seed-generators: ## Fail if the generated seeds of a CSS, XML, markup tree or Encoding fuzz corpus are not the bytes their generator writes, and show it
-# tools/css/check-fuzz-seed-generators.py: each tools/css/make-fuzz-*-seeds.py and tools/xml/, tools/markup/ and tools/encoding/make-fuzz-seeds.py is run into an empty directory and compared with tests/fuzz/corpus (the same names and the same bytes;
-# reproducers and the fuzzer's own finds are not seeds). A pin that moves a list a generator reads renumbers or renames seeds, and a corpus nobody wrote again stops being what the
-# generator's comments say; --control makes the three ways it can differ (a byte, a name only in the corpus, a name only in the generator) and requires the report.
-check-fuzz-seed-generators:
-	@$(REQUIRE_PYTHON3); \
-	python3 tools/css/check-fuzz-seed-generators.py && python3 tools/css/check-fuzz-seed-generators.py --control
+fuzz: fuzz-run-json-records fuzz-run-json-dupkeys
 
 check-plant-anchors: ## Fail if an edit of any plant list does not apply exactly once to its source, and show it
-# tools/check-plant-anchors.py: every tab separated plant list of tools/conformance, tools/oracle and tools/encoding. A plant whose
+# tools/check-plant-anchors.py: every tab separated plant list of tools/ini and tools/tsan. A plant whose
 # text matches nothing edits nothing, so the gate that is meant to fail on it passes; this reads the lists and sources only, and
 # --controls makes each mistake in memory and requires the report.
 check-plant-anchors:
 	@$(REQUIRE_PYTHON3); \
 	python3 tools/check-plant-anchors.py && python3 tools/check-plant-anchors.py --controls
-
-check-xml-fuzz-plants: ## Plant a defect in a copy of the library and show each XML fuzzer finds it
-# A fuzzer that has never failed has not been shown able to. tools/xml/plant-fuzz.py copies
-# this tree to a scratch directory, edits one line of the library there, and runs the
-# harness the edit is meant for for FUZZ_TIME seconds (ten plants, seven for the fuzzers and
-# three for the differential, and two unedited controls); it must stop with a report, and an
-# unedited copy must not. Needs clang, a minute a plant, the dependencies on PREFIX, and (for
-# the three plants that run the differential) the container engine and the xml oracle image.
-# Outside TEST_GATES: it builds and runs fuzzers.
-check-xml-fuzz-plants:
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" python3 tools/xml/plant-fuzz.py --time $(FUZZ_TIME)
-
-check-html-fuzz-plants: ## Plant a defect in a copy of the library and show the HTML tokenizer's, tree builder's, public API's and serializer's fuzzers find it
-# The same check as check-xml-fuzz-plants, for tests/fuzz/fuzz_html_tokenizer.cpp,
-# tests/fuzz/fuzz_html_tree.cpp, fuzz_html.cpp and fuzz_html_serialize.cpp:
-# tools/html/plant-fuzz.py copies this tree to a scratch directory, edits one line of the
-# tokenizer there, and runs the harness for FUZZ_TIME seconds (or replays a recorded
-# reproducer); it must stop with a report, and an unedited copy must not. Needs clang,
-# the dependencies on PREFIX, and about a minute a plant. Outside TEST_GATES: it builds and
-# runs a fuzzer.
-check-html-fuzz-plants:
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" python3 tools/html/plant-fuzz.py --time $(FUZZ_TIME)
-
-# The CSS registry (src/css/tables/, generated from the pinned w3c/webref data by tools/css/gen-css-tables.py). Three gates, all in
-# `make test`, none needing the network: the committed tables are what the generator writes from the pinned data (and the data is
-# checked file by file against tools/css/WEBREF_SHA256); every grammar of the pin compiles and links against the generated resolver,
-# or is listed with its reason in tools/css/UNRESOLVED_REFERENCES (stale and unlisted entries fail, and there is a floor); and the
-# depth ledger tools/css/depth.tsv has no column that went from 1 to 0 and no property missing. The first needs the data
-# (tools/css/fetch.sh) and python3; the others python3 and the built archive. check-css-registry-controls shows each gate fail.
-check-css-tables: ## Fail if the committed CSS registry tables are not what the generator produces from the pinned webref data
-check-css-tables:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	tools/css/run-registry-gates.sh tables
-
-check-css-package: ## Fail if the tables and the @webref/css package disagree on a name or a syntax and the difference is not classified
-check-css-package:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref-css/package,tools/css/fetch.sh); \
-	tools/css/run-registry-gates.sh package
-
-check-css-presentation: ## Fail if the table of presentation attributes is not what tools/css/svg_presentation.tsv says, does not agree with the properties that must be computable, or a sentence of SVG 2 or CSS Transforms 1 that the sources quote is not in the pinned page
-check-css-presentation:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/svg2,tools/css/fetch.sh); \
-	python3 tools/css/gen-presentation-table.py --check --controls && python3 tools/css/check-pinned-quotes.py && python3 tools/css/check-pinned-quotes.py --control
-
-check-css-color: ## Fail if the color space tables are not what tools/css/color_spaces.tsv generates, or a space of Color 4 has no row, and show the gate refuse each
-check-css-color:
-	@$(REQUIRE_PYTHON3); \
-	python3 tools/css/gen-color-tables.py --check && python3 tools/css/gen-color-tables.py --controls
-
-check-css-color-cross: ## Compare the matrices, the Bradford adaptation and the transfer functions of the color computation with the color library's (skipped, and said so, where color is not installed)
-# D1: text does not depend on color (the CSS spaces are not in it, and its math is the host's libm, which a stylesheet's meaning must not depend on), and this program,
-# built only here, is the test that the two agree where they overlap. Where color is not installed the gate prints SKIPPED and exits 0, which is not a pass; GHOTI_ORACLE_REQUIRED=1
-# or COLOR_CROSS_REQUIRED=1 (`make test COLOR_CROSS_REQUIRED=1`) makes an absent color a failure. The suite's install script builds color before text (color is text's optional
-# dependency), so the gate runs there; a check of a build of text alone has to ask for the failure.
-check-css-color-cross: $(APP_DIR)/$(STATIC_TARGET)
-	@if ! PKG_CONFIG_PATH="$(PREFIX)/share/pkgconfig" pkg-config --exists ghoti.io-color-0 2>/dev/null; then \
-		if [ -n "$$GHOTI_ORACLE_REQUIRED" ] || [ -n "$(COLOR_CROSS_REQUIRED)" ]; then echo "check-css-color-cross: the color library is not installed and the gate is required" >&2; exit 1; fi; \
-		echo "check-css-color-cross: SKIPPED, the color library is not installed (this is not a pass)"; exit 0; \
-	fi; \
-	pc="$(DEP_PCS) ghoti.io-color-0"; \
-	PKG_CONFIG_PATH="$(PREFIX)/share/pkgconfig" g++ -std=c++20 -O1 -I include/ -I $(GEN_DIR) $$(PKG_CONFIG_PATH="$(PREFIX)/share/pkgconfig" pkg-config --cflags $$pc) \
-		tools/conformance/css_color_cross.cpp $(APP_DIR)/$(STATIC_TARGET) $$(PKG_CONFIG_PATH="$(PREFIX)/share/pkgconfig" pkg-config --libs $$pc) -lm \
-		-Wl,-rpath,"$(PREFIX)/lib/ghoti.io" -o build/css-color-cross && build/css-color-cross
-
-check-css-color-plants: ## Plant a defect in the color computation and show the tests that must see it fail
-check-css-color-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-color.py
-
-check-css-animation-plants: ## Plant a defect in the animation sampling and show the tests that must see it fail
-check-css-animation-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-animation.py
-
-check-css-transition-plants: ## Plant a defect in the transitions and show the tests that must see it fail
-check-css-transition-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-transition.py
-
-check-css-function-plants: ## Plant a defect in the evaluation of custom functions and show the tests that must see it fail
-check-css-function-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-function.py
-
-check-css-compute: ## Fail if a property of the pin is not classified for computed values, or the generated table or the ledger's computes column is stale
-check-css-compute:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	tools/css/run-registry-gates.sh compute
-
-check-css-typed: ## Fail if the table of Typed OM reification rules is not what the pinned draft makes, or the generator is not seen to fail
-check-css-typed:
-	@$(REQUIRE_PYTHON3); \
-	test -f third_party/css/drafts/css-typed-om-1.bs || { echo "the pinned drafts are not in third_party/css/drafts. Fetch them:  tools/css/fetch.sh" >&2; exit 1; }; \
-	python3 tools/css/gen-typed-reify.py --check && python3 tools/css/gen-typed-reify.py --controls
-
-check-css-grammars: ## Fail if a grammar of the pinned data neither compiles nor is listed in tools/css/UNRESOLVED_REFERENCES
-# (the archive is named in full: CONFORMANCE_LIB is defined further down, and a prerequisite list expands where it is read)
-check-css-grammars: $(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
-	@$(REQUIRE_PYTHON3); \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh grammars
-
-check-css-depth: ## Fail if a column of the depth ledger (tools/css/depth.tsv) went from 1 to 0, or a property is missing from it
-check-css-depth: $(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
-	@$(REQUIRE_PYTHON3); \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh depth
-
-check-css-table-objects: ## Fail if a generated CSS table would need a relocation or hold writable data, and show the gate refuses one that does
-# The tables are const data with no pointer in them (css_tables.h), so the loader patches nothing for them; tools/css/check-table-relocations.sh
-# reads the compiled objects, and is made to refuse an object compiled from a table of pointers and a writable one. It needs the library's objects.
-check-css-table-objects: $(LIBOBJECTS)
-	@tools/css/check-table-relocations.sh $(OBJ_DIR)/css/tables
-
-check-css-registry-controls: ## Show the three CSS registry gates fail on a hand edit, a changed pin, a tampered list and planted library defects
-check-css-registry-controls: $(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref-css/package,tools/css/fetch.sh); \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh tables-controls && \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh grammars-controls && \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh depth-controls && \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh compute-controls && \
-	$(CONFORMANCE_ENV) tools/css/run-registry-gates.sh package-controls
-
-check-size-shifts: ## Fail if a source shifts an integer that may have 32 bits by 32 or more places (breaks the 32-bit build), and show the gate refuses each planted form
-# `(size_t)1 << 40` is undefined where size_t has 32 bits and the 64-bit build accepts it, so only the i686 gate saw it. tools/check-size-shifts.py reads src,
-# include and tests as tokens (comments and strings removed, a statement over lines, a count that is a #define, an enum or a const, a cast, a suffix, a hex
-# literal, a variable's declared type) and refuses a constant shift of 32 or more of an operand that is narrow. Before it reads the tree it is made to refuse
-# every form it once missed and to accept the fine ones (its own controls). In TEST_GATES: it needs only python3.
-check-size-shifts:
-	@$(REQUIRE_PYTHON3); \
-	python3 -I tools/check-size-shifts.py
-
-check-css-numbers: ## Fail if a CSS source reaches the host for a number again, and show the gate refuses a planted use
-# CSS numbers are converted by the math library and written from its shortest digits, which read no locale, no rounding
-# mode and no C library. tools/css/check-no-stand-in.sh reads src/css with comments removed and fails on any use of the
-# conversion this library had before (gtext_number_*) or of strtod, printf and their kin; it then plants a use in a copy
-# and requires the refusal, and plants one in a comment and requires none. In TEST_GATES: it needs only a C compiler.
-check-css-numbers:
-	@tools/css/check-no-stand-in.sh
-
-check-css-libm: ## Fail if a CSS source or object refers to the C library's libm, and show the gate refuses a planted use
-# Math, color and unit arithmetic is IEEE double through the math library only (gmath_sin, gmath_atan2 ...), so a result is the same on every
-# host; tools/css/check-no-libm.sh reads src/css with comments removed and fails on an include of <math.h>, on any function or constant of it,
-# and on the classification macros, and reads the undefined symbols of the compiled objects against the symbols libm exports (which sees a
-# function whose address is taken and a name no list holds); it then shows both refuse a planted call, address, include and INFINITY and do
-# not refuse a comment or arithmetic. It needs the library's objects, which `make test` has built; it is in TEST_GATES.
-check-css-libm: $(LIBOBJECTS)
-	@tools/css/check-no-libm.sh src/css $(OBJ_DIR)/css && tools/css/check-no-libm.sh src/animation $(OBJ_DIR)/animation
-
-check-css-selectors: ## Fail if the selector tables are not what the generator writes from the pinned webref data and the supplement, or a row has no probe, and show it
-# tools/css/gen-selector-tables.py: tools/css/selectors.tsv and src/css/css_selector_tables.h are generated from the `selectors` data of the pin (tools/css/WEBREF_COMMIT) and
-# tools/css/selectors-supplement.tsv. A selector of the pin with no row, a stale row, a hand edit of either generated file and an implemented row that tests/css_selector_rows.h
-# has no probe for each fail the gate, and --controls makes each mistake in a copy and requires the report.
-check-css-selectors:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	python3 tools/css/gen-selector-tables.py --check && python3 tools/css/gen-selector-tables.py --controls
-
-check-css-conditions: ## Fail if the media feature tables are not what the generator writes from the pinned webref data and the supplements, or a row has no probe, and show it
-# tools/css/gen-condition-tables.py: tools/css/media-features.tsv and src/css/css_media_tables.h are generated from the `@media` descriptors of the pin (tools/css/WEBREF_COMMIT),
-# tools/css/media-features-supplement.tsv and tools/css/atrules-supplement.tsv. A feature of the pin with no row, a stale row, a member the environment lacks, a hand edit of either
-# generated file and an implemented row that tests/css_media_rows.h has no probe for each fail the gate, and --controls makes each mistake in a copy and requires the report.
-check-css-conditions:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	python3 tools/css/gen-condition-tables.py --check && python3 tools/css/gen-condition-tables.py --controls
-
-check-css-atrules: ## Fail if the at-rule tables and the scope ledger are not what the generator writes, or a ledger column regressed, and show it
-# tools/css/gen-atrule-tables.py: src/css/css_atrule_tables.h and tools/css/atrule_depth.tsv are generated from the at-rules of the pin (tools/css/WEBREF_COMMIT), atrule_kinds.tsv, atrule_required.tsv,
-# atrule_properties.tsv and counter_style_names.tsv. An at-rule of the pin with no row, a stale row, a kind or parent outside its closed set, a required descriptor the pin lacks, a hand edit of
-# a generated file and a ledger column that went from 1 to 0 each fail the gate, and --controls makes each mistake in a copy and requires the report.
-check-css-atrules:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	python3 tools/css/gen-atrule-tables.py --check && python3 tools/css/gen-atrule-tables.py --controls
-
-check-cssom: ## Fail if the CSSOM tables (the IDL attribute names) are not what the generator writes from the pinned data and the algorithm, and show it refuse each mistake
-# tools/css/gen-cssom-tables.py: tools/css/cssom_idl_names.tsv and src/css/cssom_tables.h are the "CSS property to IDL attribute" algorithm run over the properties of the pin. Every
-# property has exactly one camel-cased attribute, no two properties share an attribute, the dashed attribute is the property's name, the names the pin lists for a property are
-# exactly the derived ones, and a hand edit of a generated file each fail the gate, and --controls makes each mistake in a copy and requires the report. The second half is the interface
-# ledger (tools/css/cssom_ledger.tsv, tools/css/check-cssom-ledger.py): every member of the CSSOM family of the pinned WebIDL has a row, an `implemented` row names functions of the installed
-# headers and a test that calls the first, `binding` and `out` rows give their reason, and the browsers' record of which members they have (tools/oracle/css_cssom_idl_probe.json) covers the rows.
-# The third is the cost ceiling: tools/conformance/CSS_CSSOM_KNOWN_COST against the instructions callgrind counted for each shape of tests/test-cssom-instructions.cpp at two sizes (the measurement is
-# tools/conformance/css_cssom_cost_measured.json; tools/css/cssom-instructions.py measures again), with the controls that make it fail.
-check-cssom:
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref/ed/css,tools/css/fetch.sh); \
-	python3 tools/css/gen-cssom-tables.py --check && python3 tools/css/gen-cssom-tables.py --controls && \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/webref-idl/ed/idl,tools/css/fetch.sh) && \
-	python3 tools/css/check-cssom-ledger.py --controls && python3 tools/oracle/css_cssom_idl_probe.py --check && \
-	python3 tools/css/cssom-instructions.py --replay tools/conformance/css_cssom_cost_measured.json --controls
-
-check-css-selector-plants: ## Plant a defect in the selector layer and show the tests that must see it fail
-# tools/css/plant-selectors.py and tools/conformance/CSS_SELECTOR_PLANTS: each edit is compiled alone and linked ahead of the library into the test programs it names, which
-# must fail; the unedited control must pass. No container engine is needed, so it is one of the gates of `make test`.
-check-css-selector-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-selectors.py
-
-check-css-atrule-plants: ## Plant a defect in the at-rule layer and show the tests that must see it fail
-check-css-atrule-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-atrules.py
-
-check-cssom-eval: ## Run the scoring interpreter's evaluator over its own corpus, and show the corpus fails on a planted defect in each part of it
-# tools/css/check-cssom-eval.py: the pages of tools/css/eval-corpus/cases.txt (written for the evaluator, with hand-checked outcomes, and true in a JavaScript engine: `--node`), and with
-# --controls a copy of the evaluator with one defect planted (a loop unrolled one short, assert_not_equals taken as equal, a closure over a loop variable sharing it, `+` of a number and a
-# string, a function inlined with its caller's scope...) that the corpus has to fail. In TEST_GATES: it needs only python3.
-check-cssom-eval:
-	@$(REQUIRE_PYTHON3); \
-	python3 -I tools/css/check-cssom-eval.py && python3 -I tools/css/check-cssom-eval.py --controls
-
-check-css-script-plants: ## Plant a defect in the cascade, computed, inheritance and selector code and show that a test the scoring interpreter scores sees it
-# tools/css/plant-script.py and tools/conformance/CSS_CSSOM_SCRIPT_PLANTS: each edit is compiled alone and linked ahead of the library's archive into the runner of the scoring interpreter, which runs
-# the programs of the pinned pages; a test that passes without the edit has to fail with it (the plant that makes a layout-bound property look computed has to move a test out of UNSCORED_LAYOUT).
-# Outside TEST_GATES: it needs the pinned web-platform-tests.
-check-css-script-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/cssom,tools/css/fetch.sh)
-	@$(REQUIRE_PYTHON3); \
-	mkdir -p build/css-script-plants && python3 -I tools/css/extract-wpt-cssom.py "$(CSS_DATA_DIR)/wpt" build/css-script-plants >/dev/null && \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-script.py build/css-script-plants tools/conformance/css_cssom_script_suite.c
-
-check-css-page-oracle: ## Ask Chromium and Firefox again what every page the scoring interpreter reads answers under its own testharness.js, and require the committed record
-# tools/oracle/run-css-page-oracle.sh and tools/oracle/css_page_record.py: the record the CSSOM gate classifies failures from (tools/conformance/css_cssom_pagerecord.jsonl). The default gate reads it and
-# refuses it when the pin, the harness, the driver or a page changed; this one asks the browsers (one pinned image, no network). Not one of the gates of `make test`: it needs a container engine.
-check-css-page-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-page-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-page-oracle.sh --controls
-
-check-cssom-plants: ## Plant a defect in the CSSOM layer and show the tests that must see it fail
-# tools/css/plant-cssom.py and tools/conformance/CSS_CSSOM_PLANTS: each edit is compiled alone and linked ahead of the library's archive into the test programs it names, which must fail; the
-# unedited control must pass. No container engine is needed.
-check-cssom-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-cssom.py
-
-check-css-condition-plants: ## Plant a defect in the media query layer and show the tests that must see it fail
-# tools/css/plant-conditions.py and tools/conformance/CSS_CONDITIONS_PLANTS: each edit is compiled alone and linked ahead of the library's archive into the test programs it names, which
-# must fail; the unedited control must pass. No container engine is needed, so it is one of the gates of `make test`.
-check-css-condition-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-conditions.py
-
-check-css-grammar-plants: ## Plant a defect in the Value Definition Syntax engine and show the grammar-corpus gate and the engine's tests fail
-# tools/css/plant-grammar.py: each edit is compiled alone and linked ahead of the library into tests/test-css-grammar-corpus.cpp,
-# test-css-grammar.cpp, test-css-values.cpp and test-css-grammar-edges.cpp, which must fail as the plant says; the unedited control must
-# pass. The plants of the grammar and values fuzzers (tools/css/plant-fuzz.py) are run here too, as "fuzz-<name>", against the replay of
-# those fuzzers' seed corpora, so the fuzzers' defect checks run without clang. No container engine is needed, so it is one of the gates of `make test`.
-check-css-grammar-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/css/plant-grammar.py
-
-check-css-fuzz-plants: ## Plant a defect in a copy of the library and show the CSS Syntax, CSS bytes, grammar and values fuzzers find it
-# The same check as check-html-fuzz-plants, for tests/fuzz/fuzz_css_syntax.cpp, fuzz_css_bytes.cpp, fuzz_css_grammar.cpp and
-# fuzz_css_values.cpp: tools/css/plant-fuzz.py copies this tree to a scratch directory, edits one line of src/css/ there, and runs the
-# harness for FUZZ_TIME seconds (or replays the recorded seed that shows the defect, searching only if the seed has gone stale); it must
-# stop with a report, and an unedited copy must not. Needs clang, the dependencies on PREFIX, and up to a minute a plant. Outside
-# TEST_GATES: it builds and runs a fuzzer. The plants of the grammar and values fuzzers are also replayed through their seed tests
-# (test-css-grammar-fuzz-seeds.cpp, test-css-values-fuzz-seeds.cpp), without clang, by check-css-grammar-plants, which is in TEST_GATES.
-check-css-fuzz-plants:
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" python3 tools/css/plant-fuzz.py --time $(FUZZ_TIME)
-
-# The quadratic-nesting suite (tests/test-quadratic.cpp, about two seconds): every shape of the spec's list (deep nesting up to and
-# past the open-element limit, formatting mis-nesting, the adoption agency, reconstruction, implied ends, tables and templates,
-# foster parenting, foreign content, fragments, attributes, runs of comments/NULs/references, every tokenizer state, the serializer,
-# the decoders and encoders, the sniffer on 1 MiB of junk; and the XML parser's DTD: declarations of each kind, references to many
-# entities and to one, entity expansion in content and attribute values, start tags against many attribute-list declarations) at
-# n, 4n and 16n units, with the work counters (the tree builder's and the tokenizer's, the serializer's, the Encoding module's
-# `steps`, the prescan's, the XML parser's `max_total_work` counter) held to a bound by ratio. No wall clock. The
-# program is also one of the test programs `make test` runs; this is the named gate, and part of TEST_GATES.
-check-html-quadratic: ## Hold the work counters of the quadratic-nesting shapes to a ratio bound at n, 4n and 16n
-check-html-quadratic: $(APP_DIR)/$(TARGET) $(APP_DIR)/testQuadratic$(EXE_EXTENSION)
-	@LD_LIBRARY_PATH="$(APP_DIR)" $(APP_DIR)/testQuadratic$(EXE_EXTENSION) --gtest_brief=1 --gtest_filter='Quadratic.EveryShape*:Quadratic.EveryGroup*:QuadraticControls.*' > $(APP_DIR)/quadratic.out 2>&1; \
-	status=$$?; \
-	grep -E '^[0-9]+ shapes, [0-9]+ failures$$|^group [a-z]' $(APP_DIR)/quadratic.out | tail -n 15; \
-	if [ $$status -ne 0 ]; then cat $(APP_DIR)/quadratic.out >&2; printf "\033[0;31mcheck-html-quadratic: a shape grew faster than its bound\033[0m\n" >&2; exit 1; fi; \
-	printf "\033[0;32mThe quadratic-nesting suite holds (%s).\033[0m\n" "$$(grep -E '^[0-9]+ shapes, [0-9]+ failures$$' $(APP_DIR)/quadratic.out)"
-
-check-html-quadratic-plants: ## Plant a quadratic in each layer and show the quadratic-nesting suite fails on the shapes it should
-# tools/html/plant-quadratic.py: many edits (four of them the computed-value layer, each a real change to the code: a custom-property table rebuilt name by name at every level, a set that reads every name of the map, a calculation's walk that reads the results below it for every node, a layer list read again for each layer; the reset of the insertion mode walks the stack, a scope check walks it, a stack removal
-# re-derives it all, the attribute table has one bucket, the serializer finds its ancestors by walking them, the decoder looks back
-# over the stream, the sniffer reads past its window; the XML parser's declaration walks the earlier bindings, its start tag walks
-# every declaration, its reference walks every entity), each compiled alone and linked ahead of the library into tests/test-quadratic.cpp,
-# which must fail naming a shape the plant is meant to slow; and the unedited control, which must pass. About a minute. Outside TEST_GATES.
-check-html-quadratic-plants: $(APP_DIR)/$(STATIC_TARGET)
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" DEP_PCS="$(DEP_PCS)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" python3 tools/html/plant-quadratic.py
-
-check-html-quadratic-instructions: ## Record the instructions callgrind counts for the quadratic-nesting shapes (not a gate): the counters' cross-check
-# tools/html/quadratic-instructions.py runs each shape at n, 4n and 16n under valgrind --tool=callgrind and prints the growth of the
-# instructions beside the growth of the counter, flagging a shape where the machine's work grows faster than the counted work (the
-# counters see only what their author put them beside). About five minutes with three jobs. Exit status 0 whatever is flagged.
-check-html-quadratic-instructions: $(APP_DIR)/testQuadratic$(EXE_EXTENSION)
-	@$(REQUIRE_PYTHON3); \
-	python3 tools/html/quadratic-instructions.py --binary $(APP_DIR)/testQuadratic$(EXE_EXTENSION) --jobs 3
 
 fuzz-clean: ## Remove the fuzz build (keeps the corpus)
 fuzz-clean:
@@ -2624,304 +2054,6 @@ conformance-json: $(CONFORMANCE_LIB)
 conformance-csv: ## Score the CSV parser against csv-spectrum (clones it on first use)
 conformance-csv: $(CONFORMANCE_LIB)
 	@$(CONFORMANCE_ENV) tools/conformance/run-csv.sh
-
-# The target itself is outside TEST_GATES (its scoring half runs in check-conformance-vectors, below): it wants the pinned suite,
-# which a fresh clone does not have until tools/xml/fetch.sh has run. With the
-# data absent it fails and says so; it does not skip. The data directory is
-# named here, and not only in the script, so that this target and
-# `make conformance-all` fail the same way.
-XML_DATA_DIR := third_party/xml
-
-# Measured against the pinned xmlconf corpus: 875 XML 1.0 (872 before the Shift_JIS, EUC-JP and ISO-2022-JP documents were read) and 64 XML 1.1
-# documents complete the round trip. The prior pooled floor of 1,222 exceeds
-# the current total of 936; these per-version floors retain the XML 1.0 baseline
-# and cannot be satisfied by XML 1.1 cases.
-XML_ROUNDTRIP_FLOORS := XMLCONF_MIN_ROUNDTRIP_10=875 XMLCONF_MIN_ROUNDTRIP_11=64
-
-conformance-xml: ## Score the XML parser against the pinned W3C XML Conformance Test Suite
-conformance-xml: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(XML_DATA_DIR)/xmlconf,tools/xml/fetch.sh)
-	@$(CONFORMANCE_ENV) XMLCONF_MIN_SCORED_10=1400 XMLCONF_MIN_SCORED_11=220 $(XML_ROUNDTRIP_FLOORS) XMLCONF_MAX_ROUNDTRIP_REFUSED=22 XMLCONF_MAX_ENTITY=103 XMLCONF_MAX_DECLINED=0 tools/conformance/run-xml.sh
-
-# The target itself is outside TEST_GATES (its scoring half runs in check-conformance-vectors, below): it wants the pinned vectors,
-# which a fresh clone does not have until tools/html/fetch.sh has run. With the
-# data absent it fails and says so; it does not skip.
-conformance-html-tokenizer: ## Score the HTML tokenizer against the pinned html5lib-tests tokenizer vectors
-conformance-html-tokenizer: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/tokenizer,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) HTML_TOKENIZER_MIN_SCORED=7000 tools/conformance/run-html-tokenizer.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-html-tokenizer.sh --controls
-
-conformance-html-tree: ## Score the HTML tree builder against the pinned web-platform-tests tree-construction vectors
-conformance-html-tree: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-tree.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-html-tree.sh --controls
-
-# The encoding vectors of html5lib-tests (82 of them): which encoding the parser decides on, held to the prescan alone and to the whole parser, and
-# to the incremental parser cut every way. The scoring half is in check-conformance-vectors; this adds the controls (about fifteen seconds).
-conformance-html-encoding: ## Score the HTML parser's choice of encoding against html5lib-tests' encoding vectors
-conformance-html-encoding: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/encoding,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-encoding.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-html-encoding.sh --controls
-
-conformance-html-tree-asan: ## The HTML tree builder's vector gate with the library and the runner under ASan + UBSan
-conformance-html-tree-asan: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-tree.sh --sanitize
-
-# The serializer's vector gate: html5lib-tests' serializer vectors (230, and the 18 that have an XHTML variant) and the
-# round trip of the tree-construction vectors' trees, each stable or explained by a case the standard names. The
-# first half of check-conformance-vectors scores them; this target adds the controls (about a minute: it builds and
-# runs the planted defects of tools/conformance/HTML_SERIALIZER_PLANTS). The vectors are not tracked: with them
-# absent REQUIRE_DATA fails the gate and names tools/html/fetch.sh.
-conformance-html-serializer: ## Score the HTML serializer against html5lib-tests' serializer vectors and round-trip the tree vectors
-conformance-html-serializer: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/serializer,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-serializer.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-html-serializer.sh --controls
-
-conformance-html-serializer-asan: ## The HTML serializer's vector gate with the library and the runner under ASan + UBSan
-conformance-html-serializer-asan: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/serializer,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-serializer.sh --sanitize
-
-# The CSS Syntax vector gate: css-parsing-tests (pinned by commit, tools/css/CSS_PARSING_TESTS_COMMIT) and the tables of
-# web-platform-tests' css/css-syntax (tools/css/WPT_COMMIT), turned into vectors by tools/css/extract-wpt.py; every case
-# passes or is listed in tools/conformance/CSS_SYNTAX_EXCEPTIONS with the draft's answer and its sentence, every case
-# round-trips, and there is a floor. The scoring half is in check-conformance-vectors; this target adds the controls
-# (the gate made to fail on purpose, and fifteen rules of the standard undone in a copy of the library, about twenty
-# seconds). The data is not tracked: with it absent REQUIRE_DATA fails the gate and names tools/css/fetch.sh.
-CSS_DATA_DIR := third_party/css
-CSS_SYNTAX_FLOOR := CSS_SYNTAX_MIN_SCORED=480
-
-conformance-css-values: ## Score the CSS value layer (math, colors, functions) against the pinned WPT css-values and css-color tests, and show the gate fails
-# tools/conformance/run-css-values.sh: the value tests of web-platform-tests' css/css-values and css/css-color/parsing, read by
-# tools/css/extract-wpt-values.py (needs python3) from the checkout pinned in tools/css/WPT_COMMIT; every failure is listed in
-# tools/conformance/CSS_VALUES_EXCEPTIONS with the sentence of the served draft that decides it, stale entries fail, and the
-# controls plant defects in a copy of the library.
-conformance-css-values: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-values,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-color/parsing,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-values.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-css-values.sh --controls
-
-# The property vector gate: the calls of web-platform-tests' css/ property parsing tests (test_valid_value, test_invalid_value,
-# test_shorthand_value ...) read as data by tools/css/extract-wpt-props.py from the checkout pinned in tools/css/WPT_COMMIT, scored by
-# tools/conformance/css_property_suite.py against the generated registry. Every failure is listed, one line a case: in
-# CSS_PROPERTY_EXCEPTIONS when the page's expectation does not bind (a class and the sentence of the served draft), in
-# CSS_PROPERTY_DEFECTS when the library is wrong (an owner, and a ceiling that only goes down); the calls the extractor cannot read are
-# tools/css/UNEXTRACTED, the properties the pin does not have are CSS_PROPERTY_ABSENT, and the depth ledger's wpt column is regenerated
-# from the scored set. The scoring half is in check-conformance-vectors; this target adds the controls (the gate made to fail on
-# purpose, and the library built with a rule undone: tools/conformance/CSS_PROPERTY_PLANTS).
-CSS_PROPERTY_FLOOR := CSS_PROPERTY_MIN_SCORED=9301 CSS_PROPERTY_MAX_DEFECTS=0
-
-# The computed-value gate: the `test_computed_value` calls of the pinned web-platform-tests pages, asked of this library in the document each page builds (tools/css/extract-wpt-
-# computed-pages.py) with the page's rules that need no selector matching, as the browsers resolve a computed value (tools/oracle/css_resolved.h). Every scored case passes or is
-# listed (tools/conformance/CSS_COMPUTED_EXCEPTIONS with a sentence of the served text, CSS_COMPUTED_DEFECTS with an owner under a ceiling that only goes down), every page that is not
-# scored is listed (UNSCORED_COMPUTED), and the gate is made to fail (--controls). tools/conformance/run-css-computed.sh --regenerate writes the lists.
-CSS_COMPUTED_FLOOR := CSS_COMPUTED_MIN_SCORED=4532 CSS_COMPUTED_MAX_DEFECTS=0
-CSS_CONDITIONS_FLOOR := CSS_CONDITIONS_MIN_SCORED=240
-CSS_CSSOM_FLOOR := CSS_CSSOM_MIN_SCORED=417 CSS_CSSOM_MIN_PAGES=97 CSS_CSSOM_MAX_DEFECTS=0 CSS_CSSOM_MIN_FRACTION=5447 \
-	CSS_CSSOM_SCRIPT_MIN_SCORED=21822 CSS_CSSOM_SCRIPT_MIN_PAGES=1194 CSS_CSSOM_SCRIPT_MAX_DEFECTS=0 CSS_CSSOM_SCRIPT_MAX_LAYOUT=891 CSS_CSSOM_SCRIPT_MAX_TIMELINE=0 CSS_CSSOM_SCRIPT_MAX_UA=3
-# What moved with the values a page's control flow depends on (tools/conformance/CSS_CSSOM_SCRIPT_REVEALS), the feature value maps and `constructor.name`: the floors of scored tests and pages go UP, from
-# 21,751 tests of 1,180 pages to 21,822 of 1,194, and the scored fraction from 5,429 to 5,447 in ten thousand. The layout ceiling goes up by 12, from 879 to 891: every one of the twelve is a test that was not read before and reads a value that needs a layout
-# (`width` five times in scroll-marker-group-003.html, `transform` five times in transform-2d-getComputedStyle-001.html and once in trig-functions-with-runtime-angle-arguments.html, `margin-left`
-# once in css-style-declaration-modifications.html; UNSCORED_LAYOUT names them).
-# What moved with the strings the page cuts, searches and parses (`substr`, `substring`, a literal pattern, `parseInt`, text written back): the floor of scored tests goes UP from 21,506 to 21,751 and the
-# fraction from 5,369 to 5,429 in ten thousand. The layout ceiling goes up by 20, from 859 to 879: every one of the twenty is a test that was not read before and reads a used size (`width`, `height`,
-# `block-size`: UNSCORED_LAYOUT names it).
-# What moved with the Typed OM property battery (the testsuite.js pages) and the interpreter's choices on values only the library has: the floors of scored tests and pages go UP, from 9,149 tests of
-# 825 pages to 21,506 of 1,180, and the scored fraction from 2,428 to 5,369 in ten thousand (the CSSOM touch pattern now takes the Typed OM pages). The layout ceiling goes up by 13, from 846 to
-# 859: every one of the thirteen is a test of a page that was not read before (UNSCORED_LAYOUT names its property), among them the three of anchor-typed-om.html and position-try-typed-om.html,
-# whose computed values hold anchor() or a position-try fallback and so need an anchor box. The user-agent-sheet ceiling goes down from 4 to 3; the defect ceiling stays 0.
-# What moved with the lists of the page's own elements (`document.querySelectorAll('div[data-name]')` is read from the markup while nothing has changed the tree, so a loop over it makes its tests when the
-# page is read) and the tree-scoped names of the other at-rules: the floors of scored tests and pages go UP, from 8,807 tests of 792 pages to 8,831 of 800 (css-mixins' function-shadow.html, -container.html
-# and function-definition-scope.html are read, and seven pages that loop over a list of elements, such as css-transitions' transition-base-response-003.html); the layout ceiling goes up by five, 840 to
-# 845 (two container-size tests of function-shadow-container.html and the `width` and `min-width` reads of pages that were unread); the defect ceiling stays 0: two library defects the new pages found are fixed
-# (a transition's value at its start time, `*::part()` of the host's own tree), and the exceptions of the old reading are gone (attr-security-transition-interpolated #0 and #2, multiple-scopes #8).
-# What moved with the tree-scoped names (shadow trees: `@function`, `@mixin`, `@keyframes`, `@scope (:host)`, the tree-counting functions): the ceiling of defects goes DOWN from 8 to 0 (scope-shadow #0..#5,
-# keyframes-006 #0 and tree-scoped-sibling-function #0 pass), and the floors go UP from 8,805 tests of 791 pages to 8,807 of 792: css-mixins/functions/function-shadow-animations.html (Chromium passes all three,
-# Firefox has no `@function`) and function-shadow-cache.html are read now that css-mixins' utils.js is a modeled helper; the layout ceiling goes up by their two `width` tests (838 to 840).
-# What moved with the pages that wait for more than one thing (a wait_for() called now and awaited later), the interpolation harness's own pages, and the listeners that count or collect: the floors of scored
-# tests and pages go UP, from 5,863 of 731 pages to 5,967 of 746; no ceiling moves (defects 8,
-# layout 773: the grid pages of the harness read a track list that needs a layout and are not read, the pages the runner would take a quarter of an hour for are not read, see the evaluator).
-# What moved with the before-change style of a transition whose effect script replaced: the ceiling of defects goes DOWN from 11 to 8. KeyframeEffect-setKeyframes #3, #6 and #7 of css-transitions pass:
-# the reversal starts from the value the effects have at the time of the style change event, composited over the previous event's value without its animations, and the runner no longer brings the
-# style up to date before a seek (a change of the style and two seeks are one style change event). The eight that stay are the shadow-tree ones of before.
-# What moved with the transform lists, the replacement of effects and the whole-document update (CSS-PLAN.md C5e32): the ceiling of defects goes DOWN from 42 to 11. Twenty transform tests
-# (CSS Transforms 1 and 2 interpolate functions of one primitive and the rest through matrices), two of Document.getAnimations() (the runner did not update the style of the whole document at a read of a
-# page that animates, from its first test on; they were never ::marker defects), two of getKeyframes() of a CSS animation, and seven of setKeyframes() and effect = ... on the effect of a CSS transition
-# pass. Three stay defects (KeyframeEffect-setKeyframes #3, #6, #7 of css-transitions: the tracker's before-change value of a reversed transition whose effect script replaced), and eight are the shadow-tree
-# ones of before.
-# What moved with animate() and the effects of Animations (CSS-PLAN.md C5e31): 103 more tests of 14 more pages are scored (5,863 of 731), 24 more tests need a layout (749 to 773: a reflow of the
-# page the script reads), and THIRTY-FOUR more tests are defects (the ceiling goes UP from 8 to 42, because pages that the interpreter could not read before are read now and answer where the library
-# is short: twenty of css-transforms/animation/transform-interpolation-inline-value.html, where two transform lists whose functions differ in name but share a family are interpolated as a discrete
-# pair; ten of the keyframes and the effect of a CSS animation or transition, which are read-only objects here; two of ::marker transitions at a document style update; two of getKeyframes() of a CSS
-# animation; each is a line of CSS_CSSOM_SCRIPT_EXCEPTIONS with its owner).
-# What moved with the pin of web-platform-tests of 2026-11-10 (CSS-PLAN.md C5e21): the scored counts and pages go up with the new pages that are read (a floor that goes up); the share of the touched
-# tests that is scored goes from 2196 to 2190 in ten thousand because 1,300 of the 1,500 added tests are reftests and layout tests, which no gate here scores (a floor that goes down, with its
-# reason); 27 pages need a layout that did not (the ceiling of layout tests goes from 631 to 658); and ONE defect is above the old ceiling of 0 (highlight-cascade-currentcolor-color-mix.html#0:
-# a color-mix() with currentcolor in a highlight's color is inherited unresolved; written as a spec in the plan, not built).
-# What moved with the reading of shadow trees and matchMedia pages: 525 more tests of 63 more pages are scored (5,611 of 670), the scored share goes from 2190 to 2395 in ten thousand, ten more
-# tests need a layout (658 to 668), one more is a user-agent default (3 to 4), and EIGHT tests are defects (the ceiling goes from 0 to 8: six of @scope with :host in a shadow tree's sheet, the
-# @keyframes of a shadow tree's sheet, and sibling-index() through ::part; each is a line of CSS_CSSOM_SCRIPT_EXCEPTIONS with its owner).
-# What moved with the scoring interpreter's event loop (the transition pages that wait: promise_test, frames, timers, EventWatcher): 65 more tests of 12 more pages are
-# scored (5,676 of 682), the scored share goes from 2395 to 2418 in ten thousand, ten more tests need a layout (668 to 678: a read of `width` after a transition), and TEN more tests are defects (the
-# ceiling goes from 8 to 18: an interpolated background-position-x/y that keeps its origin keyword, an interpolated sRGB color that is not rounded, the integer of counter-increment interpolated where the
-# browsers are discrete, and `@starting-style` not applied to the first style of an element; each is a line of CSS_CSSOM_SCRIPT_EXCEPTIONS with its owner).
-# What moved with the fixes of the recorded defects: the ceiling of defects goes DOWN from 18 to 11. `@starting-style` for the first style (six tests) and the rounding of an interpolated
-# sRGB color (one) are fixed; the integer of counter-increment (one) is `served-text` (Web Animations 1: the components of a computed value type are combined, and the identifiers are equal); the two
-# background-position tests stay defects, with a reason that says why (the text keeps the origin keyword, as every static read of the library does, and css-backgrounds-4 is not pinned among the drafts); and
-# TWO tests of css-values/attr-security-transition-interpolated.html are `served-text` (a transition is at its start time at the first style update: Transitions 1, "at or before the start time") and ONE
-# test of attr-security-transition.html is a new defect (the attr() taint of a custom property value does not survive a transition: not built), found because `@starting-style` now starts the transition.
-# What moved with `getAnimations()` and the timing of an effect (the Web Animations model's first stage): the pages of css-animations and css-transitions that read `getAnimations()` and the members of what it
-# returns are read when they load the helper of the animation pages (css/css-animations/support/testcommon.js, modeled like the transition pages' helper) and have a test to score. 12 more pages are scored
-# (694), 24 more tests (5,700; all pass), seven more need a layout (678 to 685: tests of the new pages that read a used `width`), and the share of the touched tests that is scored goes from 2418 to
-# 2405 in ten thousand (a floor that goes down: 240 tests of the pages that are read now were counted as one test each while their helper was not modeled, and the 24 scored are not as many as the 240).
-# What moved with the pin of the drafts of 2026-11-18: css-backgrounds-4 is pinned, so the two interpolated background-position tests are `served-text` (Backgrounds 4: the computed value keeps an origin keyword) and the ceiling of defects goes DOWN from 11 to 9. The attr() taint of a transitioned custom property is built (css-values/attr-security-transition.html#0 passes), so the ceiling goes DOWN again, 9 to 8.
-# What moved with the Animation state machine's scoring (an `Animation` object that script calls methods on, and promises the runner awaits): 60 more tests of 23 more pages are scored (5,760 tests of 717 pages;
-# all pass), the scored share goes from 2405 to 2428 in ten thousand (a floor that goes up), and 64 more tests need a layout (685 to 749: the ceiling of layout tests goes UP, because the pages of the
-# CSSAnimation and CSSTransition methods read `margin-left` and `transform` after they act on an animation, whose used values need a layout, and those tests are now read; each is a line of UNSCORED_LAYOUT).
-# The ceiling of defects stays 8: four defects the new pages found (the addition and the padding of filter lists, a `::before`, `::after` or `::marker` that is no longer generated keeping its transitions, `lh` in
-# `font-size`) were library defects and are fixed.
-
-conformance-css-computed: ## Score the computed values against the pinned WPT computed-value tests, and show the gate fails
-conformance-css-computed: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-grid/parsing,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_COMPUTED_FLOOR) tools/conformance/run-css-computed.sh && \
-	$(CONFORMANCE_ENV) $(CSS_COMPUTED_FLOOR) tools/conformance/run-css-computed.sh --controls
-
-conformance-css-selectors: ## Score selector parsing and serialization against the pinned WPT selector tests, and show the gate fails
-# tools/conformance/run-css-selectors.sh: the `test_valid_selector`, `test_valid_forgiving_selector` and `test_invalid_selector` calls of web-platform-tests' css/ pages
-# (read as data by tools/css/extract-wpt-props.py from the checkout pinned in tools/css/WPT_COMMIT), each selector read as `insertRule(selector + "{}")` reads it, scored by
-# tools/conformance/css_selector_suite.py. Every failure is a line of CSS_SELECTOR_EXCEPTIONS with a class and a reason, the rule vectors that are not scored are in
-# UNSCORED_SELECTORS, and --controls makes the gate fail in each way it can.
-conformance-css-selectors: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/selectors,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-selectors.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-css-selectors.sh --controls
-
-conformance-css-cssom: ## Score the declaration object against the pinned WPT pages that touch the CSSOM IDL, list the pages not read, and show the gate fails
-# tools/conformance/run-css-cssom.sh: every page of web-platform-tests' css/ that touches the CSSOM IDL (tools/css/extract-wpt-cssom.py) is read: the tests whose every statement is a
-# recognized call become a program for the op interpreter (tools/conformance/css_cssom_suite.c) and are scored by tools/conformance/css_cssom_suite.py; every other page or test is a
-# line of UNSCORED_CSSOM with its number of tests and its reason, a code of REASON_CODES; tools/conformance/css_ledger.py checks the codes, the census (CENSUS_CSSOM), the partition of
-# every test into one class and the pages that SCORED_ELSEWHERE_CSSOM says another gate scores. Every failure is a line of CSS_CSSOM_EXCEPTIONS with a class and a reason; --controls makes the gate fail.
-# tools/conformance/run-css-pseudo-apply.sh holds the properties that apply to ::first-line, ::first-letter and ::marker (src/css/css_pseudo_apply.c) to the recorded answers of both browsers.
-conformance-css-cssom: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/cssom,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_CSSOM_FLOOR) tools/conformance/run-css-cssom.sh && \
-	$(CONFORMANCE_ENV) $(CSS_CSSOM_FLOOR) tools/conformance/run-css-cssom.sh --controls && \
-	$(CONFORMANCE_ENV) tools/conformance/run-css-pseudo-apply.sh --controls
-
-conformance-css-atrules: ## Score the at-rule layer against the pinned WPT at-rule parsing vectors
-conformance-css-atrules: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-animations,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-atrules.sh
-
-conformance-css-conditions: ## Score media queries against the pinned WPT media query tests, and show the gate fails
-# tools/conformance/run-css-conditions.sh: the serialization vectors and the reference tests of web-platform-tests' css/mediaqueries (read as data by tools/css/extract-wpt-conditions.py),
-# scored by tools/conformance/css_conditions_suite.py. Every failure is a line of CSS_CONDITIONS_EXCEPTIONS with a class and a reason, the pages that are not read are in
-# UNSCORED_CONDITIONS, and --controls makes the gate fail in each way it can.
-conformance-css-conditions: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/mediaqueries,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_CONDITIONS_FLOOR) tools/conformance/run-css-conditions.sh && \
-	$(CONFORMANCE_ENV) $(CSS_CONDITIONS_FLOOR) tools/conformance/run-css-conditions.sh --controls
-
-conformance-css-selector-queries: ## Score the Markup queries against the pinned WPT dom/nodes selector tables, and show the gate fails
-# tools/conformance/run-css-selector-queries.sh: the \`validSelectors\`, \`invalidSelectors\` and \`scopedSelectors\` of web-platform-tests' dom/nodes/selectors.js (read as data by
-# tools/css/extract-wpt-selectors.py), put through gtext_markup_query_selector_all(), gtext_markup_query_selector() and gtext_markup_matches() on the fixture those pages use, in the
-# document, the in-document element, a detached element and a fragment. Every failure is a line of CSS_SELECTOR_DOM_EXCEPTIONS with a class and a reason; --controls makes the gate fail.
-conformance-css-selector-queries: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/dom/nodes,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-selector-queries.sh && \
-	$(CONFORMANCE_ENV) tools/conformance/run-css-selector-queries.sh --controls
-
-conformance-css-property: ## Score the CSS property layer against the pinned WPT property parsing tests, and show the gate fails
-conformance-css-property: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-grid/parsing,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_PROPERTY_FLOOR) tools/conformance/run-css-property.sh && \
-	$(CONFORMANCE_ENV) $(CSS_PROPERTY_FLOOR) tools/conformance/run-css-property.sh --controls
-
-# The custom property vector gate: the registrations, reftests, cycle tests and must-not-crash pages of web-platform-tests' css-variables and
-# css-properties-values-api that are data (tools/css/extract-wpt-variables.py reads them from the checkout pinned in tools/css/WPT_COMMIT; the pages
-# it does not read are tools/css/UNEXTRACTED_VARIABLES, with the reason), scored by tools/conformance/css_variables_suite.py with the cascade and the
-# computed-value layer of the library run over them. Every failure is listed, in CSS_VARIABLES_EXCEPTIONS when the page's expectation does not bind
-# (a class and the sentence of the served draft) and in CSS_VARIABLES_DEFECTS when the library is wrong (an owner, and a ceiling that only goes down). The
-# scoring half is in check-conformance-vectors; this target adds the controls (the gate made to fail on purpose, and the library built with a rule undone:
-# tools/conformance/CSS_VARIABLES_PLANTS).
-CSS_VARIABLES_FLOOR := CSS_VARIABLES_MIN_SCORED=490 CSS_VARIABLES_MAX_DEFECTS=0
-
-conformance-css-variables: ## Score custom properties, substitution and @property against the pinned WPT pages, and show the gate fails
-conformance-css-variables: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-variables,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-properties-values-api,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_VARIABLES_FLOOR) tools/conformance/run-css-variables.sh && \
-	$(CONFORMANCE_ENV) $(CSS_VARIABLES_FLOOR) tools/conformance/run-css-variables.sh --controls
-
-# The custom function gate: the `<template>` tests of web-platform-tests' css-mixins pages, each the document its page builds, run through the CSSOM document of the library (tools/conformance/run-css-mixins.sh).
-# Every failure is listed, in CSS_MIXINS_EXCEPTIONS when the page's expectation does not bind (a class and a quoted sentence of the served draft) and in CSS_MIXINS_DEFECTS when the library is wrong
-# (an owner, and a ceiling that only goes down). The pages that are not made of templates are listed with the reason in tools/css/UNEXTRACTED_MIXINS. --controls plants a vector that lies, the lists
-# wrong in each way and this library's source with a rule undone (tools/conformance/CSS_MIXINS_PLANTS).
-CSS_MIXINS_FLOOR := CSS_MIXINS_MIN_SCORED=235 CSS_MIXINS_MAX_DEFECTS=0
-
-conformance-css-mixins: ## Score custom functions against the pinned css-mixins WPT pages that are made of templates, and show the gate fails
-conformance-css-mixins: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-mixins,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/drafts,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_MIXINS_FLOOR) tools/conformance/run-css-mixins.sh && \
-	$(CONFORMANCE_ENV) $(CSS_MIXINS_FLOOR) tools/conformance/run-css-mixins.sh --controls
-
-conformance-css-syntax: ## Score CSS Syntax against the pinned css-parsing-tests and WPT css-syntax vectors, and show the gate fails
-conformance-css-syntax: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/css-parsing-tests,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-syntax,tools/css/fetch.sh)
-	@$(CONFORMANCE_ENV) $(CSS_SYNTAX_FLOOR) tools/conformance/run-css-syntax.sh && \
-	$(CONFORMANCE_ENV) $(CSS_SYNTAX_FLOOR) tools/conformance/run-css-syntax.sh --controls
-
-# The vector gates of the XML parser, the HTML tokenizer, the HTML tree builder and the HTML serializer, in `make test`.
-# Measured 2026-10-12 on the development machine: the XML suite 24 s, the tokenizer 28 s (its controls
-# included), the tree vectors 20 s, together under two minutes. What stays out of `make test` is the tree
-# gate's controls (`conformance-html-tree`, about five minutes: it builds and runs 130 planted defects) and
-# the oracle. The vectors are not tracked: with them absent REQUIRE_DATA fails the gate and names
-# tools/html/fetch.sh or tools/xml/fetch.sh, as for every gate that reads third_party/. Dropping it is
-# `make test TEST_GATES='$(filter-out check-conformance-vectors,$(ALL_TEST_GATES))'`.
-check-conformance-vectors: ## The XML, HTML tokenizer, HTML tree, HTML serializer and CSS Syntax vector gates (no controls), part of make test
-check-conformance-vectors: $(CONFORMANCE_LIB)
-	@$(call REQUIRE_DATA,$(XML_DATA_DIR)/xmlconf,tools/xml/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/css-parsing-tests,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-syntax,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-values,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-color/parsing,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-grid/parsing,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-variables,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-properties-values-api,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/selectors,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/dom/nodes,tools/css/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/tokenizer,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/serializer,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/html5lib-tests/encoding,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(CONFORMANCE_ENV) XMLCONF_MIN_SCORED_10=1400 XMLCONF_MIN_SCORED_11=220 $(XML_ROUNDTRIP_FLOORS) XMLCONF_MAX_ROUNDTRIP_REFUSED=22 XMLCONF_MAX_ENTITY=103 XMLCONF_MAX_DECLINED=0 tools/conformance/run-xml.sh
-	@$(CONFORMANCE_ENV) HTML_TOKENIZER_MIN_SCORED=7000 tools/conformance/run-html-tokenizer.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-tree.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-encoding.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-html-serializer.sh
-	@$(CONFORMANCE_ENV) $(CSS_SYNTAX_FLOOR) tools/conformance/run-css-syntax.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-values.sh
-	@$(CONFORMANCE_ENV) $(CSS_PROPERTY_FLOOR) tools/conformance/run-css-property.sh
-	@$(CONFORMANCE_ENV) $(CSS_VARIABLES_FLOOR) tools/conformance/run-css-variables.sh
-	@$(CONFORMANCE_ENV) $(CSS_MIXINS_FLOOR) tools/conformance/run-css-mixins.sh
-	@$(CONFORMANCE_ENV) $(CSS_COMPUTED_FLOOR) tools/conformance/run-css-computed.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-selectors.sh
-	@$(CONFORMANCE_ENV) tools/conformance/run-css-selector-queries.sh
 
 conformance-jsonpath: ## Score JSONPath against the compliance test suite (clones it on first use)
 conformance-jsonpath: $(CONFORMANCE_LIB)
@@ -3033,90 +2165,6 @@ check-idna-tables: ## Fail if the committed IDNA tables are not what the generat
 	fi; \
 	printf "\033[0;32mIDNA tables are byte-identical to the generators' output (UCD $(UCD_VERSION), IDNA mapping $(IDNA_MAPPING_VERSION)).\033[0m\n"
 
-# The named character reference table is generated from the WHATWG entities.json
-# and committed, so a build needs neither the network nor Python.  Without this
-# gate the committed table can drift from the generator that is supposed to
-# produce it, and from the pinned data the generator reads; the generator
-# checks the data against its hash itself, so a changed entities.json fails
-# here rather than regenerating quietly.
-HTML_DATA_DIR := third_party/html
-HTML_TABLES := src/html/tables
-
-# The vocabulary and XHTML-writer tests read third-party data (the html5lib
-# serializer vectors, the web-platform-tests tree-construction vectors, the W3C
-# XML suite) and FAIL without it. A test that skipped would report green having
-# compared nothing, so the absent case is a gate failure with the fetch command,
-# in the same place as every other gate that needs fetched data.
-check-xhtml-test-data: ## Fail, with the fetch command, if the data the XHTML tests read is not here
-	@$(call REQUIRE_DATA,third_party/html/html5lib-tests/serializer,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,third_party/html/wpt/html/syntax/parsing/resources,tools/html/fetch.sh)
-	@$(call REQUIRE_DATA,third_party/xml/xmlconf,tools/xml/fetch.sh)
-
-# The SVG/MathML name tables of foreign content are kept by hand in several sources. tools/html/foreign_tables.txt
-# is the one transcription of the standard's tables; the checker reads every other copy and fails on any
-# difference in either direction (feDropShadow was once missing from all but one).
-check-foreign-tables: ## Fail if a copy of the SVG/MathML foreign-content name tables differs from tools/html/foreign_tables.txt
-	@$(call REQUIRE_PYTHON3)
-	@python3 tools/html/check-foreign-tables.py
-
-check-html-tables: ## Fail if the committed HTML character reference table is not what the generator produces
-	@$(REQUIRE_PYTHON3); \
-	if [ ! -s $(HTML_DATA_DIR)/entities.json ]; then \
-		$(call REQUIRE_DATA,$(HTML_DATA_DIR),tools/html/fetch.sh); \
-	fi; \
-	tmp=$$(mktemp -d) || exit 1; \
-	trap 'rm -rf "$$tmp"' EXIT; \
-	mkdir -p "$$tmp/out"; \
-	if ! python3 tools/html/gen_charrefs.py --out "$$tmp/out" >/dev/null 2>"$$tmp/err"; then \
-		printf "\033[0;31m\n### The HTML table generator failed ###\033[0m\n" >&2; \
-		cat "$$tmp/err" >&2; \
-		exit 1; \
-	fi; \
-	if ! diff -ru $(HTML_TABLES) "$$tmp/out" >"$$tmp/diff" 2>&1; then \
-		printf "\033[0;31m\n### The committed HTML character reference table is stale ###\033[0m\n" >&2; \
-		head -40 "$$tmp/diff" >&2; \
-		printf "\nThe table under $(HTML_TABLES) is committed so that a build needs\n" >&2; \
-		printf "neither the network nor Python. Regenerate with:\n" >&2; \
-		printf "  tools/html/gen_charrefs.py\n" >&2; \
-		exit 1; \
-	fi; \
-	printf "\033[0;32mThe HTML character reference table is byte-identical to the generator's output ($$(sed -n 's/^const size_t gtext_html_charref_count = \([0-9]*\);/\1/p' $(HTML_TABLES)/charref_table.c) names).\033[0m\n"
-
-# The Encoding Standard's tables (the label table, the names, the single-byte indexes) are generated from the pinned
-# encodings.json and indexes.json and committed, so a build needs neither the network nor Python. This is the same
-# gate as check-html-tables, and fails, not skips, without the data: the generator checks both files against their
-# hashes (tools/encoding/ENCODINGS_SHA256 and INDEXES_SHA256) itself, so a changed file fails here rather than
-# regenerating quietly, and it checks the public GTEXT_Encoding enum against the standard's list.
-ENCODING_DATA_DIR := third_party/encoding
-ENCODING_TABLES := src/encoding/tables
-
-check-encoding-tables: ## Fail if the committed Encoding Standard tables are not what the generator produces
-	@$(REQUIRE_PYTHON3); \
-	if [ ! -s $(ENCODING_DATA_DIR)/encodings.json ] || [ ! -s $(ENCODING_DATA_DIR)/indexes.json ]; then \
-		printf "\033[0;31m\n\#\#\# $@: $(ENCODING_DATA_DIR)/encodings.json or indexes.json is not here \#\#\#\033[0m\n" >&2; \
-		printf "\nThis gate compares committed output against the data it was generated from.\n" >&2; \
-		printf "Nothing under third_party/ is tracked; fetch it with:\n\n  tools/encoding/fetch.sh\n\n" >&2; \
-		exit 1; \
-	fi; \
-	python3 tools/encoding/test_gen_tables.py $(ENCODING_DATA_DIR)/indexes.json || exit 1; \
-	tmp=$$(mktemp -d) || exit 1; \
-	trap 'rm -rf "$$tmp"' EXIT; \
-	mkdir -p "$$tmp/out"; \
-	if ! python3 tools/encoding/gen_tables.py --out "$$tmp/out" >"$$tmp/log" 2>"$$tmp/err"; then \
-		printf "\033[0;31m\n### The Encoding table generator failed ###\033[0m\n" >&2; \
-		cat "$$tmp/err" >&2; \
-		exit 1; \
-	fi; \
-	if ! diff -ru $(ENCODING_TABLES) "$$tmp/out" >"$$tmp/diff" 2>&1; then \
-		printf "\033[0;31m\n### The committed Encoding Standard tables are stale ###\033[0m\n" >&2; \
-		head -40 "$$tmp/diff" >&2; \
-		printf "\nThe tables under $(ENCODING_TABLES) are committed so that a build needs\n" >&2; \
-		printf "neither the network nor Python. Regenerate with:\n" >&2; \
-		printf "  tools/encoding/gen_tables.py\n" >&2; \
-		exit 1; \
-	fi; \
-	printf "\033[0;32mThe Encoding Standard tables are byte-identical to the generator's output ($$(cat "$$tmp/log")).\033[0m\n"
-
 # ---------------------------------------------------------------------------
 # Oracles
 #
@@ -3155,55 +2203,6 @@ ORACLE_ENV = GHOTI_ORACLE_MODE=$(ORACLE_MODE) \
 ORACLE_RUN = $(ORACLE_ENV) python3 tools/oracle/oracle_run.py
 ORACLE_IMAGES := tools/oracle/containers
 
-check-encoding-oracle: ## Run the Encoding Standard's own tests and compare the codecs with Node's and Python's, and show the gates fail when they should
-# One pinned image (containers/IMAGES, `encoding`: the html image, asked about Node, its ICU and Python), two gates, one script
-# (tools/oracle/run-encoding-oracle.sh; its header says what each compares, and documentation/formats/encoding.md, "Measured", has the numbers):
-#
-#   tools/oracle/encoding_wpt.py    the web-platform-tests `encoding/` suite run in Node against this library through a pair of named pipes.
-#   tools/oracle/encoding_diff.py   the library against Node's TextDecoder/TextEncoder and CPython's codecs. Every difference is explained by indexes.json and
-#                                   encodings.json and is a line of tools/oracle/encoding_divergences.txt.
-#
-# **Both are then made to fail.** `run-encoding-oracle.sh --controls` corrupts the runner's bridge, the counts, the differential's answers, the list and the
-# standard's data, and compiles this library's sources with one rule undone for each line of tools/oracle/ENCODING_ORACLE_PLANTS, and requires that a gate
-# fails with a heading each time. `--control NAME` runs one. ENCODING_ORACLE_COUNT, _SEED and _FATAL_STRIDE size and seed the generated part (a hunt: the lists
-# describe the default). The default run takes about half an hour with the multi-byte populations (every sequence of one to three bytes and the stratified ones
-# of four, against Node, Python and two models), the controls longer. **Run it under a memory cap** (about 6 GB, as for any heavy
-# run), in the foreground in chunks if the tool that runs it has a time limit: `tools/oracle/run-encoding-oracle.sh --diff --
-# --mb-only NAME` is one encoding of the multi-byte populations, `--wpt` the standard's suite, `--control NAME` one control; or, for the whole thing at once,
-# a build host of its own (a job of its own, with its own prefix). Outside TEST_GATES, like every gate here that consults an oracle.
-check-encoding-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(ENCODING_DATA_DIR)/wpt/encoding,tools/encoding/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-encoding-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-encoding-oracle.sh --controls
-
-check-encoding-fuzz-plants: ## Plant a defect in a copy of the library and show the Encoding fuzzer finds it
-# The same check as check-html-fuzz-plants, for tests/fuzz/fuzz_encoding.cpp: tools/encoding/plant-fuzz.py copies this tree to a scratch directory, edits one
-# line of src/encoding/ there, and runs the harness for FUZZ_TIME seconds (or replays a recorded reproducer); it must stop with a report, and an unedited copy must
-# not. Needs clang, the dependencies on PREFIX, and about a minute a plant. Outside TEST_GATES: it builds and runs a fuzzer.
-check-encoding-fuzz-plants:
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" python3 tools/encoding/plant-fuzz.py --time $(FUZZ_TIME)
-
-check-markup-fuzz-plants: ## Plant a defect in a copy of the library and show the markup tree fuzzer finds it
-# The same check as check-encoding-fuzz-plants, for tests/fuzz/fuzz_markup_tree.cpp: tools/markup/plant-fuzz.py copies this tree to a scratch directory,
-# edits one place of src/markup/ there, builds the harness and replays the seed of tests/fuzz/corpus/markup-tree that shows the defect (searching for
-# FUZZ_TIME seconds only if that seed has gone stale); it must stop with a report, and an unedited copy must be silent over every seed. Needs clang, the
-# dependencies on PREFIX, and about a minute a plant. Outside TEST_GATES: it builds and runs a fuzzer. tools/check-fuzz-plant-anchors.py (in make test)
-# checks that each plant's text is still in its file.
-check-markup-fuzz-plants:
-	@$(REQUIRE_PYTHON3); \
-	PREFIX="$(PREFIX)" python3 tools/markup/plant-fuzz.py --time $(FUZZ_TIME)
-
-check-encoding-unit-plants: ## Plant each defect of the Encoding plant lists in the sources and show a unit test finds it
-# tools/encoding/plant-unit.py compiles the source of src/encoding/ with one rule undone (the lines of tools/oracle/ENCODING_ORACLE_PLANTS, the differential's controls, and of
-# tools/encoding/UNIT_PLANTS, the defects only a unit test can see) into the unit test programs, cheapest first, and requires that one fail. Outside TEST_GATES: it compiles
-# and links the programs for each plant (the lines of the two lists, `wc -l`), a quarter of a minute apiece, after one run of the unmutated programs, which must pass.
-# Run it under a memory cap, in chunks of plants (`NAME...` on tools/encoding/plant-unit.py) if the tool that runs it has a time limit.
-check-encoding-unit-plants: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(CONFORMANCE_ENV) python3 tools/encoding/plant-unit.py
-
 check-ini-sweep-plants: ## Plant each defect of tools/ini/INI_SWEEP_PLANTS in the INI sources and show the sweep of the writer, or the unit tests, fail on it
 # tools/ini/plant-sweep.py compiles the source of src/ini/ with one rule undone (the lines of tools/ini/INI_SWEEP_PLANTS: the writer's, the document model's, the value codec's and
 # the reader's rules, most of them what the fuzzer of the writer found one round at a time) into tests/test-ini-sweep.cpp and requires that the sweep fail, or else the module's unit
@@ -3212,18 +2211,6 @@ check-ini-sweep-plants: ## Plant each defect of tools/ini/INI_SWEEP_PLANTS in th
 check-ini-sweep-plants: $(CONFORMANCE_LIB)
 	@$(REQUIRE_PYTHON3); \
 	$(CONFORMANCE_ENV) python3 tools/ini/plant-sweep.py
-
-check-encoding-transcription: ## Fail if a number of the multi-byte handlers is not the standard's, or the standard names one the handlers lack
-# tools/encoding/check-transcription.py reads the standard's source at the pinned commit (third_party/encoding/encoding.bs, tools/encoding/fetch.sh) and compares the
-# numbers of each multi-byte encoding's algorithm with those of its handlers in src/encoding/encoding_cjk.c, then misreads each shared number by one and requires
-# that it be found. It is the one check of the transcription that does not go through the models, which were written from the same reading as the handlers.
-check-encoding-transcription:
-	@$(REQUIRE_PYTHON3); \
-	if [ ! -s $(ENCODING_DATA_DIR)/encoding.bs ]; then \
-		printf "\033[0;31m\n\#\#\# $@: $(ENCODING_DATA_DIR)/encoding.bs is not here \#\#\#\033[0m\n\nFetch it:\n\n  tools/encoding/fetch.sh\n\n" >&2; \
-		exit 1; \
-	fi; \
-	python3 tools/encoding/check-transcription.py
 
 check-oracle-env: ## Fail if the oracle pin table or the code reading it has rotted
 # In TEST_GATES, unlike every gate that consults an oracle, because it needs no
@@ -3380,244 +2367,6 @@ check-toml-1-1-oracle: ## Compare the v1.1.0 reader against toml++'s unreleased 
 check-toml-1-1-oracle: $(CONFORMANCE_LIB)
 	@$(REQUIRE_PYTHON3); \
 	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-toml-1-1-oracle.sh
-
-check-xml-oracle: ## Compare the XML parser against libxml2 and expat, and show the gate fails when it should
-# Two references in one pinned image (containers/xml), and they share no code: libxml2
-# with recovery off, and expat with and without namespace processing. Every input is
-# scored, the refused ones included - the W3C suite's not-well-formed half, its valid and
-# invalid halves (asked only whether they are well-formed), and a generated set (mostly
-# refused: about 6% is accepted, and the run fails if that drifts out of 3-30%) - and every disagreement is a line of
-# tools/oracle/xml_disagreements.txt with a class and a reason. The run fails on an
-# unlisted disagreement, on a listed one that has gone, and on one whose signature has
-# changed, so neither a new defect nor a stale excuse can sit behind an old entry.
-#
-# **It is then made to fail.** `run-xml-oracle.sh --controls` corrupts our answers seven
-# ways (a verdict flipped, an attribute dropped, a character changed, whitespace lost, an
-# empty list, a stale entry, a changed signature) and requires the gate to exit 3 with the
-# heading and the kind of difference for each; a gate whose assertion no longer reaches its subject prints the same clean line as
-# one that passes, and this repository has met that more than once.
-#
-# XML_ORACLE_COUNT and XML_ORACLE_SEED size and seed the generated part. Outside
-# TEST_GATES, like every gate here that consults an oracle.
-check-xml-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-xml-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-xml-oracle.sh --controls
-
-check-css-oracle: ## Compare CSS Syntax against tinycss2, cssparser and csstree, and show the gate fails when it should
-# tools/oracle/run-css-oracle.sh (its header says what is compared; documentation/formats/css.md, "Tested scope", has the
-# numbers): the default population of tools/oracle/css_gen.py, 20,000 generated items besides the css-parsing-tests and
-# WPT inputs, put to the three references in the pinned image (containers/css) and to this library; every divergence is
-# of a class of tools/oracle/css_divergences.txt (an experiment, css_classes.py) or fails the run. The controls then
-# corrupt what the library says, tamper with the list and plant a defect in the decoder, stream, tokenizer, parser,
-# serializer and number conversion, and require the gate to fail for each. Outside TEST_GATES, like every gate that
-# consults an oracle: it needs a container engine and the image (make oracle-images). A hunt: CSS_ORACLE_COUNT and
-# CSS_ORACLE_SEED, in chunks on the build host.
-check-css-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/css-parsing-tests,tools/css/fetch.sh); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/css-syntax,tools/css/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-oracle.sh --controls
-
-check-html-oracle: ## Prove the HTML references on the standard's vectors, then check the XHTML write mode against them
-# Two references in one pinned image (containers/html): html5lib 1.1 and parse5 8.0.1, which
-# share no code. Two gates, in this order, because the second is only as good as the first:
-#
-#   tools/oracle/html_vectors.py   every tree-construction vector of the pinned web-platform-tests
-#                                  tree that does not need script to run is put to both
-#                                  references; each must reproduce the expected tree, or be a line
-#                                  of tools/oracle/html_deviations.txt (an unlisted, a stale and a
-#                                  changed entry each fail).
-#   tools/oracle/html_diff.py      trees written with the `xhtml` mode - 4000 generated, the W3C XML
-#                                  suite, the expected trees of the vectors above - are read by both
-#                                  references and held to the tree that was written, under
-#                                  html_equivalent (tools/oracle/html_equivalent.h, the same file
-#                                  tests/test-xhtml-writer.cpp uses). A tree with no hazards that an
-#                                  HTML parser reads differently fails the run. A divergence on a tree
-#                                  with hazards is a line of tools/oracle/html_divergences.txt.
-#
-# **Both are then made to fail.** `run-html-oracle.sh --controls` corrupts the vectors and the
-# references' answers, corrupts the writer's output five ways, and compiles the writer with four of
-# the repairs this differential led to undone, and requires the gate to exit 3 with the right
-# heading each time.
-#
-#   tools/oracle/html_tree_diff.py the HTML tree builder (src/html/html_tree*.c) against the same two
-#                                  references, over the vectors it parses, generated and mutated
-#                                  documents restricted to the constructs it implements, and the
-#                                  hand-chosen cases of tools/conformance/html_tree_extra.dat (which
-#                                  html_tree_extra_check.py asks the references again). Every divergence
-#                                  is a line of tools/oracle/html_tree_divergences.txt.
-#   (the HTML tokenizer's differential, html_tokenizer_diff.py, runs in the same script.)
-#
-# The controls also compile the tree builder with 14 rules undone, and corrupt its answer, the list
-# and the extra cases.
-#
-# HTML_ORACLE_COUNT and HTML_ORACLE_SEED size and seed the generated part (a hunt: the
-# list describes the default; the tree builder's are HTML_TREE_ORACLE_COUNT and
-# HTML_TREE_ORACLE_SEED). Outside TEST_GATES, like every gate here that consults an
-# oracle. Needs the built-here image: make oracle-images.
-check-html-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,third_party/html/wpt/html/syntax/parsing/resources,tools/html/fetch.sh); \
-	$(call REQUIRE_DATA,third_party/xml/xmlconf,tools/xml/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-oracle.sh --controls
-
-# tools/oracle/run-css-style-oracle.sh (its header says what is compared; tools/oracle/css_style_diff.py says what a divergence is). The computed style of the
-# elements of a population of documents (the SVG fixtures of tests/data/css/svg, the values of the web-platform-tests' vectors, presentation attributes on SVG
-# elements, and generated trees of HTML and SVG elements with `style` and presentation attributes, inside an element with `display: none`), asked of this library
-# (gtext_css_style_compute()) and of Chromium and Firefox (`getComputedStyle()`), in both color schemes and a 1280 by 800 viewport, with the font metrics measured in
-# Chromium. Every divergence is a line of tools/oracle/css_style_divergences.txt with a class and a reason, and a witness asked again on every run; the run fails on
-# an unlisted divergence, one that is gone, one whose count has changed, a witness or a control that does not hold, and more entries of class `ours` than the ceiling
-# (CSS_STYLE_ORACLE_MAX_OURS, which ends at 0). **It is then made to fail** (`--controls`): an answer of this library and of an engine changed, the list and the
-# witnesses tampered with, and the library built with one rule undone in each layer (tools/oracle/CSS_STYLE_PLANTS). Outside TEST_GATES: it needs the image and a
-# container engine, which `make test` does not.
-CSS_STYLE_ORACLE_CEILING := CSS_STYLE_ORACLE_MAX_OURS=0
-
-check-css-style-oracle: ## Compare the computed style of an element against Chromium and Firefox, and show the gate fails when it should
-check-css-style-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) $(CSS_STYLE_ORACLE_CEILING) tools/oracle/run-css-style-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) $(CSS_STYLE_ORACLE_CEILING) tools/oracle/run-css-style-oracle.sh --controls
-
-check-css-sheet-oracle: ## Compare style sheets, selectors and shadow trees against Chromium, Firefox and the Servo selectors crate, and show the gate fails when it should
-# tools/oracle/run-css-sheet-oracle.sh (its header says what is compared; tools/oracle/css_sheet_diff.py says what a divergence is, tools/oracle/css_sheet_divergences.txt lists
-# the ones that are not this library's). Documents with `<style>` elements (nested rules, layers, `@scope`, conditional groups) and shadow trees are asked the computed style
-# of every element and `querySelectorAll()` of generated selectors, of this library, of Chromium and of Firefox (one pinned image, no network), and the selectors of the Servo
-# `selectors` crate (tools/oracle/containers/css/selectors-driver, built with `cargo build --release --locked` and named by CSS_SHEET_ORACLE_SERVO). It is not one of the gates of
-# `make test`: it needs a container engine.
-check-css-sheet-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-sheet-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-sheet-oracle.sh --controls
-
-check-css-cond-oracle: ## Compare matchMedia and CSS.supports against Chromium and Firefox, and show the gate fails when it should
-# tools/oracle/run-css-cond-oracle.sh (its header says what is compared; tools/oracle/css_cond_diff.py says what a divergence is, tools/oracle/css_cond_divergences.txt lists the
-# ones that are not this library's). Generated media query lists, supports conditions and declarations are asked in several viewports of this library, Chromium and Firefox (one
-# pinned image, no network). It is not one of the gates of `make test`: it needs a container engine.
-check-css-cond-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cond-oracle.sh --kind cond && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cond-oracle.sh --kind cond --controls
-
-check-css-rule-oracle: ## Compare insertRule() of at-rules against Chromium and Firefox, and show the gate fails when it should
-# The same tool (--kind rule): generated at-rules are inserted into an empty style sheet; what is compared is whether the rule is accepted, its prelude and the descriptors it kept.
-check-css-rule-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cond-oracle.sh --kind rule && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cond-oracle.sh --kind rule --controls
-
-check-css-ruleops-oracle: ## Compare insertRule, deleteRule and the keyframes calls against Chromium and Firefox, and show the gate fails when it should
-# tools/oracle/run-css-ruleops-oracle.sh (tools/oracle/css_ruleops_diff.py says what is compared and what a divergence is; tools/oracle/css_ruleops_divergences.txt lists the ones that
-# are not this library's). Generated sequences of insertions, deletions and keyframes calls on a sheet and the rules in it, and the pairs of adjacent conditions of every list of the
-# order of checks, are run by this library, Chromium and Firefox (one pinned image, no network): the exception each call throws, and the text of the rules that are left. It is
-# not one of the gates of `make test`: it needs a container engine.
-check-css-ruleops-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-ruleops-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-ruleops-oracle.sh --controls
-
-check-css-cssom-oracle: ## Compare mutation sequences of sheets, rules, declarations, media lists, adopted sheets and matchMedia against Chromium and Firefox, and show the gate fails when it should
-# tools/oracle/run-css-cssom-oracle.sh (tools/oracle/css_cssom_diff.py says what is compared and what a divergence is; tools/oracle/css_cssom_divergences.txt lists the ones that are not this
-# library's). Generated sequences of the CSSOM's operations (insertRule and deleteRule, the selectorText, keyText, name and attribute setters, a declaration's setProperty, removeProperty and
-# cssText, a rule's cssText, mediaText and appendMedium, the font feature value maps, replaceSync, adoptedStyleSheets, matchMedia), the pairs of adjacent conditions of every list of the order of
-# checks, the page properties of Paged Media Appendix A and the nested-rule runs and preserved kinds are run by this library, Chromium and Firefox (one pinned image, no network):
-# the result of each call, and the text of the rules, the media and the disabled flag of each sheet that is left. --controls makes the gate fail on purpose, planted library defects
-# (tools/oracle/CSS_CSSOM_ORACLE_PLANTS) included. It is not one of the gates of `make test`: it needs a container engine.
-check-css-cssom-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cssom-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-css-cssom-oracle.sh --controls
-
-check-css-property-oracle: ## Compare the CSS property layer against Chromium and Firefox, and show the gate fails when it should
-# tools/oracle/run-css-property-oracle.sh (its header says what is compared; tools/oracle/css_prop_diff.py says what a divergence is and
-# what explains it). Chromium 156 and Firefox 158 (Gecko, whose style engine is Stylo) are two engines that share no code; they are driven
-# through WebDriver BiDi by one driver in one pinned image (tools/oracle/containers/cssprop, pinned by digest in containers/IMAGES), with the
-# network off. Every item of a seeded population is asked of this library and of both: `style.setProperty` then `getPropertyValue`, and
-# `CSS.supports`. The default population is the core (the controls, the probe `initial` and the witness of every property, and the witnesses of
-# the list); a hunt is CSS_PROP_ORACLE_SCOPE=full with CSS_PROP_ORACLE_COUNT=100000 or more, in chunks (CSS_PROP_ORACLE_CHUNK=K/T). Every
-# divergence is a line of tools/oracle/css_prop_divergences.txt with a class and a reason, and a witness (css_prop_witnesses.txt) asked again on
-# every run; the run fails on an unlisted divergence, one that is gone, one whose count has changed, a witness or a control that does not hold,
-# and more entries of class `ours` than the ceiling (CSS_PROP_ORACLE_MAX_OURS, which only goes down and ends at 0).
-# **It is then made to fail** (`--controls`): this library's answers and an engine's changed, a control misclassified, the list and the witnesses
-# tampered with, and the library built with one rule undone (tools/oracle/CSS_PROPERTY_ORACLE_PLANTS). Outside TEST_GATES: it needs the
-# image and a container engine, which `make test` does not.
-CSS_PROP_ORACLE_CEILING := CSS_PROP_ORACLE_MAX_OURS=0
-
-check-css-property-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(CSS_DATA_DIR)/wpt/css/support,tools/css/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) $(CSS_PROP_ORACLE_CEILING) tools/oracle/run-css-property-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) $(CSS_PROP_ORACLE_CEILING) tools/oracle/run-css-property-oracle.sh --controls
-
-check-html-serialize-oracle: ## Compare the HTML serializer against html5lib's and parse5's, and show the gate fails when it should
-# The same pinned image as check-html-oracle (containers/html: html5lib 1.1 and parse5 8.0.1). The one gate,
-#
-#   tools/oracle/html_serialize_diff.py   one tree, three serializers: html5lib's, parse5's and src/html/html_serialize.c,
-#                                         at the standard's settings, over the trees of the tree-construction vectors and of
-#                                         generated and mutated documents (parsed by this library) and over trees no parser
-#                                         makes; every divergence is explained by features of the tree, verified by taking
-#                                         them out, and is a line of tools/oracle/html_serialize_divergences.txt.
-#
-# **It is then made to fail.** `run-html-serialize-oracle.sh --controls` corrupts the gate's answers and the list, breaks a
-# witness, and compiles the serializer with one rule undone 24 times (tools/oracle/HTML_SERIALIZE_ORACLE_PLANTS), and requires
-# exit 3 with a heading each time. `--control NAME` runs one. HTML_SERIALIZE_ORACLE_COUNT and HTML_SERIALIZE_ORACLE_SEED size and
-# seed the generated part (a hunt). Outside TEST_GATES, like every gate here that consults an oracle.
-check-html-serialize-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(HTML_DATA_DIR)/wpt/html/syntax/parsing/resources,tools/html/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-serialize-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-serialize-oracle.sh --controls
-
-check-html-sniff-oracle: ## Compare the HTML encoding sniffing against html5lib's and a second reading of the standard, and show the gate fails when it should
-# The same pinned image as check-html-oracle (containers/html: html5lib 1.1). The one gate,
-#
-#   tools/oracle/html_sniff_diff.py   generated documents (byte order marks, XML declarations, `<meta>` in every spelling, the edge of
-#                                     the 1024 bytes, transport labels certain and tentative, defaults) put to gtext_html_sniff_encoding(),
-#                                     to the whole parser and to the incremental one, and to html5lib's input stream (`useChardet` off).
-#                                     html_sniff_model.py is a second reading of the standard, written from its text: with html5lib's
-#                                     departures switched off it must answer as this library does on every document, and with the smallest
-#                                     set of them on, as html5lib did; the switches are the lines of tools/oracle/html_sniff_divergences.txt,
-#                                     each with a witness and a control. A disagreement no set explains, a label table that differs, an
-#                                     incremental answer that differs from the whole one fail the run.
-#
-# **It is then made to fail.** `run-html-sniff-oracle.sh --controls` corrupts the gate's answers and the list, breaks a witness, and compiles
-# the sniffer (and the decision in html_api.c) with one rule undone 22 times (tools/oracle/HTML_SNIFF_ORACLE_PLANTS), and requires exit 3 with
-# a heading each time. `--control NAME` runs one. HTML_SNIFF_ORACLE_COUNT and HTML_SNIFF_ORACLE_SEED size and seed the population (a hunt: the
-# list describes the default, 6,000 and seed 1; a chunk of 25,000 takes about a minute). Outside TEST_GATES, like every gate here that
-# consults an oracle.
-check-html-sniff-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-sniff-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-sniff-oracle.sh --controls
-
-check-html-pipeline-oracle: ## Compare the whole HTML pipeline (bytes in, tree and serialization out) against html5lib and parse5, and show the gate fails when it should
-# The same pinned image as check-html-oracle (containers/html: html5lib 1.1 and parse5 8.0.1). The one gate,
-#   tools/oracle/html_pipeline_diff.py   bytes in the encodings of the Encoding Standard (with and without a byte order mark, a `<meta>`, a transport
-#                                        label certain or tentative, a default) and fragments in random contexts, through the public API: the encoding
-#                                        decision against html5lib's, the reading of the bytes against html5lib's codec (and the standard's model), the
-#                                        tree for the bytes and for their text against both, the serializer against each reference's own, the serialization
-#                                        read again by this library and both references, and the verdict "the second tree equals the first" against parse5's.
-#                                        Every divergence of a tree is reduced to a minimal reproducer and named by what that holds; the classes are
-#                                        the lines of tools/oracle/html_pipeline_divergences.txt. About 6,000 items, a minute and a half.
-# **It is then made to fail.** `run-html-pipeline-oracle.sh --controls` corrupts the gate's answers and the list (eight ways), and compiles this library
-# with one rule undone in each layer (tools/oracle/HTML_PIPELINE_ORACLE_PLANTS: sniffing, the Encoding module, the tokenizer, the tree builder, the
-# serializer) and requires exit 3 each time; about twenty minutes. HTML_PIPELINE_ORACLE_COUNT sizes a hunt (see tools/oracle/run-html-pipeline-oracle.sh).
-check-html-pipeline-oracle: $(CONFORMANCE_LIB)
-	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,third_party/html/wpt/html/syntax/parsing/resources,tools/html/fetch.sh); \
-	$(call REQUIRE_DATA,third_party/encoding,tools/encoding/fetch.sh); \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-pipeline-oracle.sh && \
-	$(ORACLE_ENV) $(CONFORMANCE_ENV) tools/oracle/run-html-pipeline-oracle.sh --controls
-
-check-html-sanitizer-oracle: $(APP_DIR)/$(STATIC_TARGET) ## Interpret sanitizer outputs with the pinned Chromium browser
-	@set -e; \
-	runner="$(BUILD_DIR)/sanitize-html-ours"; \
-	$(CC) $(CFLAGS) $(INCLUDE) -o "$$runner" tools/oracle/sanitize_html_ours.c \
-		$(TEXTLIBRARY) $(LDFLAGS) -Wl,-rpath,"$(PREFIX)/lib/ghoti.io"; \
-	SANITIZE_OURS="$$runner" $(ORACLE_RUN) chromium -- python3 tools/oracle/sanitizer_chromium.py
 
 check-ini-git-oracle: ## Compare the git config reader against git itself
 # git config has **one** reference, unlike Desktop Entry's two, and that is the
@@ -3979,7 +2728,7 @@ conformance-all: ## Score every parser against its external corpus
 # Adding it would quietly change this target's contract from "needs this machine" to
 # "needs podman", so it sits with the oracle gates instead, where that requirement is
 # already the rule. `make conformance-ini-win32` runs it.
-conformance-all: conformance conformance-fastpath conformance-json conformance-csv conformance-xml conformance-html-tokenizer conformance-html-tree conformance-html-encoding conformance-html-serializer conformance-css-syntax conformance-json-schema-all conformance-jsonpath conformance-toml conformance-toml-next conformance-json-to-toml conformance-ini-desktop-entry conformance-ini-editorconfig conformance-ini-systemd conformance-ini-configparser
+conformance-all: conformance conformance-fastpath conformance-json conformance-csv conformance-json-schema-all conformance-jsonpath conformance-toml conformance-toml-next conformance-json-to-toml conformance-ini-desktop-entry conformance-ini-editorconfig conformance-ini-systemd conformance-ini-configparser
 
 coverage: ## Build instrumented, run the tests, and report line coverage
 # Cleans first because the object files would otherwise be reused without the

@@ -24,9 +24,7 @@ A planted defect is a text that must occur exactly once in one source file and w
 (a later commit moved the code) edits nothing, so the gate that is meant to fail on it passes: it is a gate that cannot fail. A text
 that matches twice is edited in the wrong place or refused. The plant tools refuse both when they run, but they run only in the gates
 that build and execute programs; this reads the lists and the sources and nothing else, so `make test` finds a stale anchor on the
-commit that moves the code. It covers every tab separated plant list of tools/conformance, tools/oracle, tools/encoding and tools/ini (the
-tables inside tools/*/plant-fuzz.py are tools/check-fuzz-plant-anchors.py's), and checks that the lists which name plants of other
-lists (the oracle populations) name plants that exist.
+commit that moves the code. It covers every tab separated plant list of tools/ini.
 
 --controls makes each mistake in memory (an anchor that matches nothing, one that matches twice, an edit that changes nothing, a
 name that does not exist, a plant that edits two files) and requires the check to report it.
@@ -40,42 +38,12 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-# list path, layout. Layouts: "nfoc" = name, file, old, new[, ...]; "html-serializer" = name, letter, old, new (the file is fixed);
-# "serialize-oracle" = name, old, new (fixed file). Directories under src/ that a file column may be relative to.
-SRC_DIRS = ["src/css", "src/animation", "src", "src/html", "src/markup", "src/encoding", "src/xml", "src/ini"]
+# list path, layout. The one layout, "nfoc" = name, file, old, new[, ...]. Directories under src/ that a file column may be relative to.
+SRC_DIRS = ["src", "src/ini"]
 LISTS = [
-    ("tools/conformance/CSS_ANIMATION_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_TRANSITION_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_FUNCTION_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_ATRULES_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_COLOR_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_COMPUTED_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_CONDITIONS_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_CSSOM_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_CSSOM_SCRIPT_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_PROPERTY_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_SELECTOR_CONFORMANCE_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_SELECTOR_DOM_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_SELECTOR_PLANTS", "nfoc"),
-    ("tools/conformance/CSS_VARIABLES_PLANTS", "nfoc"),
-    ("tools/conformance/HTML_SERIALIZER_PLANTS", "html-serializer"),
-    ("tools/oracle/CSS_PROPERTY_ORACLE_PLANTS", "nfoc"),
-    ("tools/oracle/CSS_STYLE_PLANTS", "nfoc"),
-    ("tools/oracle/ENCODING_ORACLE_PLANTS", "nfoc"),
-    ("tools/oracle/HTML_PIPELINE_ORACLE_PLANTS", "nfoc"),
-    ("tools/oracle/HTML_SERIALIZE_ORACLE_PLANTS", "serialize-oracle"),
-    ("tools/oracle/HTML_SNIFF_ORACLE_PLANTS", "nfoc"),
-    ("tools/encoding/UNIT_PLANTS", "nfoc"),
     ("tools/ini/INI_SWEEP_PLANTS", "nfoc"),
 ]
-SERIALIZER = "src/html/html_serialize.c"
-# lists whose runner applies the lines of one name to several files
-MULTIFILE = {"tools/conformance/CSS_COMPUTED_PLANTS", "tools/oracle/CSS_STYLE_PLANTS"}
-# lists of names: the file, and the lists whose names it may use
-NAME_LISTS = [
-    ("tools/oracle/CSS_COND_ORACLE_PLANTS", ["tools/conformance/CSS_CONDITIONS_PLANTS", "tools/conformance/CSS_ATRULES_PLANTS"]),
-    ("tools/oracle/CSS_SHEET_ORACLE_PLANTS", ["tools/conformance/CSS_SELECTOR_PLANTS"]),
-]
+MULTIFILE = set()
 
 
 def rows(text):
@@ -93,19 +61,11 @@ def unescape(s):
 
 
 def edits_of(path, old, new):
-    """The edits one line stands for: run-css-variables.sh reads its list as Python string escapes and splits a line into several
-    edits of one file at U+001F; every other runner replaces only \\n."""
-    if path.endswith("CSS_VARIABLES_PLANTS"):
-        olds = old.encode().decode("unicode_escape").split("\x1f")
-        news = new.encode().decode("unicode_escape").split("\x1f")
-        return list(zip(olds, news)) if len(olds) == len(news) else None
+    """The edits one line stands for: one, with \\n a newline."""
     return [(unescape(old), unescape(new))]
 
 
 def resolve(rel):
-    if rel == "runner:":
-        # the scoring interpreter's runner, which a plant of CSS_CSSOM_SCRIPT_PLANTS edits in a copy
-        return "tools/conformance/css_cssom_script_suite.c"
     for d in SRC_DIRS:
         if os.path.isfile(os.path.join(ROOT, d, rel)):
             return os.path.join(d, rel)
@@ -126,16 +86,6 @@ def check_list(path, layout, text, sources, problems):
             if src is None:
                 problems.append("%s: plant %s names %s, which is in none of %s" % (where, name, rel, ", ".join(SRC_DIRS)))
                 continue
-        elif layout == "html-serializer":
-            if len(f) != 4:
-                problems.append("%s: %d fields, not four" % (where, len(f)))
-                continue
-            name, old, new, src = f[0], f[2], f[3], SERIALIZER
-        else:
-            if len(f) != 3:
-                problems.append("%s: %d fields, not three" % (where, len(f)))
-                continue
-            name, old, new, src = f[0], f[1], f[2], SERIALIZER
         if src not in sources:
             sources[src] = open(os.path.join(ROOT, src), encoding="utf-8", errors="replace").read()
         pairs = edits_of(path, old, new)
@@ -157,12 +107,6 @@ def check_list(path, layout, text, sources, problems):
     return set(edits)
 
 
-def check_names(path, text, known, problems):
-    for n, f in rows(text):
-        if f[0] not in known:
-            problems.append("%s:%d: names the plant %s, which is in none of its lists" % (path, n, f[0]))
-
-
 def run(overrides=None):
     """Check every list; overrides maps a list path to replacement text (the controls). Returns the problems."""
     overrides = overrides or {}
@@ -174,14 +118,6 @@ def run(overrides=None):
         if text is None:
             text = open(os.path.join(ROOT, path), encoding="utf-8").read()
         names[path] = check_list(path, layout, text, sources, problems)
-    for path, of in NAME_LISTS:
-        text = overrides.get(path)
-        if text is None:
-            text = open(os.path.join(ROOT, path), encoding="utf-8").read()
-        known = set()
-        for o in of:
-            known |= names[o]
-        check_names(path, text, known, problems)
     return problems
 
 
@@ -194,7 +130,7 @@ def controls():
         if not run(overrides):
             failures.append(label)
 
-    first = "tools/conformance/CSS_CSSOM_PLANTS"
+    first = "tools/ini/INI_SWEEP_PLANTS"
     lines = lists[first].split("\n")
     idx = next(i for i, l in enumerate(lines) if l and not l.startswith("#"))
     f = lines[idx].split("\t")
@@ -217,19 +153,6 @@ def controls():
     other = next(l for l in lines[idx + 1:] if l and not l.startswith("#") and l.split("\t")[1] != f[1])
     h = other.split("\t"); h[0] = f[0]
     expect("one plant, two files", {first: "\n".join(lines + ["\t".join(h)])})
-    # the serializer list's old text and the serializer-oracle list's
-    for p, layout in LISTS:
-        if layout != "nfoc":
-            ls = lists[p].split("\n")
-            i = next(i for i, l in enumerate(ls) if l and not l.startswith("#"))
-            ff = ls[i].split("\t")
-            col = 2 if layout == "html-serializer" else 1
-            ff[col] = "this text is not in any source file at all"
-            expect("zero-match anchor in " + p, {p: "\n".join(ls[:i] + ["\t".join(ff)] + ls[i + 1:])})
-    # a name in an oracle list that no plant list has
-    p = "tools/oracle/CSS_COND_ORACLE_PLANTS"
-    t = open(os.path.join(ROOT, p), encoding="utf-8").read()
-    expect("unknown plant name", {p: t + "no-such-plant\trule\n"})
     return failures
 
 

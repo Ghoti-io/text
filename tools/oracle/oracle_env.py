@@ -55,11 +55,6 @@ Modes, from GHOTI_ORACLE_MODE:
 
   container  (default) run the reference in its pinned image
   host                 run this machine's own tool, and print what it is
-  inside               this process is itself running in the pinned html image (on a machine whose container
-                       engine cannot be reached from a job run in that image): the reference is run
-                       directly, the pin is asserted exactly as in container mode (the version line names the
-                       driver's SHA-256 and the packages), and only the `html` and `encoding` references exist
-                       in such an image
 
 Copyright 2026 by Corey Pennycuff
 """
@@ -94,13 +89,13 @@ class OracleUnavailable(Exception):
 # version field that has drifted from the image it names is a lie nothing else
 # would catch.
 #
-# Both probes report a *data* version rather than a tool version, because that
-# is what decides an answer here. For `python` the interpreter is printed beside
-# it - it is not the claim, but it is the thing a reader needs when two
-# interpreters carrying one UCD disagree, which is a case this library has met.
-# For `idna` the interpreter is not printed at all, and that is deliberate: the
-# comparison reads no `unicodedata` from that image, so naming one would suggest
-# a dependency the gate does not have.
+# The two Unicode probes report a *data* version rather than a tool version,
+# because that is what decides an answer there. For `python` the interpreter is
+# printed beside it - it is not the claim, but it is the thing a reader needs
+# when two interpreters carrying one UCD disagree, which is a case this library
+# has met. For `idna` the interpreter is not printed at all, and that is
+# deliberate: the comparison reads no `unicodedata` from that image, so naming
+# one would suggest a dependency the gate does not have.
 PROBE = {
     "python": (["python3", "-c",
                 "import sys, unicodedata; print('python %s, unicodedata %s'"
@@ -153,33 +148,6 @@ PROBE = {
     # because wine's implementation is what decides these answers - there is no
     # specification and no data version, and Windows itself is not here.
     "win32": (["--version"], "wine ", None),
-    # XML has **two** references in one image, libxml2 and expat, which share no
-    # code. One digest pins both, so there is one probe; the line it prints names
-    # both library versions (the ones the libraries report about themselves, which
-    # decide their answers), the Debian package versions, and the driver's own
-    # SHA-256.
-    "xml": (["xml-driver", "--version"], "libxml2 ", None),
-    # HTML has **two** references in one image, html5lib and parse5. One digest pins
-    # both, so there is one probe; the line names both package versions, the Debian
-    # interpreter packages and the SHA-256 of the two driver files.
-    "html": (["html-driver", "--version"], "html5lib ", None),
-    # CSS has **three** references in one image, tinycss2, cssparser and csstree. One digest pins all
-    # three, so there is one probe; the line names the three versions, the Debian interpreter packages and
-    # the SHA-256 of the driver sources.
-    "css": (["css-driver", "--version"], "tinycss2 ", None),
-    # The CSS property oracle: Chrome for Testing, Firefox and the two vendor drivers in one image, with one driver of ours. The line names the
-    # five versions (the pin) and the SHA-256 of the driver's files, which the gate compares with the repository's.
-    "cssprop": (["cssprop-driver", "--version"], "chrome ", None),
-    # The current stable Chrome for Testing, pinned by browser version and
-    # container digest in IMAGES.
-    "chromium": (["/opt/chrome/chrome", "--version"], "Google Chrome", None),
-    # The Encoding references are the **same image** as html's, asked a different question: Node (whose `TextDecoder` and
-    # `TextEncoder` are the Encoding Standard's API over ICU) and CPython's codecs. What decides these answers is Node's and ICU's
-    # versions, so the line names them and Python's, and the pin is that line.
-    "encoding": (["sh", "-c",
-                  "printf 'node %s, icu %s, python %s\\n' \"$(node -p process.version | sed 's/^v//')\""
-                  " \"$(node -p process.versions.icu)\" \"$(python3 -c 'import sys; print(sys.version.split()[0])')\""],
-                 "node ", None),
     "idna": (["python3", "-c",
               "import idna, idna.idnadata, idna.uts46data;"
               " print('idna %s, idnadata %s, uts46data %s'"
@@ -301,26 +269,6 @@ def _have_image(image):
 
 def ensure(name):
     """Make the reference runnable, or raise saying what is missing."""
-    if MODE == "host" and name.split("-", 1)[0] in ("html", "encoding", "css"):
-        # The HTML references are two packages at pinned versions that no host has installed together, and
-        # a differential against whatever a host has would score a different question under the same name. The Encoding
-        # references are a Node with a particular ICU and a Python, in that same image. The CSS references are three
-        # parsers at pinned versions, one of them compiled.
-        raise OracleUnavailable(
-            "the html, encoding and css references have no host mode: they exist only in the pinned image "
-            "(make oracle-images builds it)")
-    if MODE == "host" and name.split("-", 1)[0] in ("chromium", "cssprop"):
-        raise OracleUnavailable(
-            "the Chromium sanitizer and CSS property references have no host mode: they exist only in their pinned images "
-            "(make oracle-images builds it)")
-    if MODE == "inside":
-        if name.split("-", 1)[0] == "chromium" and os.path.exists("/opt/chrome/chrome"):
-            return
-        if name.split("-", 1)[0] not in ("html", "encoding") or not os.path.exists("/opt/html-oracle/DRIVER_SHA"):
-            raise OracleUnavailable(
-                "GHOTI_ORACLE_MODE=inside is for a process running in the pinned html image (/opt/html-oracle/DRIVER_SHA is not here, "
-                "or %r is not a reference of that image)" % name)
-        return
     if MODE == "host":
         binary = _probe(name, ([name], "", None))[0][0]
         if shutil.which(binary) is None:
@@ -478,7 +426,7 @@ def command(name, argv=None, scratch=None, readonly=None, env=None):
     name = ALIAS.get(name, name)
     ensure(name)
     inner = argv if argv is not None else [_probe(name, ([name],))[0][0]]
-    if MODE in ("host", "inside"):
+    if MODE == "host":
         return list(inner)
     image = runnable(name)
     guard()
@@ -633,7 +581,7 @@ def provenance(names):
     enforced; it does not tell them that the `idna` which just answered is two
     UCD releases behind the tables it was checking.
     """
-    where = "container" if MODE == "container" else "inside the pinned image" if MODE == "inside" else "host, unpinned"
+    where = "container" if MODE == "container" else "host, unpinned"
     table = pins()
     parts = []
     for name in names:
