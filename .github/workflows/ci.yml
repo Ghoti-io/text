@@ -314,13 +314,16 @@ jobs:
       # prints the headroom alongside the verdict, and says so when there is
       # more of it than the gate can usefully hold.
       #
-      # 82 against 83.1% measured on 2026-10-02: 33,282 lines, no test skipped,
-      # gcc 14 at -O0. The margin is for a machine difference rather than for
-      # slack - nothing in the instrumented run depends on an optional tool,
-      # since `make coverage` clears TEST_GATES and the oracle checks are
-      # separate targets. If this step fails at 82, that is worth reading
-      # rather than lowering: it means CI reaches meaningfully less of the
-      # library than a developer machine does.
+      # 82 against 83.6% measured on 2026-11-28, after the document modules
+      # moved to markup: 33,470 lines, GCC 16.2.0 at -O0, over the tests make
+      # test runs, none of which skips (it was 83.1% of 33,282 lines on
+      # 2026-10-02, gcc 14). The floor is the measured figure rounded down to
+      # a whole percent, less one point. The margin is for a machine
+      # difference rather than for slack - nothing in the instrumented run
+      # depends on an optional tool, since `make coverage` clears TEST_GATES
+      # and the oracle checks are separate targets. If this step fails at 82,
+      # that is worth reading rather than lowering: it means CI reaches
+      # meaningfully less of the library than a developer machine does.
       - name: Fetch the pinned data
         working-directory: text
         run: for f in tools/*/fetch.sh; do sh "$f" || exit 1; done
