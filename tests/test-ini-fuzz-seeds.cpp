@@ -32,7 +32,6 @@
  */
 
 #include <algorithm>
-#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -45,6 +44,7 @@
 
 #include <gtest/gtest.h>
 
+#include "cpu_time.h"
 #define LLVMFuzzerTestOneInput ini_writer_entry
 #include "fuzz/fuzz_ini_writer.cpp"
 #undef LLVMFuzzerTestOneInput
@@ -118,13 +118,13 @@ TEST_F(IniWriterFuzzSeeds, EverySeedHoldsEveryProperty) {
     if (f.size() > 5 && f.compare(f.size() - 5, 5, ".seed") == 0) reproducers++;
   }
   ASSERT_GE(reproducers, kMinSeeds) << "the reproducers are missing from " << dir;
-  const auto start = std::chrono::steady_clock::now();
+  const double start = test_cpu::seconds();   // processor time, not wall time (cpu_time.h)
   for (const std::string & path : files) {
     std::snprintf(g_current, sizeof g_current, "%s", path.c_str());
     const std::string data = slurp(path);
     ini_writer_entry(reinterpret_cast<const uint8_t *>(data.data()), data.size());
   }
-  const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+  const double seconds = test_cpu::seconds() - start;
   RecordProperty("replay_seconds", std::to_string(seconds));
   EXPECT_LT(seconds, 120.0) << files.size() << " seeds took " << seconds << " s";
 }

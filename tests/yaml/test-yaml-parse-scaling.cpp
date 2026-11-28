@@ -38,11 +38,11 @@
 #include <string.h>
 
 #include <algorithm>
-#include <chrono>
 #include <string>
 
 extern "C" {
 #include <ghoti.io/text/yaml.h>
+#include "../cpu_time.h"
 }
 
 namespace {
@@ -59,10 +59,10 @@ double BestParseSeconds(size_t n, size_t *depth_seen) {
 		GTEXT_YAML_Error err;
 		memset(&err, 0, sizeof(err));
 
-		const auto t0 = std::chrono::steady_clock::now();
+		const double t0 = test_cpu::seconds();   /* processor time (cpu_time.h) */
 		GTEXT_YAML_Document *parsed =
 			gtext_yaml_parse(doc.data(), doc.size(), &opts, &err);
-		const auto t1 = std::chrono::steady_clock::now();
+		const double t1 = test_cpu::seconds();
 
 		EXPECT_NE(parsed, nullptr) << (err.message ? err.message : "?");
 		gtext_yaml_error_free(&err);
@@ -80,7 +80,7 @@ double BestParseSeconds(size_t n, size_t *depth_seen) {
 		}
 		gtext_yaml_free(parsed);
 
-		best = std::min(best, std::chrono::duration<double>(t1 - t0).count());
+		best = std::min(best, t1 - t0);
 	}
 	return best;
 }

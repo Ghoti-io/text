@@ -47,12 +47,12 @@
 #include <vector>
 #include <sstream>
 #include <algorithm>
-#include <chrono>
 
 extern "C" {
 #include <ghoti.io/text/yaml.h>
 #include <ghoti.io/text/yaml/yaml_stream.h>
 #include <string.h>
+#include "../cpu_time.h"
 }
 
 namespace {
@@ -407,17 +407,15 @@ TEST(YamlChunkedFeed, ABigBlockScalarIsNotRescannedEveryFeed) {
 		gtext_yaml_reader_free(reader);
 	};
 
-	using clock = std::chrono::steady_clock;
-	const auto t0 = clock::now();
+	/* processor time (cpu_time.h): a wait for a processor is not a rescan */
+	const double t0 = test_cpu::seconds();
 	feed(0);
-	const auto t1 = clock::now();
+	const double t1 = test_cpu::seconds();
 	feed(512);
-	const auto t2 = clock::now();
+	const double t2 = test_cpu::seconds();
 
-	const double whole =
-		std::chrono::duration<double>(t1 - t0).count();
-	const double pieces =
-		std::chrono::duration<double>(t2 - t1).count();
+	const double whole = t1 - t0;
+	const double pieces = t2 - t1;
 	/* Guard the denominator: a fast machine can read the whole document in
 	 * less than the clock's resolution. */
 	const double base = std::max(whole, 1e-4);

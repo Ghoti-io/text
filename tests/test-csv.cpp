@@ -6,9 +6,9 @@
 #include <ghoti.io/text/csv.h>
 #include <gtest/gtest.h>
 #include <string.h>
-#include <chrono>
 #include <string>
 #include <vector>
+#include "cpu_time.h"
 
 // Core Types and Error Handling
 TEST(CsvCore, StatusEnum) {
@@ -12321,12 +12321,12 @@ TEST(CsvProgress, MalformedInputFailsImmediatelyRatherThanSpinning) {
 	opts.dialect.allow_comments = true;
 	opts.validate_utf8 = false;
 
-	auto start = std::chrono::steady_clock::now();
+	const double start = test_cpu::seconds();   /* processor time (cpu_time.h) */
 	GTEXT_CSV_Error err;
 	memset(&err, 0, sizeof(err));
 	GTEXT_CSV_Table *table =
 	    gtext_csv_parse_table(doc.data(), doc.size(), &opts, &err);
-	auto elapsed = std::chrono::steady_clock::now() - start;
+	const double elapsed_ms = (test_cpu::seconds() - start) * 1000.0;
 
 	EXPECT_EQ(table, nullptr);
 	EXPECT_EQ(err.code, GTEXT_CSV_E_INVALID)
@@ -12334,8 +12334,7 @@ TEST(CsvProgress, MalformedInputFailsImmediatelyRatherThanSpinning) {
 
 	// Generous by three orders of magnitude; the point is that it is not
 	// proportional to a 64 MiB counter.
-	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-	              .count(),
+	EXPECT_LT(elapsed_ms,
 	    200)
 	    << "parsing 17 bytes must not take a measurable amount of time";
 
@@ -12360,16 +12359,15 @@ TEST(CsvProgress, LongerMalformedInputIsNoSlower) {
 	opts.dialect.allow_unquoted_newlines = true;
 	opts.validate_utf8 = false;
 
-	auto start = std::chrono::steady_clock::now();
+	const double start = test_cpu::seconds();   /* processor time (cpu_time.h) */
 	GTEXT_CSV_Error err;
 	memset(&err, 0, sizeof(err));
 	GTEXT_CSV_Table *table =
 	    gtext_csv_parse_table(doc.data(), doc.size(), &opts, &err);
-	auto elapsed = std::chrono::steady_clock::now() - start;
+	const double elapsed_ms = (test_cpu::seconds() - start) * 1000.0;
 
 	EXPECT_EQ(table, nullptr);
-	EXPECT_LT(std::chrono::duration_cast<std::chrono::milliseconds>(elapsed)
-	              .count(),
+	EXPECT_LT(elapsed_ms,
 	    200);
 	if (table) {
 		gtext_csv_free_table(table);
