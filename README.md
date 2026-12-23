@@ -244,7 +244,7 @@ Text has not had its first release, so its API can still change.
 | Platform | State |
 | --- | --- |
 | Linux | The main platform, tested with every change |
-| Windows | Checked to compile with MinGW; the tests have not been run there |
+| Windows | Built with MinGW; the tests pass there, but are run less often than on Linux |
 | macOS | Has build support, but no confirmed test results |
 
 ## Working on Text
