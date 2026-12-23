@@ -821,9 +821,8 @@ GTEXT_INI_Document * gtext_ini_parse(const char * bytes, size_t len,
     gtext_ini_set_error(err, GTEXT_INI_E_INVALID, "bytes is NULL", NULL, 0, 0);
     return NULL;
   }
-  GTEXT_INI_Parse_Options effective = opts ? *opts
-                                          : gtext_ini_parse_options_default();
-  if (effective.max_total_bytes && len > effective.max_total_bytes) {
+  GTEXT_INI_Parse_Options effective = gtext_ini_parse_options_effective(opts);
+  if (len > effective.max_total_bytes) {
     gtext_ini_set_error(err, GTEXT_INI_E_LIMIT, "input exceeds max_total_bytes",
         bytes, len, 0);
     return NULL;
@@ -869,19 +868,19 @@ GTEXT_INI_Document * gtext_ini_parse(const char * bytes, size_t len,
     }
     /*
      * Parsed by the same function, once, with the option cleared and the limit
-     * spent. Recursion rather than a shared inner helper because the inner
+     * lifted. Recursion rather than a shared inner helper because the inner
      * helper would be this whole function: every rule below applies unchanged to
      * the decoded bytes, and the one thing that must not happen twice is
      * happening twice.
      *
-     * max_total_bytes is cleared because it bounds *the input*, which is what the
+     * max_total_bytes is lifted because it bounds *the input*, which is what the
      * caller handed over and what was already checked above. UTF-16 to UTF-8 can
      * grow a document - three bytes out for two in, for anything in the BMP above
      * U+07FF - and a limit re-applied here would refuse a file that was inside it.
      */
     GTEXT_INI_Parse_Options inner = effective;
     inner.decode_utf16 = false;
-    inner.max_total_bytes = 0;
+    inner.max_total_bytes = SIZE_MAX;
     inner.allocator = alloc;
     GTEXT_INI_Document * decoded_doc =
         gtext_ini_parse(decoded, decoded_len, &inner, err);

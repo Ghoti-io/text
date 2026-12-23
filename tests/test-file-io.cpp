@@ -14,7 +14,9 @@
 
 extern "C" {
 #include <ghoti.io/text/csv.h>
+#include <ghoti.io/text/ini.h>
 #include <ghoti.io/text/json.h>
+#include <ghoti.io/text/toml.h>
 #include <ghoti.io/text/yaml.h>
 #include <errno.h>
 #include <stdio.h>
@@ -496,6 +498,78 @@ TEST(FileIoGrowth, ContentSurvivesTheReallocationExactly) {
 
 	gtext_csv_free_table(t);
 	gtext_csv_error_free(&err);
+}
+
+TEST(FileIo, SizeMaxReadsAFileInEveryFormat) {
+	// SIZE_MAX is "no limit" in every module. It used to reach cutil unchanged,
+	// where `limit + 2` wrapped and every file came back as too large.
+	TempPath json("unlimited.json");
+	json.write("{}");
+	GTEXT_JSON_Parse_Options jo = gtext_json_parse_options_default();
+	jo.max_total_bytes = SIZE_MAX;
+	GTEXT_JSON_Value * j = gtext_json_parse_file(json.c_str(), &jo, nullptr);
+	EXPECT_NE(j, nullptr);
+	gtext_json_free(j);
+
+	TempPath csv("unlimited.csv");
+	csv.write("a,b\n");
+	GTEXT_CSV_Parse_Options co = gtext_csv_parse_options_default();
+	co.max_total_bytes = SIZE_MAX;
+	GTEXT_CSV_Table * c = gtext_csv_parse_file(csv.c_str(), &co, nullptr);
+	EXPECT_NE(c, nullptr);
+	gtext_csv_free_table(c);
+
+	TempPath yaml("unlimited.yaml");
+	yaml.write("a: b\n");
+	GTEXT_YAML_Parse_Options yo = gtext_yaml_parse_options_default();
+	yo.max_total_bytes = SIZE_MAX;
+	GTEXT_YAML_Document * y = gtext_yaml_parse_file(yaml.c_str(), &yo, nullptr);
+	EXPECT_NE(y, nullptr);
+	gtext_yaml_free(y);
+
+	TempPath toml("unlimited.toml");
+	toml.write("a = 1\n");
+	GTEXT_TOML_Parse_Options to = gtext_toml_parse_options_default();
+	to.max_total_bytes = SIZE_MAX;
+	GTEXT_TOML_Value * t = gtext_toml_parse_file(toml.c_str(), &to, nullptr);
+	EXPECT_NE(t, nullptr);
+	gtext_toml_free(t);
+
+	TempPath ini("unlimited.ini");
+	ini.write("[A]\nk=v\n");
+	GTEXT_INI_Parse_Options io = gtext_ini_parse_options_default();
+	io.max_total_bytes = SIZE_MAX;
+	GTEXT_INI_Document * i = gtext_ini_parse_file(ini.c_str(), &io, nullptr);
+	EXPECT_NE(i, nullptr);
+	gtext_ini_free(i);
+}
+
+TEST(FileIo, TomlAndIniFilesHaveADefaultLimit) {
+	const std::string big((size_t)64 * 1024 * 1024 + 1, '\n');
+	TempPath path("default-limit.txt");
+	path.write(big);
+
+	GTEXT_TOML_Parse_Options to = gtext_toml_parse_options_default();
+	to.max_total_bytes = 0;
+	const GTEXT_TOML_Parse_Options * toml_opts[] = {nullptr, &to};
+	for (const GTEXT_TOML_Parse_Options * opts : toml_opts) {
+		GTEXT_TOML_Error err;
+		memset(&err, 0, sizeof(err));
+		EXPECT_EQ(gtext_toml_parse_file(path.c_str(), opts, &err), nullptr);
+		EXPECT_EQ(err.code, GTEXT_TOML_E_LIMIT);
+		gtext_toml_error_free(&err);
+	}
+
+	GTEXT_INI_Parse_Options io = gtext_ini_parse_options_default();
+	io.max_total_bytes = 0;
+	const GTEXT_INI_Parse_Options * ini_opts[] = {nullptr, &io};
+	for (const GTEXT_INI_Parse_Options * opts : ini_opts) {
+		GTEXT_INI_Error err;
+		memset(&err, 0, sizeof(err));
+		EXPECT_EQ(gtext_ini_parse_file(path.c_str(), opts, &err), nullptr);
+		EXPECT_EQ(err.code, GTEXT_INI_E_LIMIT);
+		gtext_ini_error_free(&err);
+	}
 }
 
 TEST(FileIoGrowth, SizeLimitStillAppliesAcrossGrowth) {

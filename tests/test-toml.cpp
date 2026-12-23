@@ -390,10 +390,10 @@ TEST(Toml, ASnippetOfTheLineComesBack) {
   gtext_toml_error_free(nullptr);
 }
 
-TEST(Toml, MaxDepthIsEnforcedAndZeroMeansNoLimit) {
+TEST(Toml, MaxDepthIsEnforcedAndZeroMeansTheDefault) {
   std::string deep = "a = ";
-  for (int i = 0; i < 40; ++i) deep += "[";
-  for (int i = 0; i < 40; ++i) deep += "]";
+  for (int i = 0; i < 300; ++i) deep += "[";
+  for (int i = 0; i < 300; ++i) deep += "]";
   deep += "\n";
 
   GTEXT_TOML_Parse_Options opts = gtext_toml_parse_options_default();
@@ -407,6 +407,12 @@ TEST(Toml, MaxDepthIsEnforcedAndZeroMeansNoLimit) {
 
   opts.max_depth = 0;
   std::memset(&err, 0, sizeof(err));
+  EXPECT_EQ(gtext_toml_parse(deep.data(), deep.size(), &opts, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_TOML_E_DEPTH);
+  gtext_toml_error_free(&err);
+
+  opts.max_depth = SIZE_MAX;
+  std::memset(&err, 0, sizeof(err));
   GTEXT_TOML_Value * root =
       gtext_toml_parse(deep.data(), deep.size(), &opts, &err);
   EXPECT_NE(root, nullptr) << (err.message ? err.message : "");
@@ -416,7 +422,7 @@ TEST(Toml, MaxDepthIsEnforcedAndZeroMeansNoLimit) {
 
 TEST(Toml, ADocumentNestedPastAnyStackIsParsedAndFreed) {
   // The reason the value parser and the teardown both work on the heap. With
-  // max_depth at 0 a caller has asked for no limit, and the contract is that
+  // max_depth at SIZE_MAX a caller has asked for no limit, and the contract is that
   // this still does not crash - which is what the YAML module's contract
   // is too, and was not before it moved to the heap.
   const int depth = 100000;
@@ -425,7 +431,7 @@ TEST(Toml, ADocumentNestedPastAnyStackIsParsedAndFreed) {
   deep.append(depth, ']');
   deep += "\n";
   GTEXT_TOML_Parse_Options opts = gtext_toml_parse_options_default();
-  opts.max_depth = 0;
+  opts.max_depth = SIZE_MAX;
   GTEXT_TOML_Error err;
   std::memset(&err, 0, sizeof(err));
   GTEXT_TOML_Value * root =
@@ -481,6 +487,34 @@ TEST(Toml, MaxTotalBytesIsAPromise) {
   EXPECT_EQ(gtext_toml_parse(text, std::strlen(text), &opts, &err), nullptr);
   EXPECT_EQ(err.code, GTEXT_TOML_E_LIMIT);
   gtext_toml_error_free(&err);
+}
+
+TEST(Toml, ZeroTotalBytesIsTheDefaultAndSizeMaxIsNoLimit) {
+  const size_t limit = (size_t) 64 * 1024 * 1024;
+  GTEXT_TOML_Parse_Options opts = gtext_toml_parse_options_default();
+  EXPECT_EQ(opts.max_total_bytes, limit);
+  std::string text(limit + 1, ' ');
+  text[0] = '#';
+
+  GTEXT_TOML_Error err;
+  std::memset(&err, 0, sizeof(err));
+  EXPECT_EQ(gtext_toml_parse(text.data(), text.size(), nullptr, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_TOML_E_LIMIT);
+  gtext_toml_error_free(&err);
+
+  opts.max_total_bytes = 0;
+  std::memset(&err, 0, sizeof(err));
+  EXPECT_EQ(gtext_toml_parse(text.data(), text.size(), &opts, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_TOML_E_LIMIT);
+  gtext_toml_error_free(&err);
+
+  opts.max_total_bytes = SIZE_MAX;
+  std::memset(&err, 0, sizeof(err));
+  GTEXT_TOML_Value * root =
+      gtext_toml_parse(text.data(), text.size(), &opts, &err);
+  EXPECT_NE(root, nullptr) << (err.message ? err.message : "");
+  gtext_toml_error_free(&err);
+  gtext_toml_free(root);
 }
 
 TEST(Toml, ParsesAFile) {

@@ -59,6 +59,9 @@ static GTEXT_TOML_Status conv_fail(
   return code;
 }
 
+/** What a max_depth of 0 selects, in both directions. */
+#define TOML_JSON_MAX_DEPTH 256
+
 GTEXT_TOML_To_JSON_Options gtext_toml_to_json_options_default(void) {
   GTEXT_TOML_To_JSON_Options opts;
   /* A date-time converts and a non-finite float does not, and the asymmetry is
@@ -66,7 +69,7 @@ GTEXT_TOML_To_JSON_Options gtext_toml_to_json_options_default(void) {
    * JSON spelling of `nan` holds anything. */
   opts.datetime = GTEXT_TOML_JSON_DATETIME_STRING;
   opts.nonfinite = GTEXT_TOML_JSON_NONFINITE_ERROR;
-  opts.max_depth = 256;
+  opts.max_depth = TOML_JSON_MAX_DEPTH;
   return opts;
 }
 
@@ -74,7 +77,7 @@ GTEXT_TOML_From_JSON_Options gtext_toml_from_json_options_default(void) {
   GTEXT_TOML_From_JSON_Options opts;
   opts.allocator = NULL;
   opts.null_values = GTEXT_TOML_JSON_NULL_ERROR;
-  opts.max_depth = 256;
+  opts.max_depth = TOML_JSON_MAX_DEPTH;
   return opts;
 }
 
@@ -194,6 +197,7 @@ GTEXT_TOML_Status gtext_toml_to_json(const GTEXT_TOML_Value * root,
   *out_json = NULL;
   GTEXT_TOML_To_JSON_Options effective = gtext_toml_to_json_options_default();
   if (opts) effective = *opts;
+  if (!effective.max_depth) effective.max_depth = TOML_JSON_MAX_DEPTH;
 
   GTEXT_TOML_Status status = GTEXT_TOML_OK;
   if (root->type != GTEXT_TOML_TABLE && root->type != GTEXT_TOML_ARRAY) {
@@ -246,7 +250,7 @@ GTEXT_TOML_Status gtext_toml_to_json(const GTEXT_TOML_Value * root,
     frame->index++;
 
     if (child->type == GTEXT_TOML_TABLE || child->type == GTEXT_TOML_ARRAY) {
-      if (effective.max_depth && count + 1 > effective.max_depth) {
+      if (count + 1 > effective.max_depth) {
         status = conv_fail(err, GTEXT_TOML_E_DEPTH,
             "nested deeper than max_depth allows");
         break;
@@ -518,6 +522,7 @@ GTEXT_TOML_Status gtext_json_to_toml(const GTEXT_JSON_Value * json,
   GTEXT_TOML_From_JSON_Options effective =
       gtext_toml_from_json_options_default();
   if (opts) effective = *opts;
+  if (!effective.max_depth) effective.max_depth = TOML_JSON_MAX_DEPTH;
 
   /* v1.0.0: "a TOML document is a table". An array or a scalar at the top is a
    * perfectly good JSON value with no TOML document to be, which is what
@@ -576,7 +581,7 @@ GTEXT_TOML_Status gtext_json_to_toml(const GTEXT_JSON_Value * json,
 
     const GTEXT_JSON_Type type = gtext_json_typeof(child);
     if (type == GTEXT_JSON_OBJECT || type == GTEXT_JSON_ARRAY) {
-      if (effective.max_depth && count + 1 > effective.max_depth) {
+      if (count + 1 > effective.max_depth) {
         status = conv_fail(err, GTEXT_TOML_E_DEPTH,
             "nested deeper than max_depth allows");
         break;

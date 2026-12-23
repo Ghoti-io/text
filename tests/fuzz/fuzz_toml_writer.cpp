@@ -94,7 +94,7 @@ struct Bytes {
 bool values_of(const GTEXT_TOML_Value * root, std::string * out) {
   GTEXT_TOML_To_JSON_Options opts = gtext_toml_to_json_options_default();
   opts.nonfinite = GTEXT_TOML_JSON_NONFINITE_STRING;
-  opts.max_depth = 0;
+  opts.max_depth = SIZE_MAX;
   GTEXT_JSON_Value * json = nullptr;
   if (gtext_toml_to_json(root, &opts, &json, nullptr) != GTEXT_TOML_OK) {
     return false;
@@ -193,7 +193,7 @@ void must_round_trip(const GTEXT_TOML_Value * root,
   if (!write_document(root, style, spellings, &written, &status)) return;
 
   GTEXT_TOML_Parse_Options popts = gtext_toml_parse_options_default();
-  popts.max_depth = 0;
+  popts.max_depth = SIZE_MAX;
   popts.retain_comments = true;
   if (spellings) popts.version = GTEXT_TOML_VERSION_1_1_0;
   GTEXT_TOML_Error err;
@@ -380,7 +380,7 @@ void fuzz_parsed(const uint8_t * data, size_t size, uint8_t sel,
     unsigned spellings) {
   GTEXT_TOML_Parse_Options popts = gtext_toml_parse_options_default();
   popts.retain_comments = true;
-  popts.max_depth = 0;
+  popts.max_depth = SIZE_MAX;
   popts.version = (sel & 0x08) ? GTEXT_TOML_VERSION_1_1_0
                                : GTEXT_TOML_VERSION_1_0_0;
   GTEXT_TOML_Error err;

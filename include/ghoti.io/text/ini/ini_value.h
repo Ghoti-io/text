@@ -392,11 +392,9 @@ typedef struct GTEXT_INI_Interpolate_Options {
    * Largest result to build, or 0 for a **bound proportional to the input** -
    * which is not the same thing as no bound.
    *
-   * **The polarity is deliberately the opposite of
-   * ::GTEXT_INI_Parse_Options::max_total_bytes, and the reason is that here there
-   * is recursion to bound.** A parse is flat, so its count limits are policy and
-   * 0 means "no limit"; interpolation *expands*, and ::max_depth caps how deep a
-   * chain goes without capping how large it gets. `a = ${b}${b}` with `b`
+   * ::GTEXT_INI_Parse_Options::max_total_bytes does not cover this: it bounds the
+   * document, and interpolation *expands* it. ::max_depth caps how deep a chain
+   * goes without capping how large it gets. `a = ${b}${b}` with `b`
    * referring to `c` the same way doubles per hop, so ten hops is a thousandfold
    * and a megabyte of input is a gigabyte of output. `configparser` has no bound
    * at all here; a C library that copied that would have a documented
@@ -408,9 +406,9 @@ typedef struct GTEXT_INI_Interpolate_Options {
    * distinct from both interpolation refusals because it is a statement about
    * this call and not about the document.
    *
-   * Pass `SIZE_MAX` for no bound, and get `configparser`'s own behaviour. One
-   * sentinel is not being made to mean two things: 0 is the default and
-   * `SIZE_MAX` is unlimited, and no value means both.
+   * Pass `SIZE_MAX` for no bound, and get `configparser`'s own behaviour. The
+   * two sentinels mean what they mean in every parse option: 0 is the default
+   * and `SIZE_MAX` is unlimited.
    */
   size_t max_output;
   /** Allocator for the result, or NULL for the default. The same one must be

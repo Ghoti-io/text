@@ -265,12 +265,12 @@ allowed rows into the refused ones.
 | Option | Default | Meaning |
 |---|---|---|
 | `allocator` | `NULL` | Every allocation of the parse; `NULL` is `gtext_allocator_default()` |
-| `max_depth` | 256 | Nesting of arrays and inline tables; 0 for no limit |
-| `max_total_bytes` | 0 | Bytes of input, 0 for no limit; applied *while* reading a file rather than after |
+| `max_depth` | 256 | Nesting of arrays and inline tables. 0 selects the default; `SIZE_MAX` removes the limit |
+| `max_total_bytes` | 64 MiB | Bytes of input. 0 selects the default; `SIZE_MAX` removes the limit. Applied *while* reading a file rather than after |
 | `version` | `GTEXT_TOML_VERSION_1_0_0` | Which revision to read; see [The version option](#toml_version) |
 | `retain_comments` | `false` | Keep comments: as `GTEXT_TOML_EVT_COMMENT` events, and on the tree where they can be written back |
 
-`max_depth` at 0 is safe rather than merely permitted: the value parser builds
+`max_depth` at `SIZE_MAX` is safe rather than merely permitted: the value parser builds
 on an explicit stack, the teardown walks a worklist, and the writer walks two
 explicit stacks of its own, so nothing about nesting touches the C stack. A
 100,000-deep document is parsed, walked, written, read again and freed in the
@@ -592,7 +592,7 @@ does, so neither can be crashed by nesting. The limit they carry is for the
 the JSON DOM API is released at 103,125 levels and dies by 106,250 on an 8 MB
 stack (bisected, at that stack size). The default of 256 is the JSON module's own
 parse default, so a converted tree is one the JSON parser could have produced
-itself; 0 removes the limit and hands the question back to the caller.
+itself; `SIZE_MAX` removes the limit and hands the question back to the caller.
 
 ## Compliance checklist
 

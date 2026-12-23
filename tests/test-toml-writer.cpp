@@ -706,12 +706,12 @@ TEST(TomlWriter, WritesADocumentAsDeepAsTheParserAccepts) {
   document.append(depth, ']');
   document.push_back('\n');
 
-  GTEXT_TOML_Value * root = ok(document, 0);
+  GTEXT_TOML_Value * root = ok(document, SIZE_MAX);
   ASSERT_NE(root, nullptr);
   std::string written = write_ok(root);
   gtext_toml_free(root);
 
-  GTEXT_TOML_Value * again = ok(written, 0);
+  GTEXT_TOML_Value * again = ok(written, SIZE_MAX);
   ASSERT_NE(again, nullptr);
   const GTEXT_TOML_Value * node = gtext_toml_table_get(again, "a", 1);
   size_t counted = 0;

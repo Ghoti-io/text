@@ -137,7 +137,7 @@ bool values_of(const GTEXT_TOML_Value * root, std::string * out) {
   /* Strings rather than the refusing default, so that a document holding `nan`
      is compared rather than skipped. */
   opts.nonfinite = GTEXT_TOML_JSON_NONFINITE_STRING;
-  opts.max_depth = 0;
+  opts.max_depth = SIZE_MAX;
   GTEXT_JSON_Value * json = nullptr;
   if (gtext_toml_to_json(root, &opts, &json, nullptr) != GTEXT_TOML_OK) {
     return false;
@@ -253,9 +253,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   opts.version = (knobs & 0x01) ? GTEXT_TOML_VERSION_1_1_0
                                 : GTEXT_TOML_VERSION_1_0_0;
   opts.retain_comments = (knobs & 0x02) != 0;
-  /* Zero is in range on purpose: it is the setting with no limit, which the
-     explicit stacks are supposed to make safe. */
-  opts.max_depth = (knobs & 0x04) ? 0 : (size_t) ((knobs >> 3) & 0x1F);
+  /* No limit is in range on purpose: the explicit stacks are supposed to make
+     it safe. Zero is in range too, and selects the default. */
+  opts.max_depth = (knobs & 0x04) ? SIZE_MAX : (size_t) ((knobs >> 3) & 0x1F);
 
   GTEXT_TOML_Value * root = nullptr;
   const Outcome parsed = parse_document(text, len, &opts, &root);
@@ -308,7 +308,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
     std::string written;
     if (!write_document(root, style, &written)) continue;
     GTEXT_TOML_Parse_Options strict = gtext_toml_parse_options_default();
-    strict.max_depth = 0;
+    strict.max_depth = SIZE_MAX;
     strict.retain_comments = opts.retain_comments;
     GTEXT_TOML_Value * again = nullptr;
     if (!parse_document(written.data(), written.size(), &strict, &again)
@@ -335,12 +335,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t * data, size_t size) {
   if (comparable) {
     GTEXT_TOML_To_JSON_Options jopts = gtext_toml_to_json_options_default();
     jopts.nonfinite = GTEXT_TOML_JSON_NONFINITE_STRING;
-    jopts.max_depth = 0;
+    jopts.max_depth = SIZE_MAX;
     GTEXT_JSON_Value * json = nullptr;
     if (gtext_toml_to_json(root, &jopts, &json, nullptr) == GTEXT_TOML_OK) {
       GTEXT_TOML_From_JSON_Options bopts =
           gtext_toml_from_json_options_default();
-      bopts.max_depth = 0;
+      bopts.max_depth = SIZE_MAX;
       GTEXT_TOML_Value * back = nullptr;
       if (gtext_json_to_toml(json, &bopts, &back, nullptr) == GTEXT_TOML_OK) {
         std::string once;

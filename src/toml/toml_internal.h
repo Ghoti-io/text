@@ -170,7 +170,7 @@ typedef struct {
   size_t line_start; ///< Byte offset of the current line's first byte.
   const GTEXT_Allocator * alloc;
   GTEXT_TOML_Error * err; ///< May be NULL.
-  size_t max_depth;       ///< 0 for no limit.
+  size_t max_depth;       ///< Resolved: never 0, SIZE_MAX for no limit.
   /**
    * Which specification revision this parse is reading.
    *
@@ -261,6 +261,18 @@ char ** toml_comment_slot(GTEXT_TOML_Value * value, toml_comment_kind which);
 /** Replace what a slot holds with a copy of `len` bytes; NULL clears it. */
 bool toml_comment_store(const GTEXT_Allocator * alloc, char ** slot,
     const char * text, size_t len);
+
+/*--------------------------------------------------------------------------*
+ * toml_options.c
+ *--------------------------------------------------------------------------*/
+
+/**
+ * The options a parse runs with: the caller's, or the defaults for NULL, with
+ * each limit of 0 replaced by its default. One function because the parser and
+ * the file reader must agree on what 0 means.
+ */
+GTEXT_TOML_Parse_Options toml_parse_options_effective(
+    const GTEXT_TOML_Parse_Options * opts);
 
 /*--------------------------------------------------------------------------*
  * toml_lexer.c

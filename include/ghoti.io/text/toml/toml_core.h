@@ -199,18 +199,20 @@ typedef struct {
   const GTEXT_Allocator * allocator;
 
   /**
-   * Maximum nesting of arrays and inline tables, or 0 for no limit.
+   * Maximum nesting of arrays and inline tables. 0 selects the default, 256;
+   * `SIZE_MAX` removes the limit.
    *
-   * Default 256. The parser builds values on an explicit stack rather than
-   * the C stack, so a limit of 0 does not risk a crash the way it does in a
-   * recursive parser - it risks only memory. The limit is here because
-   * refusing absurd input early is cheaper than allocating for it.
+   * The parser builds values on an explicit stack rather than the C stack, so
+   * removing the limit does not risk a crash the way it does in a recursive
+   * parser - it risks only memory. The limit is here because refusing absurd
+   * input early is cheaper than allocating for it.
    */
   size_t max_depth;
 
   /**
-   * Maximum bytes of input, or 0 for no limit. Applied by the file reader
-   * while reading, so an over-large file is refused without being held.
+   * Maximum bytes of input. 0 selects the default, 64 MiB; `SIZE_MAX`
+   * removes the limit. Applied by the file reader while reading, so an
+   * over-large file is refused without being held.
    */
   size_t max_total_bytes;
 
@@ -246,8 +248,8 @@ typedef struct {
 } GTEXT_TOML_Parse_Options;
 
 /**
- * @brief The defaults: allocator NULL, max_depth 256, no byte limit, 1.0.0,
- *   comments discarded.
+ * @brief The defaults: allocator NULL, max_depth 256, max_total_bytes
+ *   64 MiB, 1.0.0, comments discarded.
  *
  * @return The defaults, by value.
  */

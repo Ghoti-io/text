@@ -1560,20 +1560,22 @@ typedef struct {
   GTEXT_INI_Dialect dialect;
 
   /**
-   * Maximum bytes of input, or 0 for no limit. Applied by the file reader
-   * while reading, so an over-large file is refused without being held.
+   * Maximum bytes of input. 0 selects the default, 64 MiB; `SIZE_MAX`
+   * removes the limit. Applied by the file reader while reading, so an
+   * over-large file is refused without being held.
    */
   size_t max_total_bytes;
 
   /**
-   * Maximum groups, or 0 for no limit. Default 0: an INI document is flat, so
-   * there is no recursion to bound and a count limit would only be a policy.
+   * Maximum groups. 0 selects the default, which is no limit of its own: an
+   * INI document is flat, so there is no recursion to bound, and
+   * ::max_total_bytes already bounds how many groups there can be.
    */
   size_t max_groups;
 
   /**
-   * Maximum entries per group, or 0 for no limit. Default 0, for the same
-   * reason as ::max_groups.
+   * Maximum entries per group. 0 selects the default, which is no limit of its
+   * own, for the same reason as ::max_groups.
    */
   size_t max_entries_per_group;
 

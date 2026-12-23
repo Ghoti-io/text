@@ -47,7 +47,7 @@ gtext_ini_free(doc);
 ```
 
 `NULL` options are gtext_ini_parse_options_default(): the Desktop Entry dialect,
-the default allocator, no limits, and **comments kept** - the one default that
+the default allocator, a 64 MiB input limit, and **comments kept** - the one default that
 differs from the TOML module's, because §3 of the specification requires a
 rewrite to preserve them.
 

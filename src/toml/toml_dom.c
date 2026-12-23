@@ -111,7 +111,7 @@ static bool free_push(const GTEXT_Allocator * alloc,
  * Release a tree without recursing.
  *
  * The C stack is not used to walk the document, so a tree nested as deeply as
- * the parse allowed can always be freed - and with max_depth at 0 that is as
+ * the parse allowed can always be freed - and with max_depth at SIZE_MAX that is as
  * deep as memory allows. `text`'s three YAML DOM walks were moved off the
  * stack for exactly this reason, taking the contract from "never crashes
  * unless you asked for no limit" to "never crashes"; a new module that starts

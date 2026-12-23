@@ -379,6 +379,34 @@ TEST(IniParse, InvalidUtf8ParsesAndFailsOnlyWhenDecoded) {
   gtext_ini_free(commented);
 }
 
+TEST(IniParse, ZeroTotalBytesIsTheDefaultAndSizeMaxIsNoLimit) {
+  const size_t limit = (size_t) 64 * 1024 * 1024;
+  GTEXT_INI_Parse_Options opts = gtext_ini_parse_options_default();
+  EXPECT_EQ(opts.max_total_bytes, limit);
+  std::string text(limit + 1, ' ');
+  text[0] = '#';
+
+  GTEXT_INI_Error err;
+  std::memset(&err, 0, sizeof(err));
+  EXPECT_EQ(gtext_ini_parse(text.data(), text.size(), nullptr, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_INI_E_LIMIT);
+  gtext_ini_error_free(&err);
+
+  opts.max_total_bytes = 0;
+  std::memset(&err, 0, sizeof(err));
+  EXPECT_EQ(gtext_ini_parse(text.data(), text.size(), &opts, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_INI_E_LIMIT);
+  gtext_ini_error_free(&err);
+
+  opts.max_total_bytes = SIZE_MAX;
+  std::memset(&err, 0, sizeof(err));
+  GTEXT_INI_Document * doc =
+      gtext_ini_parse(text.data(), text.size(), &opts, &err);
+  EXPECT_NE(doc, nullptr) << (err.message ? err.message : "");
+  gtext_ini_error_free(&err);
+  gtext_ini_free(doc);
+}
+
 TEST(IniParse, LimitsAreEnforced) {
   GTEXT_INI_Parse_Options opts = gtext_ini_parse_options_default();
   opts.max_total_bytes = 4;

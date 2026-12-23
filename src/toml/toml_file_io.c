@@ -86,8 +86,7 @@ GTEXT_TOML_Value * gtext_toml_parse_file(const char * path,
     return NULL;
   }
 
-  GTEXT_TOML_Parse_Options effective = gtext_toml_parse_options_default();
-  if (opts) effective = *opts;
+  GTEXT_TOML_Parse_Options effective = toml_parse_options_effective(opts);
 
   char * data = NULL;
   size_t len = 0;

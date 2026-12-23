@@ -150,7 +150,8 @@ typedef struct {
    *  GTEXT_TOML_JSON_NONFINITE_ERROR. */
   GTEXT_TOML_JSON_Nonfinite_Policy nonfinite;
   /**
-   * Maximum nesting to convert, or 0 for no limit. Default 256.
+   * Maximum nesting to convert. 0 selects the default, 256; `SIZE_MAX`
+   * removes the limit.
    *
    * This walk is on the heap, like every other walk in this module, so the
    * limit is not there to protect *this* code. It is there because
@@ -177,9 +178,9 @@ typedef struct {
   const GTEXT_Allocator * allocator;
   /** What to do with a JSON `null`. Default GTEXT_TOML_JSON_NULL_ERROR. */
   GTEXT_TOML_JSON_Null_Policy null_values;
-  /** Maximum nesting to convert, or 0 for no limit. Default 256, as a parse's
-   *  is; the TOML walks are all on the heap, so 0 costs memory and not a
-   *  crash. */
+  /** Maximum nesting to convert. 0 selects the default, 256, as a parse's
+   *  does; `SIZE_MAX` removes the limit. The TOML walks are all on the heap,
+   *  so removing it costs memory and not a crash. */
   size_t max_depth;
 } GTEXT_TOML_From_JSON_Options;
 

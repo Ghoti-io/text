@@ -213,9 +213,9 @@ There are more programs in [`examples/`](examples/README.md).
 - **Free an error after a failure.** `gtext_json_error_free()` and its
   counterparts release the extra detail an error can carry.
 - **Set a size limit for input you don't trust.** `max_total_bytes` in the parse
-  options is the limit. JSON and YAML default to 64 MiB and CSV to 1 GiB, but
-  TOML and INI have no limit until you set one. For YAML,
-  `gtext_yaml_parse_safe()` uses tighter limits throughout.
+  options is the limit. It defaults to 1 GiB for CSV and 64 MiB for the other
+  formats, and `SIZE_MAX` removes it. For YAML, `gtext_yaml_parse_safe()` uses
+  tighter limits throughout.
 - **Repeated names in JSON are an error by default.** The `dupkeys` option can
   keep the first, the last or all of them.
 - **`yes` is a string in YAML.** So is `0755`. Those were a boolean and a number

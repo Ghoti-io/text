@@ -543,7 +543,8 @@ typedef struct {
                            ///< 16MB)
   size_t max_container_elems; ///< Maximum array/object elements (0 = default,
                               ///< e.g. 1M)
-  size_t max_total_bytes; ///< Maximum total input size (0 = default, e.g. 64MB)
+  size_t max_total_bytes; ///< Maximum total input size (0 = default, 64
+                          ///< MiB; SIZE_MAX = no limit)
 
   // Number fidelity / representations
   bool

@@ -185,6 +185,14 @@ GTEXT_INTERNAL_API bool gtext_ini_utf16_to_utf8(const GTEXT_Allocator * alloc,
     size_t * offset);
 
 /**
+ * The options a parse runs with: the caller's, or the defaults for NULL, with a
+ * max_total_bytes of 0 replaced by its default. One function because the parser
+ * and the file reader must agree on what 0 means.
+ */
+GTEXT_INTERNAL_API GTEXT_INI_Parse_Options gtext_ini_parse_options_effective(
+    const GTEXT_INI_Parse_Options * opts);
+
+/**
  * gtext_ini_group_get() over a counted key, so a caller holding a slice of a
  * value need not copy it.
  *

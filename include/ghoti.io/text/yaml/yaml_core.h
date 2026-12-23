@@ -348,7 +348,7 @@ typedef struct {
    * its stack on the heap now, so depth costs memory rather than a frame and
    * this limit is a policy rather than a guard rail. */
   size_t max_depth;
-  size_t max_total_bytes;        ///< Maximum input size in bytes; 0 selects the default
+  size_t max_total_bytes;        ///< Maximum input size in bytes; 0 selects the default, SIZE_MAX removes the limit
   size_t max_alias_expansion;    ///< Maximum nodes produced by alias expansion; 0 selects the default
 
   /* Toggles */

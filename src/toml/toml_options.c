@@ -32,10 +32,11 @@ GTEXT_TOML_Parse_Options gtext_toml_parse_options_default(void) {
   opts.allocator = NULL;
   /* 256, as the YAML module's default is. Deep enough that no document a
    * person wrote reaches it, shallow enough that a hostile one is refused
-   * before it has allocated much. 0 means no limit and is a caller's choice to
-   * make, not a default to ship. */
+   * before it has allocated much. */
   opts.max_depth = 256;
-  opts.max_total_bytes = 0;
+  /* 64 MiB, as the JSON and YAML modules' defaults are. It was no limit, so a
+   * caller who left the options alone had no bound on hostile input. */
+  opts.max_total_bytes = (size_t) 64 * 1024 * 1024;
   /* The released specification, which is also what the oracle reads. 1.1.0 is
    * a draft; a default that tracked it would mean this module's answer to
    * "is this a TOML document" changed with somebody else's unreleased work. */
@@ -46,6 +47,17 @@ GTEXT_TOML_Parse_Options gtext_toml_parse_options_default(void) {
    * tree's comment accessors are for. */
   opts.retain_comments = false;
   return opts;
+}
+
+GTEXT_TOML_Parse_Options toml_parse_options_effective(
+    const GTEXT_TOML_Parse_Options * opts) {
+  const GTEXT_TOML_Parse_Options defaults = gtext_toml_parse_options_default();
+  GTEXT_TOML_Parse_Options effective = opts ? *opts : defaults;
+  if (!effective.max_depth) effective.max_depth = defaults.max_depth;
+  if (!effective.max_total_bytes) {
+    effective.max_total_bytes = defaults.max_total_bytes;
+  }
+  return effective;
 }
 
 GTEXT_TOML_Write_Options gtext_toml_write_options_default(void) {

@@ -479,7 +479,9 @@ GTEXT_INI_Parse_Options gtext_ini_parse_options_default(void) {
   memset(&o, 0, sizeof(o));
   o.allocator = NULL;
   o.dialect = gtext_ini_dialect_desktop_entry();
-  o.max_total_bytes = 0;
+  /* 64 MiB, as the JSON, YAML and TOML modules' defaults are. It was no limit,
+   * so a caller who left the options alone had no bound on hostile input. */
+  o.max_total_bytes = (size_t) 64 * 1024 * 1024;
   o.max_groups = 0;
   o.max_entries_per_group = 0;
   /* True, unlike the TOML module: Desktop Entry §3 requires that a rewrite
@@ -487,6 +489,16 @@ GTEXT_INI_Parse_Options gtext_ini_parse_options_default(void) {
    * not rewrite a file correctly. */
   o.retain_comments = true;
   return o;
+}
+
+GTEXT_INI_Parse_Options gtext_ini_parse_options_effective(
+    const GTEXT_INI_Parse_Options * opts) {
+  const GTEXT_INI_Parse_Options defaults = gtext_ini_parse_options_default();
+  GTEXT_INI_Parse_Options effective = opts ? *opts : defaults;
+  if (!effective.max_total_bytes) {
+    effective.max_total_bytes = defaults.max_total_bytes;
+  }
+  return effective;
 }
 
 void gtext_ini_error_free(GTEXT_INI_Error * err) {

@@ -26,7 +26,7 @@
  * this is a loop over statements with an explicit stack for the values. The
  * stack is not an optimisation: `text`'s contract is that no document crashes
  * it whatever its nesting, which a recursive-descent value parser cannot
- * promise once max_depth is 0 (the YAML module has the same contract).
+ * promise once max_depth is SIZE_MAX (the YAML module has the same contract).
  *
  * The redefinition rules are the hard part of TOML, not the grammar. They are
  * four rules and not one, they were pinned against the pinned reference rather
@@ -608,7 +608,7 @@ static bool parse_value(toml_ctx * ctx, GTEXT_TOML_Value ** root_out) {
 
       if (c == '[' || c == '{') {
         toml_mark open_at = mark_here(ctx);
-        if (ctx->max_depth && count + 1 > ctx->max_depth) {
+        if (count + 1 > ctx->max_depth) {
           toml_fail(ctx, GTEXT_TOML_E_DEPTH,
               "nested deeper than max_depth allows");
           goto done;
@@ -1173,7 +1173,7 @@ static GTEXT_TOML_Status toml_parse_core(toml_ctx * ctx,
     toml_fail(ctx, GTEXT_TOML_E_INVALID, "no input");
     return GTEXT_TOML_E_INVALID;
   }
-  if (effective->max_total_bytes && ctx->len > effective->max_total_bytes) {
+  if (ctx->len > effective->max_total_bytes) {
     toml_fail(ctx, GTEXT_TOML_E_LIMIT, "longer than max_total_bytes allows");
     return GTEXT_TOML_E_LIMIT;
   }
@@ -1254,8 +1254,7 @@ static GTEXT_TOML_Status toml_run(const char * bytes, size_t len,
   if (err) {
     memset(err, 0, sizeof(*err));
   }
-  GTEXT_TOML_Parse_Options effective = gtext_toml_parse_options_default();
-  if (opts) effective = *opts;
+  GTEXT_TOML_Parse_Options effective = toml_parse_options_effective(opts);
 
   toml_ctx ctx;
   memset(&ctx, 0, sizeof(ctx));

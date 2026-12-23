@@ -76,8 +76,7 @@ GTEXT_INI_Document * gtext_ini_parse_file(const char * path,
     gtext_ini_set_error(err, GTEXT_INI_E_INVALID, "path is NULL", NULL, 0, 0);
     return NULL;
   }
-  GTEXT_INI_Parse_Options effective = opts ? *opts
-                                          : gtext_ini_parse_options_default();
+  GTEXT_INI_Parse_Options effective = gtext_ini_parse_options_effective(opts);
   char * data = NULL;
   size_t len = 0;
   gtext_file_status fs =

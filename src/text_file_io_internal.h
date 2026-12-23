@@ -91,7 +91,8 @@ typedef enum {
  * whole class of caller mistake.
  *
  * @param path      File to read.
- * @param max_bytes Refuse anything larger, or 0 for no limit. The limit is a
+ * @param max_bytes Refuse anything larger, or SIZE_MAX for no limit. A caller
+ *                  resolves an option of 0 to its default first. The limit is a
  *                  promise rather than a truncation: an over-large file is
  *                  refused, not shortened.
  * @param alloc     Allocator for the buffer, or NULL for the default. This is

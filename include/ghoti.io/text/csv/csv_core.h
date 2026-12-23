@@ -194,7 +194,8 @@ typedef struct {
       max_field_bytes; ///< Maximum field size in bytes (0 = default, e.g. 16MB)
   size_t max_record_bytes; ///< Maximum record size in bytes (0 = default, e.g.
                            ///< 64MB)
-  size_t max_total_bytes;  ///< Maximum total input size (0 = default, e.g. 1GB)
+  size_t max_total_bytes;  ///< Maximum total input size (0 = default, 1 GiB;
+                           ///< SIZE_MAX = no limit)
 
   // Error context
   bool enable_context_snippet; ///< Generate context snippet for errors (default

@@ -75,19 +75,18 @@ opts.max_depth = 32;
 | Field | Default | Meaning |
 |---|---|---|
 | `allocator` | `NULL` | Every allocation of the parse goes through it; `NULL` means `gtext_allocator_default()` |
-| `max_depth` | 256 | Nesting of arrays and inline tables; 0 for no limit |
-| `max_total_bytes` | 0 | Bytes of input; 0 for no limit. `gtext_toml_parse_file()` applies it *while* reading, so an over-large file is refused rather than held |
+| `max_depth` | 256 | Nesting of arrays and inline tables. 0 selects the default; `SIZE_MAX` removes the limit |
+| `max_total_bytes` | 64 MiB | Bytes of input. 0 selects the default; `SIZE_MAX` removes the limit. `gtext_toml_parse_file()` applies it *while* reading, so an over-large file is refused rather than held |
 | `version` | `GTEXT_TOML_VERSION_1_0_0` | Which revision to read. `GTEXT_TOML_VERSION_1_1_0` reads the draft |
 | `retain_comments` | `false` | Keep comments: as events from `gtext_toml_read_events()`, and on the tree where the writer can put them back |
 
 Start from `gtext_toml_parse_options_default()` rather than from a zeroed
-struct: zeroed asks for no depth limit, which is a decision rather than a
-default. `version` is the one field whose zero *is* the right answer for a
-caller who did not think about it - it is the released specification - and it is
-asserted from all three routes (the constructor, a zeroed struct, a `NULL`
+struct, so that a field added later gets its default too. Today a zeroed struct
+means the same thing: a limit of 0 selects the default, and a `version` of 0 is
+the released specification. The version is asserted from all three routes (the constructor, a zeroed struct, a `NULL`
 options pointer) in `tests/test-toml-version.cpp`.
 
-`max_depth` at 0 is genuinely safe here and not merely allowed. The value
+`max_depth` at `SIZE_MAX` is genuinely safe here and not merely allowed. The value
 parser builds on an explicit stack and the teardown walks a worklist, so
 neither the parse nor the free grows the C stack with the document's nesting.
 

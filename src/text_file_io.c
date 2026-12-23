@@ -33,6 +33,7 @@
  * codes into the status each format maps onto its own.
  */
 
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -113,15 +114,17 @@ GTEXT_INTERNAL_API gtext_file_status gtext_file_read_all(const char * path,
   *out_data = NULL;
   *out_len = 0;
 
-  /* GCU_FILE_UNLIMITED is 0, which is the same "no limit" spelling this
-   * library's callers already use, so max_bytes passes straight through. */
+  /* cutil spells "no limit" 0 and this library spells it SIZE_MAX, so it is
+   * translated here. Passed through, SIZE_MAX overflowed cutil's `limit + 2`
+   * and every file was refused as too large. */
+  const size_t limit = max_bytes == SIZE_MAX ? GCU_FILE_UNLIMITED : max_bytes;
   /* GTEXT_Allocator is a typedef for GCU_Allocator, so the caller's allocator
    * is handed to cutil as it stands - there is nothing to bridge. This read
    * passed NULL here for as long as the option existed, which left the bytes of
    * the file itself outside the one promise the option makes. */
   void * data = NULL;
   GCU_File_Result result =
-      gcu_file_read(path, max_bytes, alloc, &data, out_len);
+      gcu_file_read(path, limit, alloc, &data, out_len);
   if (result != GCU_FILE_OK) {
     /* GTEXT_FILE_E_READ for an ERR_IO, because gcu_file_read() reports the
        open through errno - NOT_FOUND or ACCESS - and reaches ERR_IO from the

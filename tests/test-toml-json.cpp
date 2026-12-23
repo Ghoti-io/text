@@ -576,7 +576,7 @@ TEST(TomlJson, TheDepthLimitRefusesRatherThanBuildingATreeJsonCannotFree) {
   for (int i = 0; i < 300; ++i) deep += "]";
   deep += "\n";
   GTEXT_TOML_Parse_Options popts = gtext_toml_parse_options_default();
-  popts.max_depth = 0;
+  popts.max_depth = SIZE_MAX;
   GTEXT_TOML_Error err;
   std::memset(&err, 0, sizeof(err));
   GTEXT_TOML_Value * root =
@@ -592,7 +592,10 @@ TEST(TomlJson, TheDepthLimitRefusesRatherThanBuildingATreeJsonCannotFree) {
   EXPECT_EQ(json, nullptr);
 
   GTEXT_TOML_To_JSON_Options opts = gtext_toml_to_json_options_default();
-  opts.max_depth = 0;
+  opts.max_depth = 0; // the default again, not "no limit"
+  EXPECT_EQ(gtext_toml_to_json(root, &opts, &json, nullptr),
+      GTEXT_TOML_E_DEPTH);
+  opts.max_depth = SIZE_MAX;
   EXPECT_EQ(gtext_toml_to_json(root, &opts, &json, nullptr), GTEXT_TOML_OK);
   ASSERT_NE(json, nullptr);
   // 300 deep is far from where gtext_json_free() runs out of stack (about
@@ -603,6 +606,9 @@ TEST(TomlJson, TheDepthLimitRefusesRatherThanBuildingATreeJsonCannotFree) {
   EXPECT_EQ(gtext_json_to_toml(json, &bopts, &back, nullptr),
       GTEXT_TOML_E_DEPTH);
   bopts.max_depth = 0;
+  EXPECT_EQ(gtext_json_to_toml(json, &bopts, &back, nullptr),
+      GTEXT_TOML_E_DEPTH);
+  bopts.max_depth = SIZE_MAX;
   EXPECT_EQ(gtext_json_to_toml(json, &bopts, &back, nullptr), GTEXT_TOML_OK);
   EXPECT_NE(back, nullptr);
   gtext_toml_free(back);
@@ -649,8 +655,8 @@ TEST(TomlJson, TheOptionDefaultsAreWhatTheHeaderSays) {
   EXPECT_EQ(in.allocator, nullptr);
   EXPECT_EQ(in.null_values, GTEXT_TOML_JSON_NULL_ERROR);
   EXPECT_EQ(in.max_depth, 256u);
-  // A zeroed struct asks for the same policies and for *no* depth limit, which
-  // is the one difference and the reason to start from the constructor.
+  // A zeroed struct asks for the same policies, and its depth of 0 selects the
+  // same limit, which TheDepthLimitRefuses... shows.
   GTEXT_TOML_To_JSON_Options zeroed;
   std::memset(&zeroed, 0, sizeof(zeroed));
   EXPECT_EQ(zeroed.datetime, GTEXT_TOML_JSON_DATETIME_STRING);

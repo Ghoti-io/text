@@ -70,14 +70,14 @@ gtext_ini_error_free() documents.
 |---|---|---|
 | GTEXT_INI_Parse_Options::dialect | gtext_ini_dialect_desktop_entry() | The rules to read by |
 | GTEXT_INI_Parse_Options::allocator | `NULL` | gtext_allocator_default() |
-| GTEXT_INI_Parse_Options::max_total_bytes | 0 | No limit. Applied by the file reader while reading |
-| GTEXT_INI_Parse_Options::max_groups | 0 | No limit |
-| GTEXT_INI_Parse_Options::max_entries_per_group | 0 | No limit |
+| GTEXT_INI_Parse_Options::max_total_bytes | 64 MiB | 0 selects the default; `SIZE_MAX` removes the limit. Applied by the file reader while reading |
+| GTEXT_INI_Parse_Options::max_groups | 0 | No limit of its own |
+| GTEXT_INI_Parse_Options::max_entries_per_group | 0 | No limit of its own |
 | GTEXT_INI_Parse_Options::retain_comments | **`true`** | Comments and blank lines are kept |
 
 The two count limits default to no limit, and that is a measurement rather than
 an oversight: an INI document is flat, so there is no recursion to bound and
-nothing a count limit would make *safe* - it would only be a policy. The depth
+`max_total_bytes` already bounds how many groups and entries there can be. The depth
 limit every other parser here carries has no analogue.
 
 `retain_comments` defaults to `true`, the opposite of
