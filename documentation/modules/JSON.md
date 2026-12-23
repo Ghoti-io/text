@@ -2,7 +2,7 @@
 
 # JSON
 
-This document describes the **full‑featured JSON parsing/writing library in C** implemented in the `text` library in the `ghoti.io` family. The implementation is **cross‑platform** and prioritizes **correctness** and **spec compliance** over simplicity. It is not dependency‑free: the library requires [ghoti.io-cutil](https://github.com/Ghoti-io/cutil), [ghoti.io-chron](https://github.com/Ghoti-io/chron) and [ghoti.io-unicode](https://github.com/Ghoti-io/unicode); the first two appear in *public* headers and unicode is a link dependency only, so a consumer needs their headers to compile against this one. See the [Dependencies](README.md#dependencies) section of the README.
+This document describes the **full‑featured JSON parsing/writing library in C** implemented in the `text` library in the `ghoti.io` family. The implementation is **cross‑platform** and prioritizes **correctness** and **spec compliance** over simplicity. It is not dependency‑free: the library requires [ghoti.io-cutil](https://github.com/Ghoti-io/cutil), [ghoti.io-chron](https://github.com/Ghoti-io/chron) and [ghoti.io-unicode](https://github.com/Ghoti-io/unicode); the first two appear in *public* headers and unicode is a link dependency only, so a consumer needs their headers to compile against this one. The README says [how to build it](../../README.md#working-on-text).
 
 ---
 
