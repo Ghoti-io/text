@@ -623,7 +623,7 @@ there is none.
 `normalize_unicode` runs in the lexer, where a JSON string becomes bytes, so
 object names are normalized as well as values. `{"\u00e9":1,"e\u0301":2}` is
 one name written twice, and with the option on the default duplicate policy
-refuses it. The normalizer is `src/idna/nfc_utf8.c`, checked by
+refuses it. The normalizer is `src/nfc/nfc_utf8.c`, checked by
 `make check-nfc-oracle` against Python's `unicodedata`. It requires
 `validate_utf8`, which is on by default, and it disables `in_situ_mode` for
 strings: canonical ordering can keep the byte length and change the bytes, so

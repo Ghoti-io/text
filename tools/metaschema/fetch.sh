@@ -25,7 +25,7 @@
 # which is the rename draft-06 made and one of the three reasons draft-04 needs
 # its own reading.
 #
-# This is the opposite of what tools/idna/fetch.sh does with the UCD, and the
+# This is the opposite of what tools/ucd/fetch.sh does with the UCD, and the
 # difference is the point. The UCD versions: 17.0.0 supersedes 16.0.0, and a
 # committed copy would be a stale copy of somebody else's data. These URIs do
 # not version. The whole reference model of 2020-12 rests on each of them

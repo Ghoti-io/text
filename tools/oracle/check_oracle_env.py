@@ -16,7 +16,7 @@ milliseconds.
 must catch - because a checker whose assertion no longer reaches its subject
 reports the same clean line as one that passes. The controls that matter most
 are the last two: they are the only thing standing between "this library raised
-its UCD pin" and "its IDNA oracle quietly went back to being two releases
+its UCD pin" and "its strict oracle was quietly left a release
 behind", which is the state the whole `containers/` directory exists to leave.
 
 Copyright 2026 by Corey Pennycuff
@@ -40,7 +40,7 @@ FAILURES = []
 # The name a built-here image must carry, so that one can be told from a stock
 # one and `make oracle-clean` can find it.
 BUILT_HERE_PREFIX = "ghoti-text-oracle-"
-UCD_VERSION_FILE = os.path.join(oracle_env.ROOT, "tools", "idna",
+UCD_VERSION_FILE = os.path.join(oracle_env.ROOT, "tools", "ucd",
                                 "UCD_VERSION")
 
 
@@ -115,7 +115,7 @@ def check_images_rules_fire():
         ("a stock image with no digest",
          "python\tdocker.io/library/python:3.14-slim\tunicodedata 16.0.0\tx\n"),
         ("built here and outside the naming convention",
-         "idna\tlocalhost/some-other-image:1\tidnadata 17.0.0\tx\n"),
+         "tomlpp\tlocalhost/some-other-image:1\ttoml++ 3.4.0\tx\n"),
         ("an empty image or version field",
          "python\tdocker.io/library/python@sha256:abc\t\tx\n"),
         ("names no references at all",
@@ -171,20 +171,20 @@ def check_reference_stderr():
     """Both halves fire, and neither eats what it is not for."""
     noisy = ("Emulate Docker CLI using podman. Create /etc/containers/"
              "nodocker to quiet msg.\n"
-             "idna 3.19, idnadata 17.0.0\n"
-             "  File \"%s/tools/oracle/idna_ask.py\", line 41"
+             "python 3.14.0, unicodedata 16.0.0\n"
+             "  File \"%s/tools/oracle/nfc_ask.py\", line 41"
              % oracle_env.ROOT)
     got = oracle_env.reference_stderr(noisy)
     if "Emulate Docker CLI" in got:
         fail("reference_stderr: the engine's banner survived")
     if oracle_env.ROOT in got:
         fail("reference_stderr: an absolute path survived")
-    if "idna 3.19, idnadata 17.0.0" not in got:
+    if "python 3.14.0, unicodedata 16.0.0" not in got:
         fail("reference_stderr: it ate the reference's own output")
-    if "tools/oracle/idna_ask.py" not in got:
+    if "tools/oracle/nfc_ask.py" not in got:
         fail("reference_stderr: the relative path is not what was left")
     # The control for the control: a string with neither must come back whole.
-    plain = "idna 3.19\nTraceback (most recent call last):"
+    plain = "python 3.14.0\nTraceback (most recent call last):"
     if oracle_env.reference_stderr(plain) != plain:
         fail("reference_stderr: it changed text that has nothing to remove")
 
@@ -212,19 +212,15 @@ def pinned_ucd():
 def matched_pins(table, ucd):
     """The pins whose version field must name this library's own UCD version.
 
-    Two of the three, and for different reasons. `idna`'s is the one that
-    decides how much of the codespace the IDNA gate compares at all - a
-    reference behind the pin cannot answer for what it does not assign, and the
-    blind spot that opens is where a wrong DISALLOWED of ours passes. `python-
-    next`'s is what makes `check-nfc-oracle-strict` mean what its name says: at
-    a matching UCD a disagreement is necessarily a defect, and at any other
-    version it is a finding to be read.
+    `python-next`'s is what makes `check-nfc-oracle-strict` mean what its name
+    says: at a matching UCD a disagreement is necessarily a defect, and at any
+    other version it is a finding to be read.
 
     The gating `python` pin is deliberately not in this list. It is a released
     interpreter and is *expected* to lag; the gate prints the gap.
     """
     problems = []
-    for name in ("idna", "python-next"):
+    for name in ("python-next",):
         if name not in table:
             problems.append("%s: no pin at all, and this library's %s gate "
                             "needs one at UCD %s" % (name, name, ucd))
@@ -233,7 +229,7 @@ def matched_pins(table, ucd):
         if ucd not in said:
             problems.append(
                 "%s: IMAGES says %r, which does not name UCD %s from "
-                "tools/idna/UCD_VERSION. Raising the UCD pin without raising "
+                "tools/ucd/UCD_VERSION. Raising the UCD pin without raising "
                 "this one puts the oracle behind the tables it checks."
                 % (name, said, ucd))
     return problems
@@ -248,17 +244,15 @@ def check_matched_pins(table):
 def check_matched_pins_fire():
     """The control: a stale matched pin, and a missing one, are both caught."""
     ucd = pinned_ucd()
-    stale = {"idna": ("localhost/ghoti-text-oracle-idna:3.10",
-                      "idnadata 15.1.0", ""),
-             "python-next": ("docker.io/library/python@sha256:abc",
-                             "unicodedata %s" % ucd, "")}
+    stale = {"python-next": ("docker.io/library/python@sha256:abc",
+                             "unicodedata 15.1.0", "")}
     problems = " ".join(matched_pins(stale, ucd))
     if "does not name UCD %s" % ucd not in problems:
-        fail("control: a stale idna pin was not caught (got %r)" % problems)
+        fail("control: a stale matched pin was not caught (got %r)" % problems)
     if "no pin at all" in problems:
         fail("control: a present pin was reported missing")
     problems = " ".join(matched_pins({}, ucd))
-    if problems.count("no pin at all") != 2:
+    if problems.count("no pin at all") != 1:
         fail("control: a missing matched pin was not caught (got %r)"
              % problems)
 
@@ -458,7 +452,7 @@ def main():
             sys.stderr.write("  %s\n" % message)
         return 1
     print("oracle pins: %d references, all askable; IMAGES parses; the stderr "
-          "filter fires both ways; idna and python-next name UCD %s." % (len(table), pinned_ucd()))
+          "filter fires both ways; python-next names UCD %s." % (len(table), pinned_ucd()))
     return 0
 
 

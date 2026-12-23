@@ -381,8 +381,7 @@ typedef struct {
    *
    * Zs is asked of ghoti.io-unicode rather than written out here, because
    * that category has changed: U+180E was Zs until Unicode 6.3 moved it to
-   * Cf. `make check-ucd-pin` holds that library's UCD version and this one's
-   * IDNA pin to the same value.
+   * Cf.
    *
    * This is about the space *between* tokens. It says nothing about what may
    * appear inside a string, where JSON already allows every one of these

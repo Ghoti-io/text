@@ -30,7 +30,7 @@
  *
  * What was here before: UAX #15's recursive decomposition, the canonical
  * ordering, the blocking rule, and the composition exclusions, over 1,344
- * lines of tables generated from UnicodeData.txt by tools/idna/gen_uts46.py.
+ * lines of tables generated from UnicodeData.txt.
  * regex generated the same tables from the same file with its own generator,
  * and font would have been the third copy; the tables agreed only because
  * both happened to pin UCD 17.0.0, which nothing checked. They are one copy

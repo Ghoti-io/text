@@ -10,8 +10,7 @@ Two jobs.
 numbers. For this library that line carries the whole claim: a clean NFC
 differential against UCD 16.0.0 and one against 17.0.0 are different
 statements, and a run that does not say which it made cannot be read a week
-later. The same is true of the IDNA gate with more force, because there the
-reference's version decides how many codepoints are compared at all.
+later.
 
 **Fail closed.** With GHOTI_ORACLE_REQUIRED=1 an unreachable reference is an
 error naming what is missing. Without it the gate still declines to run - but

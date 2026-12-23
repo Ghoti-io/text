@@ -35,7 +35,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/macros.h>
-#include "../idna/nfc_utf8_internal.h"
+#include "../nfc/nfc_utf8_internal.h"
 #include "json_internal.h"
 #include "json_stream_internal.h"
 

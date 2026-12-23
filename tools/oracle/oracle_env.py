@@ -3,8 +3,8 @@
 
 The pattern is the suite-wide one; `unicode` landed it first, then `chron`,
 `font`, `compress` and `regex`. This library is
-the sixth and the last with an oracle to take it, and it had two references
-living on whatever this machine happened to have installed:
+the sixth and the last with an oracle to take it, and its first reference was
+whatever this machine happened to have installed:
 
 - **CPython's `unicodedata`**, which `check-nfc-oracle` compares NFC against.
   Debian 13 gives UCD 15.1.0 where this library pins 17.0.0, and the gate
@@ -13,12 +13,6 @@ living on whatever this machine happened to have installed:
   CPython 3.13.5 and 3.13.15 both report `unidata_version == '15.1.0'` and
   disagree about `unicodedata.decomposition()` for all 11,172 Hangul
   syllables. A UCD version is not a sufficient pin. A digest is.
-
-- **`python-idna`**, which `check-idna-oracle` compares the derived IDNA
-  property against. Debian 13 packages 3.10, whose *vendored* tables are
-  15.1.0, and no interpreter can change them - so this one needs an image
-  built here. It is also the pin with the most to gain: 3.19 carries 17.0.0
-  exactly, which retires the blind spot that gate used to print.
 
 `command(name)` returns the argv prefix that runs a reference, which is either
 this machine's own tool or a `docker run` into an image pinned in
@@ -35,13 +29,13 @@ Three properties, in the order they matter:
      abstract here.
 
   2. **It says which instrument answered.** `provenance()` returns the line
-     every gate prints above its numbers. For both references here the *data*
+     every gate prints above its numbers. For the Unicode reference the *data*
      version is the claim rather than the tool's own release, which is why the
      version field of IMAGES is a UCD and is checked rather than trusted.
 
   3. **Paths mean the same thing on both sides.** The repository is mounted at
      its own host path, so a path a caller already built resolves unchanged -
-     including the pinned UCD under `third_party/`, which both references read.
+     including the pinned UCD under `third_party/`.
 
 **Where this library departs from its siblings.** `unicode` relaxes
 `check_pin()` in host mode because every image it names is a stock one;
@@ -49,7 +43,7 @@ Three properties, in the order they matter:
 `regex`, this library has both kinds, so it follows `regex`: host mode reports
 rather than asserts, and names the pin it is not. The escape hatch is for a
 machine with no container engine, and that is exactly the machine whose
-`python3` and `idna` are not the pinned ones.
+`python3` is not the pinned one.
 
 Modes, from GHOTI_ORACLE_MODE:
 
@@ -93,9 +87,7 @@ class OracleUnavailable(Exception):
 # because that is what decides an answer there. For `python` the interpreter is
 # printed beside it - it is not the claim, but it is the thing a reader needs
 # when two interpreters carrying one UCD disagree, which is a case this library
-# has met. For `idna` the interpreter is not printed at all, and that is
-# deliberate: the comparison reads no `unicodedata` from that image, so naming
-# one would suggest a dependency the gate does not have.
+# has met.
 PROBE = {
     "python": (["python3", "-c",
                 "import sys, unicodedata; print('python %s, unicodedata %s'"
@@ -148,12 +140,6 @@ PROBE = {
     # because wine's implementation is what decides these answers - there is no
     # specification and no data version, and Windows itself is not here.
     "win32": (["--version"], "wine ", None),
-    "idna": (["python3", "-c",
-              "import idna, idna.idnadata, idna.uts46data;"
-              " print('idna %s, idnadata %s, uts46data %s'"
-              " % (idna.__version__, idna.idnadata.__version__,"
-              " idna.uts46data.__version__))"],
-             "idnadata ", None),
 }
 
 
@@ -475,7 +461,7 @@ def check_pin(name):
 
     Container mode asserts. Host mode reports, because the escape hatch exists
     for a machine with no container engine, and that machine is exactly the one
-    whose `python3` and `idna` are not the pinned ones - an assertion there
+    whose `python3` is not the pinned one - an assertion there
     would close the hatch for everybody it is for. What host mode does instead
     is name the pin it is not; see `provenance()`.
     """
@@ -578,8 +564,8 @@ def provenance(names):
 
     In host mode the pin is printed beside the answer wherever the two differ.
     A line that says only `host, unpinned` tells a reader that no pin was
-    enforced; it does not tell them that the `idna` which just answered is two
-    UCD releases behind the tables it was checking.
+    enforced; it does not tell them that the `python3` which just answered is
+    two UCD releases behind the tables it was checking.
     """
     where = "container" if MODE == "container" else "host, unpinned"
     table = pins()

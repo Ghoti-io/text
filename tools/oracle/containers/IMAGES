@@ -42,7 +42,7 @@
 python	docker.io/library/python:3.14-slim@sha256:7bf6c3111fe094f8ee1a1cbcdc63c4cfb345b0e3df42d5aa9a90b3b4b022ab6d	unicodedata 16.0.0	NFC, and which codepoints the reference assigns
 
 # A second CPython, not a replacement. UCD 17.0.0, an exact match with
-# tools/idna/UCD_VERSION, which takes the same population to 3,596,802 compared
+# tools/ucd/UCD_VERSION, which takes the same population to 3,596,802 compared
 # and 814,730 skipped - and those 814,730 are structural rather than skew: they
 # are codepoints 17.0.0 does not assign either, so no reference reaches them and
 # this gate cannot pass 81.5% by any pin.
@@ -123,31 +123,6 @@ configparser	docker.io/library/python:3.14-slim@sha256:7bf6c3111fe094f8ee1a1cbcd
 # tools/oracle/toml_1_1_diff.py is where that list lives, by name, rather than
 # here where it could drift from the code that uses it.
 tomlpp	localhost/ghoti-text-oracle-tomlpp:3.4.0	toml++ 3.4.0	TOML v1.0.0 plus its own unreleased set, four of which are v1.1.0's
-
-# python-idna, and the one pin here that changes a verdict rather than only
-# making it reproducible.
-#
-# **Built here, not pulled, and the tables are why.** `idna` vendors its own
-# generated UCD data, so `idna.idnadata.__version__` is a property of the
-# package: no interpreter, container or otherwise, can move it. Debian 13
-# packages 3.10, whose tables are 15.1.0, and that gap *is* the 925-codepoint
-# blind spot check-idna-oracle used to print - codepoints this library assigns,
-# the reference does not, and both call DISALLOWED, so a DISALLOWED of ours that
-# should have been PVALID agreed with the reference's ignorance and passed.
-#
-# 3.19 is not the newest release. It is the one whose tables are 17.0.0, an
-# exact match for tools/idna/UCD_VERSION, and the match is the point: at a
-# matching version that blind spot has no members. 3.20 carries 18.0.0 and is
-# the obvious `idna-next`, deliberately not added yet - a reference *ahead* of
-# the pin inverts the skew rather than removing it, and the bucket it needs
-# ("the oracle assigns it and we do not") does not exist in the differential.
-# That is the next piece of work, not a line in this file.
-#
-# Being built here, the pin is not a digest - two builds of one Dockerfile are
-# not two copies of one image. What is pinned is everything the build reads: the
-# base by digest and the wheel by the SHA-256 PyPI publishes for it, with
-# --require-hashes so that pip refuses anything else. See containers/idna/.
-idna	localhost/ghoti-text-oracle-idna:3.19	idnadata 17.0.0	The IDNA2008 derived property, and UTS #46's mapping table
 
 # The Desktop Entry references, **both of them, in one built-here image**.
 #

@@ -10707,6 +10707,13 @@ TEST(JsonSchemaFormat, AddressesAndNames) {
 	EXPECT_TRUE(format_accepts("hostname", "\"www.example.com\""));
 	EXPECT_FALSE(format_accepts("hostname", "\"-a-host-name-that-starts-with--\""));
 	EXPECT_FALSE(format_accepts("hostname", "\"www.example.com.\""));
+	// An A-label is decoded, and only idn-hostname takes a label in Unicode.
+	EXPECT_TRUE(format_accepts("hostname", "\"xn--bcher-kva.example\""));
+	EXPECT_FALSE(format_accepts("hostname", "\"xn--X\""));
+	EXPECT_FALSE(format_accepts("hostname", "\"b\xC3\xBC" "cher.example\""));
+	EXPECT_TRUE(format_accepts("idn-hostname", "\"b\xC3\xBC" "cher.example\""));
+	// U+0BBE, a Tamil vowel sign, is a mark and cannot come first.
+	EXPECT_FALSE(format_accepts("idn-hostname", "\"\xE0\xAE\xBE\xE0\xAE\x95\""));
 
 	EXPECT_TRUE(format_accepts("uuid", "\"2eb8aa08-aa98-11ea-b4aa-73b441d16380\""));
 	EXPECT_FALSE(format_accepts("uuid", "\"2eb8aa08-aa98-11ea-b4aa\""));

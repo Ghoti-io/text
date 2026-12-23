@@ -22,9 +22,9 @@ for f in tools/*/fetch.sh; do
 	echo "== $f"
 	sh "$f" > "$R/fetch-$(basename "$(dirname "$f")").log" 2>&1 || { echo "FETCH FAILED"; tail -5 "$R/fetch-$(basename "$(dirname "$f")").log"; exit 1; }
 done
-# The two gates that ask a reference parser in a container (idna and nfc oracles) cannot run in a container: they need docker, which the job
-# does not have; the host runs them. Every other gate runs.
-make -j8 test PREFIX="$PREFIX" TEST_GATES='$(filter-out check-idna-oracle check-nfc-oracle,$(ALL_TEST_GATES))' > "$R/make-test.log" 2>&1
+# The gate that asks a reference in a container (the nfc oracle) cannot run in a container: it needs docker, which the job
+# does not have; the host runs it. Every other gate runs.
+make -j8 test PREFIX="$PREFIX" TEST_GATES='$(filter-out check-nfc-oracle,$(ALL_TEST_GATES))' > "$R/make-test.log" 2>&1
 rc=$?
 echo "make test exit $rc"
 tail -40 "$R/make-test.log"

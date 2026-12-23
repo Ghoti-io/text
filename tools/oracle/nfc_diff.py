@@ -2,7 +2,7 @@
 """Compare this library's NFC against a pinned CPython's, over everything.
 
 The normalisation is ghoti.io-unicode's, reached through the thin adapter in
-src/idna/nfc.c. It can be wrong in ways nothing else here notices: a
+src/nfc/nfc.c. It can be wrong in ways nothing else here notices: a
 composition exclusion missed, the canonical ordering made unstable, the "not
 blocked from the starter" test written as a plain comparison - each of those
 produces a normaliser that is right about almost every string and wrong about a
@@ -68,7 +68,7 @@ MAX_CODEPOINT = 0x10FFFF
 
 # What the pinned UCD's data implies about the size of the comparison, so that
 # a smaller run is a failure rather than a quieter success. Raising
-# tools/idna/UCD_VERSION lands here deliberately: re-measure, add the row, and
+# tools/ucd/UCD_VERSION lands here deliberately: re-measure, add the row, and
 # the diff of this dict is the record of what the new release added.
 #
 #   marks      non-zero Canonical_Combining_Class in UnicodeData.txt
@@ -97,7 +97,7 @@ DRIVER = r"""
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include "idna/nfc_internal.h"
+#include "nfc/nfc_internal.h"
 
 int main(void) {
   char line[4096];
@@ -369,7 +369,7 @@ def main():
             and not os.environ.get("GHOTI_ORACLE_REPLAY")):
         build_driver(root, None)
         return 0
-    version = open(os.path.join(root, "tools", "idna", "UCD_VERSION"),
+    version = open(os.path.join(root, "tools", "ucd", "UCD_VERSION"),
                    encoding="utf-8").read().strip()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--version", default=version)
@@ -380,7 +380,7 @@ def main():
     ucd = args.ucd or os.path.join(root, "third_party", "ucd", args.version)
 
     if not os.path.isdir(ucd):
-        sys.exit("no %s; run tools/idna/fetch.sh" % ucd)
+        sys.exit("no %s; run tools/ucd/fetch.sh" % ucd)
 
     expected = EXPECTED.get(args.version)
     if expected is None:

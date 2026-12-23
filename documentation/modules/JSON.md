@@ -611,10 +611,9 @@ is 4,979 bytes; every compiler in use here accepts more, and the alternative
 was a pedantic diagnostic switched off in the one file where somebody else's
 document decides whether the limit is met.
 
-This is the opposite of what the IDNA tables do with the Unicode Character
-Database, and the difference is the point. The UCD versions: 17.0.0
-supersedes 16.0.0, and a committed copy would be a stale copy of somebody
-else's data, so only the *derivation* is committed and the data is fetched.
+The Unicode Character Database is treated the other way round, and the
+difference is the point. It versions: 17.0.0 supersedes 16.0.0, and a
+committed copy would be a stale copy of somebody else's data, so it is fetched.
 These URIs do not version. The whole reference model of 2020-12 rests on each
 of them naming one fixed document forever, so there is nothing to fall behind
 - and the alternative to embedding them is a validator that opens a
@@ -676,54 +675,26 @@ listed anywhere in this library.
 
 The two specifications stay layered rather than merged: UTS #46 says what a
 name *becomes*, and RFC 5892 still says what is valid, because 2020-12
-section 7.3.4.3 defines the format by RFC 5890. That layering is also why the
-two data sets may be different Unicode versions without the answer depending
-on which - only the characters the mapping table *changes* are taken from it.
+section 7.3.4.3 defines the format by RFC 5890.
 
-### The tables, and what checks them
+### Where the Unicode data comes from
 
-Two generated files under `src/idna/tables/`, both committed so that a build
-needs neither the network nor Python:
+This library has no Unicode tables. The host-name rules are
+`guni_idna2008_is_hostname()` of
+[ghoti.io-unicode](https://github.com/Ghoti-io/unicode), which checks its
+tables against another implementation and its processing against the Unicode
+Consortium's conformance file. Normalization and the character properties come
+from there too. Two gates watch the way this library uses them:
 
-- `idna_tables.c`, the RFC 5892 derived property, from
-  `tools/idna/gen_tables.py`;
-- `uts46_tables.c`, the characters UTS #46's mapping step changes, from
-  `tools/idna/gen_uts46.py`.
-
-There were four. `nfc_tables.c` - the combining classes, canonical
-decompositions and composition pairs - and the narrow Script, Joining_Type,
-Bidi_Class and virama tables inside `idna_tables.c` were about 2,600 lines of
-UCD data that [ghoti.io-unicode](https://github.com/Ghoti-io/unicode) now holds
-for the whole suite. What is still generated here is what Unicode does not
-define: RFC 5892's derived property, and UTS #46's mapping table, which is not
-part of the UCD and versions on its own schedule.
-
-The UCD version is pinned in `tools/idna/UCD_VERSION` and the mapping table's
-in `tools/idna/IDNA_MAPPING_VERSION`. The mapping table is not part of the UCD,
-so the two stay separate pins even when they name the same release. Both are
-17.0.0.
-
-Four gates:
-
-- `make check-idna-tables` regenerates and diffs, so a committed table cannot
-  drift from the generator that is supposed to produce it;
-- `make check-idna-oracle` compares the derived property against python-idna's
-  - a different author's reading of the same RFC - and this library's reading
-  of the mapping table against python-idna's, *on the version python-idna was
-  built from*, so that a genuine change between table versions is not reported
-  as a finding;
-- `make check-nfc-oracle` compares the normalisation this library reaches
+- `make check-nfc-oracle` compares the normalization this library reaches
   through `ghoti.io-unicode` against CPython's, over three and a half million
   sequences: every codepoint alone, every starter-and-mark pair,
   starter-and-two-marks across the combining classes, and Hangul in every
-  combination. A wrong normaliser is right about almost every string, which is
-  exactly why it needs an oracle rather than a test suite. `unicode` runs its
-  own, larger oracle; this one asks the question through the call path `text`
-  actually uses, which is the part a migration can break;
+  combination. A wrong normalizer is right about almost every string, which is
+  exactly why it needs an oracle rather than a test suite;
 - `make check-ucd-pin` fails if the `unicode` this build linked was generated
-  from a different UCD version than `tools/idna/UCD_VERSION` names. Two
-  versions in one library would mean JSON5 names and IDNA validity disagreeing
-  about which characters exist.
+  from a different UCD version than `tools/ucd/UCD_VERSION` names, which is the
+  one the oracle's questions are made from.
 
 `pattern` and `patternProperties` are implemented, but only against a
 regular-expression engine the caller supplies through

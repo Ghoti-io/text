@@ -30,10 +30,8 @@ leak-*
 timeout-*
 oom-*
 
-# Third-party data the generators read; the generated tables are committed,
-# the data they came from is not (tools/idna/fetch.sh).
+# Third-party data the gates read (tools/ucd/fetch.sh and its neighbors).
 third_party
 
-# Python bytecode from the generators; tools/oracle/idna_diff.py imports them,
-# and importing is what writes these.
+# Python bytecode.
 __pycache__

@@ -32,8 +32,8 @@
  * oracle keeps its short compile line.
  */
 
-#ifndef GHOTI_IO_GTEXT_SRC_IDNA_NFC_UTF8_INTERNAL_H
-#define GHOTI_IO_GTEXT_SRC_IDNA_NFC_UTF8_INTERNAL_H
+#ifndef GHOTI_IO_GTEXT_SRC_NFC_NFC_UTF8_INTERNAL_H
+#define GHOTI_IO_GTEXT_SRC_NFC_NFC_UTF8_INTERNAL_H
 
 #include <stddef.h>
 #include <stdint.h>
@@ -75,4 +75,4 @@ GTEXT_INTERNAL_API int gtext_nfc_utf8(const GTEXT_Allocator * alloc,
 }
 #endif
 
-#endif // GHOTI_IO_GTEXT_SRC_IDNA_NFC_UTF8_INTERNAL_H
+#endif // GHOTI_IO_GTEXT_SRC_NFC_NFC_UTF8_INTERNAL_H

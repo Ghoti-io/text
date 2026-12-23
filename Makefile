@@ -342,12 +342,8 @@ LDFLAGS += $(CHRON_LIBS)
 # same tables from the same files with a second generator, and font would have
 # been the third - three copies of one dataset with three version pins that
 # nothing compared.  unicode holds one copy, one pin and one generator, and
-# every property here is read from it.
-#
-# What did not move: IDNA2008's derived property and UTS #46's mapping, in
-# src/idna/tables/.  Those are Unicode standards about host names rather than
-# character data, and this is their only consumer (unicode's design.md §15
-# decision 4).
+# every property here is read from it.  So are the host-name rules of IDNA2008
+# and UTS #46, which JSON Schema's `hostname` formats ask.
 #
 # The graph stays a DAG: cutil -> unicode -> text.
 UNICODE_PC ?= ghoti.io-unicode$(BRANCH)
@@ -589,14 +585,14 @@ TEXTLIBRARY := -Wl,--whole-archive $(APP_DIR)/$(STATIC_TARGET) -Wl,--no-whole-ar
 ALL_TEST_GATES := check-symbols check-arch-flags check-allocators check-allocator-callees check-headers \
 	check-fuzz-harnesses \
 	check-oracle-env \
-	check-idna-tables check-idna-oracle check-nfc-oracle check-ucd-pin \
+	check-nfc-oracle check-ucd-pin \
 	check-metaschema check-plant-anchors check-size-shifts check-sanitizer-build
 TEST_GATES ?= $(ALL_TEST_GATES)
 
 # Four of those gates used to exit 0 when they could not run: three printed
 # "skipped (no python3 ...)" and four printed "skipped (no third_party/...)".
 # Nothing under third_party/ is tracked - it is gitignored and arrives through
-# tools/idna/fetch.sh and tools/metaschema/fetch.sh - so the absent case is not
+# tools/ucd/fetch.sh and tools/metaschema/fetch.sh - so the absent case is not
 # a rare machine, it is **every clone**, and `make test` reported success with
 # half its gates having compared nothing.
 #
@@ -972,7 +968,7 @@ $(foreach pair,$(TEST_PAIRS),$(eval $(call tsan-test-executable-rule,$(word 1,$(
 # General commands
 .PHONY: clean cloc docs docs-pdf examples help coverage fuzz fuzz-clean check-symbols check-allocators check-allocator-callees check-windows-cross check-headers check-oracle-env check-fuzz-harnesses check-plant-anchors check-size-shifts
 .PHONY: conformance conformance-all conformance-roundtrip conformance-fastpath conformance-json conformance-json-to-toml conformance-csv conformance-json-schema conformance-json-schema-all conformance-jsonpath conformance-toml conformance-toml-next conformance-ini-desktop-entry conformance-ini-editorconfig conformance-ini-systemd conformance-ini-configparser conformance-ini-win32
-.PHONY: check-idna-tables check-idna-oracle check-nfc-oracle check-nfc-oracle-strict check-ucd-pin check-metaschema check-ini-sweep-plants
+.PHONY: check-nfc-oracle check-nfc-oracle-strict check-ucd-pin check-metaschema check-ini-sweep-plants
 .PHONY: oracle-images oracle-version oracle-clean check-toml-oracle check-toml-1-1-oracle check-ini-oracle check-ini-git-oracle check-ini-editorconfig-oracle check-ini-systemd-oracle check-ini-configparser-oracle check-ini-win32-oracle check-ini-win32-encoding-oracle check-ini-win32-authored-oracle
 # Release build commands
 .PHONY: all install test test-quiet test-valgrind test-valgrind-quiet test-watch uninstall watch
@@ -1082,7 +1078,7 @@ ALLOCATOR_CLEAN_SOURCES := \
 	src/allocator.c \
 	src/text_file_io.c \
 	src/text_number.c \
-	src/idna/nfc_utf8.c \
+	src/nfc/nfc_utf8.c \
 	src/yaml/json_to_yaml.c \
 	src/yaml/reader.c \
 	src/yaml/scanner.c \
@@ -2108,15 +2104,9 @@ conformance-toml-next: $(CONFORMANCE_LIB)
 	@$(ORACLE_ENV) $(CONFORMANCE_ENV) TOML_SUITE_VERSION=1.1.0 \
 		TOML_MIN=100 tools/conformance/run-toml.sh
 
-UCD_VERSION := $(shell cat tools/idna/UCD_VERSION 2>/dev/null)
+UCD_VERSION := $(shell cat tools/ucd/UCD_VERSION 2>/dev/null)
 UCD_DIR := third_party/ucd/$(UCD_VERSION)
-IDNA_TABLES := src/idna/tables
-# UTS #46's mapping table is not part of the UCD and is published on its own
-# schedule, so it has its own pin. Both pins are 17.0.0. They answer different
-# questions; tools/idna/fetch.sh says why at length.
 COMMA := ,
-IDNA_MAPPING_VERSION := $(shell cat tools/idna/IDNA_MAPPING_VERSION 2>/dev/null)
-IDNA_MAPPING_DIR := third_party/idna/$(IDNA_MAPPING_VERSION)
 METASCHEMA_DIR := third_party/json-schema
 METASCHEMA_SRC := src/json/metaschema
 
@@ -2127,11 +2117,9 @@ METASCHEMA_SRC := src/json/metaschema
 # no committed copy left to drift.
 #
 # The hazard that replaces it is a version skew.  Two UCD versions are now in
-# play - the one this library pins for IDNA's own tables, in
-# tools/idna/UCD_VERSION, and the one the unicode library was generated from -
-# and a JSON5 document whose names are decided by one while IDNA's validity is
-# decided by the other is a library that disagrees with itself about which
-# characters exist.
+# play - the one in tools/ucd/UCD_VERSION, whose data check-nfc-oracle makes
+# its questions from, and the one the unicode library was generated from - and
+# the oracle has to ask about the characters the library knows.
 #
 # This gate asks the **linked library**, because a pin file says what a
 # repository intends and a build can still have resolved an older unicode from
@@ -2152,55 +2140,19 @@ check-ucd-pin: $(APP_DIR)/$(TARGET)
 	if [ "$$theirs" != "$(UCD_VERSION)" ]; then \
 		printf "\033[0;31m\n### Two UCD versions in one library ###\033[0m\n" >&2; \
 		printf "ghoti.io-unicode was generated from UCD %s\n" "$$theirs" >&2; \
-		printf "tools/idna/UCD_VERSION pins %s\n" "$(UCD_VERSION)" >&2; \
-		printf "\nJSON5 names and JSON5 whitespace are decided by the first; IDNA2008\n" >&2; \
-		printf "validity and UTS #46 mapping by the second. Move this library's pin\n" >&2; \
-		printf "and regenerate (tools/idna/fetch.sh && tools/idna/gen_tables.py &&\n" >&2; \
-		printf "tools/idna/gen_uts46.py), or build against a unicode that matches.\n" >&2; \
+		printf "tools/ucd/UCD_VERSION pins %s\n" "$(UCD_VERSION)" >&2; \
+		printf "\nThe library answers from the first; check-nfc-oracle takes its\n" >&2; \
+		printf "questions from the second. Move this library's pin and run\n" >&2; \
+		printf "tools/ucd/fetch.sh, or build against a unicode that matches.\n" >&2; \
 		exit 1; \
 	fi; \
-	printf "\033[0;32mOne UCD version: ghoti.io-unicode and tools/idna/UCD_VERSION both say $$theirs.\033[0m\n"
-
-check-idna-tables: ## Fail if the committed IDNA tables are not what the generator produces
-	@$(REQUIRE_PYTHON3); \
-	if ! python3 tools/idna/test_gen.py >/dev/null 2>&1; then \
-		printf "\033[0;31m\n### The IDNA generator's own tests fail ###\033[0m\n" >&2; \
-		python3 tools/idna/test_gen.py >&2 || true; \
-		exit 1; \
-	fi; \
-	$(call REQUIRE_DATA,$(UCD_DIR),tools/idna/fetch.sh); \
-	tmp=$$(mktemp -d) || exit 1; \
-	trap 'rm -rf "$$tmp"' EXIT; \
-	mkdir -p "$$tmp/out"; \
-	cp $(IDNA_TABLES)/tables_internal.h "$$tmp/out/"; \
-	if ! python3 tools/idna/gen_tables.py --out "$$tmp/out" >/dev/null 2>"$$tmp/err"; then \
-		printf "\033[0;31m\n### The IDNA generator failed ###\033[0m\n" >&2; \
-		cat "$$tmp/err" >&2; \
-		exit 1; \
-	fi; \
-	$(call REQUIRE_DATA,$(IDNA_MAPPING_DIR),tools/idna/fetch.sh); \
-	if ! python3 tools/idna/gen_uts46.py --out "$$tmp/out" >/dev/null 2>"$$tmp/err"; then \
-		printf "\033[0;31m\n### The UTS #46 generator failed ###\033[0m\n" >&2; \
-		cat "$$tmp/err" >&2; \
-		exit 1; \
-	fi; \
-	if ! diff -ru $(IDNA_TABLES) "$$tmp/out" >"$$tmp/diff" 2>&1; then \
-		printf "\033[0;31m\n### The committed IDNA tables are stale ###\033[0m\n" >&2; \
-		head -40 "$$tmp/diff" >&2; \
-		printf "\nThe table under $(IDNA_TABLES) is committed so that a build needs\n" >&2; \
-		printf "neither the network nor Python, which means it can drift from the\n" >&2; \
-		printf "generator that is supposed to produce it. Regenerate with:\n" >&2; \
-		printf "  tools/idna/gen_tables.py\n" >&2; \
-		exit 1; \
-	fi; \
-	printf "\033[0;32mIDNA tables are byte-identical to the generators' output (UCD $(UCD_VERSION), IDNA mapping $(IDNA_MAPPING_VERSION)).\033[0m\n"
+	printf "\033[0;32mOne UCD version: ghoti.io-unicode and tools/ucd/UCD_VERSION both say $$theirs.\033[0m\n"
 
 # ---------------------------------------------------------------------------
 # Oracles
 #
-# Both references this library compares against used to be "whatever is
-# installed": CPython's unicodedata for NFC, and python-idna for the derived
-# IDNA property. tools/oracle/ pins them - see containers/IMAGES for what each
+# The references this library compares against used to be "whatever is
+# installed". tools/oracle/ pins them - see containers/IMAGES for what each
 # one is and why that version - and every gate below reaches its reference
 # through tools/oracle/oracle_run.py, which resolves the pin, prints what
 # answered, and fails rather than skipping when GHOTI_ORACLE_REQUIRED=1.
@@ -2218,7 +2170,7 @@ ORACLE_ENGINE ?= $(if $(GHOTI_CONTAINER_ENGINE),$(GHOTI_CONTAINER_ENGINE),docker
 # reference it reached was two Unicode releases from the tables it was checking.
 #
 #   make test ORACLE_MODE=host       this machine's own tools, printed as unpinned
-#   make check-idna-oracle ORACLE_REQUIRED=0   decline loudly, exit 0
+#   make check-nfc-oracle ORACLE_REQUIRED=0   decline loudly, exit 0
 #
 # GHOTI_ORACLE_GATE carries the target name so that an unreachable reference
 # prints the same per-gate opt-out as a missing python3 or a missing UCD.
@@ -2245,10 +2197,9 @@ check-ini-sweep-plants: $(CONFORMANCE_LIB)
 check-oracle-env: ## Fail if the oracle pin table or the code reading it has rotted
 # In TEST_GATES, unlike every gate that consults an oracle, because it needs no
 # engine, no reference and no build - only the committed table and the module
-# that parses it. It is also the only thing that ties the oracle pins to
-# tools/idna/UCD_VERSION: raising the UCD pin without raising the idna pin puts
-# the reference back behind the tables it checks, which is the state that gate
-# spent today climbing out of.
+# that parses it. It is also the only thing that ties the python-next pin to
+# tools/ucd/UCD_VERSION: raising the UCD pin without raising that one puts the
+# strict reference behind the library it checks.
 	@$(REQUIRE_PYTHON3); \
 	python3 tools/oracle/check_oracle_env.py
 
@@ -2257,11 +2208,9 @@ oracle-version: ## Resolve every oracle pin and print what answered
 	python3 tools/oracle/oracle_env.py
 
 oracle-images: ## Build the oracle images that are made here rather than pulled
-# Two references need building rather than pulling. `python-idna` vendors its own
-# UCD tables, so the version of the package *is* the version of the data and no
-# stock image carries the one this library needs; `toml++` is a single header with
-# a compile-time switch, and no image carries that either. The stock CPython
-# images are pulled on demand by oracle_env.py.
+# `toml++`, for one, is a single header with a compile-time switch, and no stock
+# image carries it. The stock CPython images are pulled on demand by
+# oracle_env.py.
 #
 # The tag comes from containers/IMAGES, which is the same place oracle_env.py
 # reads it, so an image built here cannot be tagged with a version the pin does
@@ -2286,32 +2235,6 @@ oracle-clean: ## Remove the oracle images built here, leaving the pulled ones
 	@$(ORACLE_ENGINE) images --format '{{.Repository}}:{{.Tag}}' \
 		| grep '^localhost/ghoti-text-oracle-' \
 		| xargs -r $(ORACLE_ENGINE) rmi
-
-check-idna-oracle: ## Compare the derived IDNA property against a pinned independent implementation
-# The one gate here whose pin changed an answer rather than only making it
-# reproducible. python-idna vendors its own generated tables, so the package
-# version *is* the data version and no interpreter could have moved it: Debian
-# packages 3.10, whose tables are UCD 15.1.0 against this library's 17.0.0, and
-# that gap was 925 codepoints this library assigns, the reference does not, and
-# both call DISALLOWED - so a DISALLOWED of ours that should have been PVALID
-# agreed with the reference's ignorance and passed. Against the pinned 3.19,
-# whose tables are 17.0.0, the comparison covers all 299,382 assigned codepoints
-# and that bucket has no members.
-#
-# The host `import idna` check is gone because it asked the wrong question. Any
-# idna satisfied it; what this gate needs is one whose tables are the pinned
-# UCD, and oracle_env.py is what can tell the difference.
-# The build container records this gate and does not start its reference.
-# install.sh runs the recorded line on the host.
-check-idna-oracle:
-	@set -e; \
-	if [ -n "$$GHOTI_BUILD_CONTAINER" ]; then \
-		printf '%s\n' 'text check-idna-oracle' >> "$$GHOTI_ORACLE_GATES"; \
-	else \
-		$(REQUIRE_PYTHON3); \
-		$(call REQUIRE_DATA,$(UCD_DIR),tools/idna/fetch.sh); \
-		$(ORACLE_RUN) idna -- python3 tools/oracle/idna_diff.py; \
-	fi
 
 check-nfc-oracle: ## Compare this library's NFC against a pinned CPython's, over every sequence
 # CPython's unicodedata is a normaliser written by other people from the same
@@ -2343,7 +2266,7 @@ endif
 		printf '%s\n' 'text check-nfc-oracle' >> "$$GHOTI_ORACLE_GATES"; \
 	else \
 		$(REQUIRE_PYTHON3); \
-		$(call REQUIRE_DATA,$(UCD_DIR),tools/idna/fetch.sh); \
+		$(call REQUIRE_DATA,$(UCD_DIR),tools/ucd/fetch.sh); \
 		LD_LIBRARY_PATH="$(LIB_INSTALL_PATH)/$(SUITE)$${LD_LIBRARY_PATH:+:$$LD_LIBRARY_PATH}" \
 		UNICODE_PC="$(UNICODE_PC)" ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
 			$(ORACLE_RUN) python -- python3 tools/oracle/nfc_diff.py; \
@@ -2363,7 +2286,7 @@ check-nfc-oracle-strict: ## The NFC oracle against a UCD-matched CPython, where 
 # converge; until then this is the one to run by hand after touching NFC.
 check-nfc-oracle-strict: $(APP_DIR)/$(STATIC_TARGET) | $(APP_DIR)/$(TARGET)
 	@$(REQUIRE_PYTHON3); \
-	$(call REQUIRE_DATA,$(UCD_DIR),tools/idna/fetch.sh); \
+	$(call REQUIRE_DATA,$(UCD_DIR),tools/ucd/fetch.sh); \
 	ARCHIVE="$(APP_DIR)/$(STATIC_TARGET)" \
 		GHOTI_ORACLE_ALIAS=python=python-next \
 		$(ORACLE_RUN) python -- python3 tools/oracle/nfc_diff.py --strict

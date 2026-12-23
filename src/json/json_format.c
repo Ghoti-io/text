@@ -44,10 +44,10 @@
  */
 
 #include <ghoti.io/chron/chron.h>
+#include <ghoti.io/unicode/idna.h>
 #include <stdbool.h>
 #include <string.h>
 
-#include "../idna/idna_internal.h"
 #include "json_internal.h"
 
 /*
@@ -91,12 +91,9 @@ static bool json_format_is_subdelim(char c) {
  * rooted form with a trailing dot is not accepted, which is the reading the
  * suite takes - the empty root label is an empty label.
  *
- * A label beginning "xn--" is an A-label, and checking one properly means
- * decoding the punycode and applying IDNA2008 to what comes out. That needs
- * Unicode tables this library does not carry, so such a label is checked as
- * the LDH label it also is and no further. It is the one place where this
- * function is weaker than the name suggests, and it is said here rather than
- * left to be discovered.
+ * This is the domain of an `email`. RFC 5321 asks for letters, digits and
+ * hyphens, so a label beginning "xn--" is checked as the LDH label it is and
+ * is not decoded. The `hostname` format does decode it.
  */
 static bool json_format_hostname(const char * s, size_t len) {
   if (len == 0 || len > 253) {
@@ -852,10 +849,10 @@ GTEXT_INTERNAL_API int json_format_check(
     /* Not the LDH rule alone: 2020-12 section 7.3.3 defines `hostname` as
      * RFC 1123 section 2.1 *including* names produced by Punycode, so an
      * `xn--` label has to be decoded and checked like any other. */
-    return gtext_idna_hostname_valid(value, value_len, 0);
+    return guni_idna2008_is_hostname(value, value_len, false);
   }
   if (JSON_FORMAT_IS("idn-hostname")) {
-    return gtext_idna_hostname_valid(value, value_len, 1);
+    return guni_idna2008_is_hostname(value, value_len, true);
   }
   if (JSON_FORMAT_IS("ipv4")) {
     return json_format_ipv4(value, value_len);

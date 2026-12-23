@@ -24,8 +24,8 @@
  * Unicode normalisation form C, internal to the library.
  */
 
-#ifndef GHOTI_IO_GTEXT_SRC_IDNA_NFC_INTERNAL_H
-#define GHOTI_IO_GTEXT_SRC_IDNA_NFC_INTERNAL_H
+#ifndef GHOTI_IO_GTEXT_SRC_NFC_NFC_INTERNAL_H
+#define GHOTI_IO_GTEXT_SRC_NFC_NFC_INTERNAL_H
 
 #include <ghoti.io/text/macros.h>
 #include <stddef.h>
@@ -58,4 +58,4 @@ GTEXT_INTERNAL_API int gtext_nfc(const uint32_t * in, size_t len,
 }
 #endif
 
-#endif // GHOTI_IO_GTEXT_SRC_IDNA_NFC_INTERNAL_H
+#endif // GHOTI_IO_GTEXT_SRC_NFC_NFC_INTERNAL_H
