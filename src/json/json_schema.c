@@ -27,6 +27,7 @@
 #include <math.h>
 #include <limits.h>
 #include <stdio.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,6 +38,7 @@
 #include <ghoti.io/text/json/json_dom.h>
 #include <ghoti.io/text/json/json_pointer.h>
 #include <ghoti.io/text/json/json_schema.h>
+#include "../text_index_internal.h"
 #include "metaschema/metaschema_internal.h"
 
 /*
@@ -3715,6 +3717,8 @@ static size_t json_schema_string_length(const char * bytes, size_t byte_len) {
   return characters;
 }
 
+typedef struct json_schema_memo json_schema_memo;
+
 /*
  * The chain of schema resources validation has passed through.
  *
@@ -3731,6 +3735,7 @@ static size_t json_schema_string_length(const char * bytes, size_t byte_len) {
 typedef struct json_schema_scope {
   const struct json_schema_scope * parent;
   size_t resource_slot;
+  json_schema_memo * memo; /* one for the whole validation */
 } json_schema_scope;
 
 /*
@@ -3818,16 +3823,9 @@ static GTEXT_JSON_Status json_schema_validate_depth(
     int depth, json_schema_eval * eval,
     const json_schema_scope * scope, GTEXT_JSON_Error * err);
 
-/*
- * Kept so the existing call sites read the same.  Every recursive call goes
- * through the depth-carrying form: a schema like {"$ref":"#"} consumes no
- * instance as it recurses, so instance depth is not a bound.
- */
 static GTEXT_JSON_Status json_schema_validate_node(
     const json_schema_node * node, const GTEXT_JSON_Value * instance,
-    GTEXT_JSON_Error * err) {
-  return json_schema_validate_depth(node, instance, 0, NULL, NULL, err);
-}
+    GTEXT_JSON_Error * err);
 
 /*
  * Apply `unevaluatedItems` and `unevaluatedProperties` to what is left.
@@ -3964,6 +3962,7 @@ static GTEXT_JSON_Status json_schema_validate_scoped(
       && (!outer || outer->resource_slot != node->resource_slot)) {
     pushed.parent = outer;
     pushed.resource_slot = node->resource_slot;
+    pushed.memo = outer ? outer->memo : NULL;
     scope = &pushed;
   }
 
@@ -4046,6 +4045,221 @@ static GTEXT_JSON_Status json_schema_validate_inplace(
   return status;
 }
 
+/*
+ * What a "$ref" has already answered.
+ *
+ * A reference is the only way one schema node is reached twice for the same
+ * instance, and a schema that reaches it twice at each level of a recursion -
+ * two "oneOf" branches that both descend into "a" - asked the same question
+ * 2^depth times: a quarter of a second at depth 20, doubling with each level.
+ *
+ * Nothing is remembered until a validation has followed this many references,
+ * so an ordinary one allocates nothing for it.
+ */
+#define JSON_SCHEMA_MEMO_AFTER 4096
+/* Distinct resources in a dynamic scope beyond which an answer is not kept. */
+#define JSON_SCHEMA_MEMO_SCOPE 32
+
+typedef struct {
+  unsigned char * marks; /* what was evaluated, or NULL */
+  const char * message;
+  const void * failed_at;
+  GTEXT_JSON_Status status;
+  int depth;    /* how deep an unfinished one was asked */
+  int finished; /* zero while the question is still being answered */
+} json_schema_memo_entry;
+
+struct json_schema_memo {
+  gtext_index index;
+  json_schema_memo_entry * entries;
+  size_t count;
+  size_t capacity;
+  size_t followed;
+  const GTEXT_Allocator * alloc;
+};
+
+typedef struct {
+  const void * node;
+  const void * instance;
+  size_t slots[JSON_SCHEMA_MEMO_SCOPE];
+} json_schema_memo_key;
+
+/*
+ * The question: this schema, this instance, under this dynamic scope - which
+ * matters only in the order resources were first entered, since a
+ * "$dynamicRef" takes the outermost. Returns the key's length, or 0.
+ */
+static size_t json_schema_memo_question(json_schema_memo_key * key,
+    const json_schema_node * node, const GTEXT_JSON_Value * instance,
+    const json_schema_scope * scope) {
+  size_t count = 0;
+  key->node = node;
+  key->instance = instance;
+  for (const json_schema_scope * s = scope; s; s = s->parent) {
+    if (s->resource_slot == 0) {
+      continue;
+    }
+    size_t at = 0;
+    while (at < count && key->slots[at] != s->resource_slot) {
+      at++;
+    }
+    if (at < count) {
+      /* Entered further out as well, which is where it counts. */
+      memmove(&key->slots[at], &key->slots[at + 1],
+          (count - at - 1) * sizeof(key->slots[0]));
+      count--;
+    }
+    if (count == JSON_SCHEMA_MEMO_SCOPE) {
+      return 0;
+    }
+    key->slots[count++] = s->resource_slot;
+  }
+  return offsetof(json_schema_memo_key, slots) + count * sizeof(key->slots[0]);
+}
+
+static void json_schema_memo_free(json_schema_memo * memo) {
+  for (size_t i = 0; i < memo->count; i++) {
+    gtext_allocator_free(memo->alloc, memo->entries[i].marks);
+  }
+  gtext_allocator_free(memo->alloc, memo->entries);
+  gtext_index_clear(&memo->index);
+}
+
+static GTEXT_JSON_Status json_schema_memo_oom(GTEXT_JSON_Error * err) {
+  if (err) {
+    *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_OOM,
+        .message = "Out of memory remembering a reference"};
+  }
+  return GTEXT_JSON_E_OOM;
+}
+
+/* json_schema_validate_inplace() for a reference's target, asked once. */
+static GTEXT_JSON_Status json_schema_validate_ref(
+    const json_schema_node * node, const GTEXT_JSON_Value * instance,
+    int depth, json_schema_eval * eval,
+    const json_schema_scope * scope, GTEXT_JSON_Error * err) {
+  json_schema_memo * memo = scope ? scope->memo : NULL;
+  json_schema_memo_key key;
+  size_t len = 0;
+  if (memo && node && instance) {
+    if (memo->followed < JSON_SCHEMA_MEMO_AFTER) {
+      memo->followed++;
+    }
+    else {
+      len = json_schema_memo_question(&key, node, instance, scope);
+    }
+  }
+  if (!len) {
+    return json_schema_validate_inplace(
+        node, instance, depth, eval, scope, err);
+  }
+
+  const int wants_marks = eval && eval->marks;
+  bool inserted = false;
+  if (memo->count == memo->capacity) {
+    size_t capacity = memo->capacity ? memo->capacity * 2 : 64;
+    json_schema_memo_entry * grown =
+        (json_schema_memo_entry *)gtext_allocator_realloc(
+            memo->alloc, memo->entries, capacity * sizeof(*grown));
+    if (!grown) {
+      return json_schema_memo_oom(err);
+    }
+    memo->entries = grown;
+    memo->capacity = capacity;
+  }
+  size_t * slot = gtext_index_put(
+      &memo->index, NULL, &key, len, memo->count, &inserted);
+  if (!slot) {
+    return json_schema_memo_oom(err);
+  }
+  const size_t at = *slot;
+  if (inserted) {
+    memset(&memo->entries[at], 0, sizeof(memo->entries[at]));
+    memo->entries[at].depth = depth;
+    memo->count++;
+  }
+  else {
+    json_schema_memo_entry * known = &memo->entries[at];
+    if (!known->finished) {
+      /* The same question is being asked in answering it, with nothing
+       * consumed: it has no bottom, which the depth limit would find. */
+      if (err) {
+        *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_DEPTH,
+            .message = "Schema validation nested too deeply"};
+      }
+      return GTEXT_JSON_E_DEPTH;
+    }
+    /* Deeper than before, what could not be finished still cannot be. */
+    if ((json_schema_decided(known->status) || depth >= known->depth)
+        && (known->status != GTEXT_JSON_OK || !wants_marks || known->marks)) {
+      if (known->status == GTEXT_JSON_OK) {
+        if (wants_marks) {
+          const json_schema_eval kept = {known->marks, eval->count, NULL};
+          json_schema_eval_merge(eval, &kept);
+        }
+      }
+      else if (err) {
+        *err = (GTEXT_JSON_Error){
+            .code = known->status, .message = known->message};
+        err->schema_instance = known->failed_at;
+      }
+      return known->status;
+    }
+    known->finished = 0;
+    known->depth = depth;
+  }
+
+  json_schema_eval sub = {NULL, 0, NULL};
+  if (wants_marks
+      && json_schema_eval_init(&sub, instance, eval->alloc) != GTEXT_JSON_OK) {
+    return json_schema_memo_oom(err);
+  }
+  GTEXT_JSON_Error own = {0};
+  GTEXT_JSON_Error * out = err ? err : &own;
+  const GTEXT_JSON_Status status = json_schema_validate_depth(
+      node, instance, depth, wants_marks ? &sub : NULL, scope, out);
+
+  /* The array can have moved while the answer was found. */
+  json_schema_memo_entry * entry = &memo->entries[at];
+  entry->status = status;
+  entry->message = out->message;
+  entry->failed_at = out->schema_instance;
+  entry->finished = status != GTEXT_JSON_E_OOM;
+  if (status == GTEXT_JSON_OK && wants_marks) {
+    json_schema_eval_merge(eval, &sub);
+    gtext_allocator_free(memo->alloc, entry->marks);
+    entry->marks = sub.marks;
+    sub.marks = NULL;
+  }
+  if (wants_marks) {
+    json_schema_eval_clear(&sub);
+  }
+  if (!err) {
+    gtext_json_error_free(&own);
+  }
+  return status;
+}
+
+/*
+ * Kept so the existing call sites read the same.  Every recursive call goes
+ * through the depth-carrying form: a schema like {"$ref":"#"} consumes no
+ * instance as it recurses, so instance depth is not a bound.
+ */
+static GTEXT_JSON_Status json_schema_validate_node(
+    const json_schema_node * node, const GTEXT_JSON_Value * instance,
+    GTEXT_JSON_Error * err) {
+  json_schema_memo memo = {0};
+  memo.alloc = node && node->owner && node->owner->ctx
+      ? node->owner->ctx->alloc
+      : NULL;
+  gtext_index_init(&memo.index, memo.alloc);
+  const json_schema_scope outermost = {NULL, 0, &memo};
+  const GTEXT_JSON_Status status =
+      json_schema_validate_depth(node, instance, 0, NULL, &outermost, err);
+  json_schema_memo_free(&memo);
+  return status;
+}
+
 static GTEXT_JSON_Status json_schema_validate_body(
     const json_schema_node * node, const GTEXT_JSON_Value * instance,
     int depth, json_schema_eval * eval,
@@ -4101,7 +4315,7 @@ static GTEXT_JSON_Status json_schema_validate_body(
       }
     }
     if (target) {
-      GTEXT_JSON_Status status = json_schema_validate_inplace(
+      GTEXT_JSON_Status status = json_schema_validate_ref(
           target, instance, depth + 1, eval, scope, err);
       if (status != GTEXT_JSON_OK) {
         return status;
@@ -4112,7 +4326,7 @@ static GTEXT_JSON_Status json_schema_validate_body(
   // other keywords and all of them apply, which is what happens here: the
   // reference is checked and then the rest of this node continues.
   else if (node->ref_target) {
-    GTEXT_JSON_Status status = json_schema_validate_inplace(
+    GTEXT_JSON_Status status = json_schema_validate_ref(
         node->ref_target, instance, depth + 1, eval, scope, err);
     if (status != GTEXT_JSON_OK) {
       return status;

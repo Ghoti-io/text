@@ -55,7 +55,8 @@
  *
  * **The filter's recursion is the query's, not the document's.** The
  * expression parser and evaluator recurse over the expression tree, whose
- * depth is however many parentheses the caller wrote. Everything that walks the
+ * nesting is limited because a query may arrive as data, and the work an
+ * evaluation may do is limited for the same reason. Everything that walks the
  * *document* - the descendant collector, and deep equality for `==` between two
  * structured values - uses an explicit stack instead, because that depth is the
  * document's.
@@ -194,10 +195,16 @@ typedef struct json_path_segment {
   size_t selector_count;
 } json_path_segment;
 
+/* Each descendant segment can select every node under every node selected so
+ * far, and a filter runs its queries for every candidate, so a short query over
+ * a small document can ask for more than any host has. */
+#define JSON_PATH_DEFAULT_MAX_WORK ((size_t)16 * 1024 * 1024)
+
 struct GTEXT_JSON_Path {
   const GTEXT_Allocator * alloc;
   json_path_segment * segments;
   size_t segment_count;
+  size_t max_work;
 };
 
 /* ======================================================================
@@ -211,6 +218,7 @@ typedef struct {
   const GTEXT_Allocator * alloc;
   GTEXT_JSON_Status status;
   const char * message;
+  unsigned depth; /* filters, parentheses and functions open */
 } json_path_parser;
 
 static bool json_path_bracket(json_path_parser * p, json_path_segment * seg);
@@ -222,6 +230,10 @@ static void json_path_free_comparable(
     const GTEXT_Allocator * alloc, json_path_comparable * c);
 static void json_path_free_segments(const GTEXT_Allocator * alloc,
     json_path_segment * segments, size_t count);
+
+static bool json_path_enter(json_path_parser * p);
+static void json_path_free_segment(
+    const GTEXT_Allocator * alloc, json_path_segment * segment);
 
 static void json_path_fail(json_path_parser * p, GTEXT_JSON_Status status,
     const char * message) {
@@ -568,10 +580,10 @@ static bool json_path_selector_parse(
  * The filter expression parser
  *
  * Straight recursive descent over 2.3.5's grammar, with "||" lowest, then
- * "&&", then "!" and the comparisons. The recursion here is bounded by the
- * *query text*, not by the document, so it is the C stack's - a query with a
- * thousand nested parentheses is a thousand frames, and a query is written by
- * the caller rather than arriving as data.
+ * "&&", then "!" and the comparisons. A query may arrive as data, so what
+ * nests - filters, parentheses, function arguments - is limited, and a chain
+ * of "||" or "&&", which has no such limit, is built as a balanced tree so
+ * that neither evaluating nor freeing it recurses once per term.
  * ---------------------------------------------------------------------- */
 
 /* The segments of a query inside a filter, and whether they are all singular.
@@ -613,7 +625,7 @@ static bool json_path_filter_query(json_path_parser * p, json_path_query * out) 
           p->alloc, out->segments, grown_capacity * sizeof(json_path_segment));
       if (!grown) {
         json_path_fail(p, GTEXT_JSON_E_OOM, "out of memory");
-        return false;
+        goto failed;
       }
       out->segments = grown;
       capacity = grown_capacity;
@@ -638,12 +650,8 @@ static bool json_path_filter_query(json_path_parser * p, json_path_query * out) 
       }
     }
     if (!ok) {
-      for (size_t j = 0; j < seg->selector_count; j++) {
-        gtext_allocator_free(p->alloc, seg->selectors[j].name);
-        json_path_free_expr(p->alloc, seg->selectors[j].filter);
-      }
-      gtext_allocator_free(p->alloc, seg->selectors);
-      return false;
+      json_path_free_segment(p->alloc, seg);
+      goto failed;
     }
 
     /* Singular means one selector, and that selector a name or an index, and
@@ -656,6 +664,12 @@ static bool json_path_filter_query(json_path_parser * p, json_path_query * out) 
     out->segment_count++;
   }
   return true;
+
+failed:
+  json_path_free_segments(p->alloc, out->segments, out->segment_count);
+  out->segments = NULL;
+  out->segment_count = 0;
+  return false;
 }
 
 /* A JSON number as a literal (2.3.5.1 number). */
@@ -785,7 +799,20 @@ static bool json_path_is_value_argument(const json_path_comparable * arg) {
 
 /* function-expr. The five standard functions. A name that is not one of them
  * is not a well-formed query: 2.4.1 requires the name to be registered. */
+static bool json_path_function_parse(
+    json_path_parser * p, json_path_comparable * out);
+
 static bool json_path_function(json_path_parser * p, json_path_comparable * out) {
+  if (!json_path_enter(p)) {
+    return false;
+  }
+  const bool ok = json_path_function_parse(p, out);
+  p->depth--;
+  return ok;
+}
+
+static bool json_path_function_parse(
+    json_path_parser * p, json_path_comparable * out) {
   const size_t start = p->at;
   while (!json_path_at_end(p)
       && ((p->text[p->at] >= 'a' && p->text[p->at] <= 'z')
@@ -1125,64 +1152,95 @@ static json_path_expr * json_path_basic(json_path_parser * p) {
   return not_expr;
 }
 
-static json_path_expr * json_path_logical_and(json_path_parser * p) {
-  json_path_expr * left = json_path_basic(p);
-  if (!left) {
+/* How deeply a filter may nest. */
+#define JSON_PATH_MAX_NESTING 256
+
+static bool json_path_enter(json_path_parser * p) {
+  if (p->depth >= JSON_PATH_MAX_NESTING) {
+    json_path_fail(p, GTEXT_JSON_E_LIMIT, "the query nests too deeply");
+    return false;
+  }
+  p->depth++;
+  return true;
+}
+
+/* A chain of one operator, kept as a counter in binary: parts[i] is NULL or a
+ * balanced tree of 2^i terms. The terms stay in order, so "||" and "&&" still
+ * stop at the first one that decides. */
+#define JSON_PATH_CHAIN_PARTS 64
+
+static json_path_expr * json_path_join(json_path_parser * p,
+    json_path_expr_kind kind, json_path_expr * left, json_path_expr * right) {
+  json_path_expr * both = json_path_new_expr(p, kind);
+  if (!both) {
+    json_path_free_expr(p->alloc, left);
+    json_path_free_expr(p->alloc, right);
     return NULL;
   }
+  both->left = left;
+  both->right = right;
+  return both;
+}
+
+static json_path_expr * json_path_chain(json_path_parser * p,
+    json_path_expr_kind kind, const char * op,
+    json_path_expr * (*term)(json_path_parser *)) {
+  json_path_expr * parts[JSON_PATH_CHAIN_PARTS] = {NULL};
+  json_path_expr * whole = NULL;
   for (;;) {
+    json_path_expr * next = term(p);
+    if (!next) {
+      goto failed;
+    }
+    size_t i = 0;
+    for (; parts[i]; i++) {
+      next = json_path_join(p, kind, parts[i], next);
+      parts[i] = NULL;
+      if (!next) {
+        goto failed;
+      }
+    }
+    parts[i] = next;
     const size_t before = p->at;
     json_path_skip_space(p);
-    if (!json_path_word(p, "&&")) {
+    if (!json_path_word(p, op)) {
       p->at = before;
-      return left;
+      break;
     }
     json_path_skip_space(p);
-    json_path_expr * right = json_path_basic(p);
-    if (!right) {
-      json_path_free_expr(p->alloc, left);
-      return NULL;
-    }
-    json_path_expr * both = json_path_new_expr(p, JSON_PATH_EXPR_AND);
-    if (!both) {
-      json_path_free_expr(p->alloc, left);
-      json_path_free_expr(p->alloc, right);
-      return NULL;
-    }
-    both->left = left;
-    both->right = right;
-    left = both;
   }
+  for (size_t i = 0; i < JSON_PATH_CHAIN_PARTS; i++) {
+    if (!parts[i]) {
+      continue;
+    }
+    json_path_expr * part = parts[i];
+    parts[i] = NULL;
+    whole = whole ? json_path_join(p, kind, part, whole) : part;
+    if (!whole) {
+      goto failed;
+    }
+  }
+  return whole;
+
+failed:
+  for (size_t i = 0; i < JSON_PATH_CHAIN_PARTS; i++) {
+    json_path_free_expr(p->alloc, parts[i]);
+  }
+  return NULL;
+}
+
+static json_path_expr * json_path_logical_and(json_path_parser * p) {
+  return json_path_chain(p, JSON_PATH_EXPR_AND, "&&", json_path_basic);
 }
 
 static json_path_expr * json_path_logical_or(json_path_parser * p) {
-  json_path_expr * left = json_path_logical_and(p);
-  if (!left) {
+  if (!json_path_enter(p)) {
     return NULL;
   }
-  for (;;) {
-    const size_t before = p->at;
-    json_path_skip_space(p);
-    if (!json_path_word(p, "||")) {
-      p->at = before;
-      return left;
-    }
-    json_path_skip_space(p);
-    json_path_expr * right = json_path_logical_and(p);
-    if (!right) {
-      json_path_free_expr(p->alloc, left);
-      return NULL;
-    }
-    json_path_expr * either = json_path_new_expr(p, JSON_PATH_EXPR_OR);
-    if (!either) {
-      json_path_free_expr(p->alloc, left);
-      json_path_free_expr(p->alloc, right);
-      return NULL;
-    }
-    either->left = left;
-    either->right = right;
-    left = either;
-  }
+  json_path_expr * expr =
+      json_path_chain(p, JSON_PATH_EXPR_OR, "||", json_path_logical_and);
+  p->depth--;
+  return expr;
 }
 
 /* A bracketed selection: at least one selector, comma-separated. */
@@ -1312,13 +1370,18 @@ static void json_path_free_segments(const GTEXT_Allocator * alloc,
     return;
   }
   for (size_t i = 0; i < count; i++) {
-    for (size_t j = 0; j < segments[i].selector_count; j++) {
-      gtext_allocator_free(alloc, segments[i].selectors[j].name);
-      json_path_free_expr(alloc, segments[i].selectors[j].filter);
-    }
-    gtext_allocator_free(alloc, segments[i].selectors);
+    json_path_free_segment(alloc, &segments[i]);
   }
   gtext_allocator_free(alloc, segments);
+}
+
+static void json_path_free_segment(
+    const GTEXT_Allocator * alloc, json_path_segment * segment) {
+  for (size_t j = 0; j < segment->selector_count; j++) {
+    gtext_allocator_free(alloc, segment->selectors[j].name);
+    json_path_free_expr(alloc, segment->selectors[j].filter);
+  }
+  gtext_allocator_free(alloc, segment->selectors);
 }
 
 GTEXT_API GTEXT_JSON_Path * gtext_json_path_compile(const char * query,
@@ -1416,11 +1479,8 @@ GTEXT_API GTEXT_JSON_Path * gtext_json_path_compile(const char * query,
 
   failed_with_segment:
     /* The half-built segment has to be released before the array is, or its
-     * selector array and any name in it leak. */
-    for (size_t j = 0; j < seg->selector_count; j++) {
-      gtext_allocator_free(alloc, seg->selectors[j].name);
-    }
-    gtext_allocator_free(alloc, seg->selectors);
+     * selector array and what is in it leak. */
+    json_path_free_segment(alloc, seg);
     goto failed;
   }
 
@@ -1434,6 +1494,7 @@ GTEXT_API GTEXT_JSON_Path * gtext_json_path_compile(const char * query,
     path->alloc = alloc;
     path->segments = segments;
     path->segment_count = count;
+    path->max_work = JSON_PATH_DEFAULT_MAX_WORK;
     return path;
   }
 
@@ -1445,6 +1506,13 @@ failed:
     err->offset = p.at;
   }
   return NULL;
+}
+
+GTEXT_API void gtext_json_path_set_max_work(
+    GTEXT_JSON_Path * path, size_t max_work) {
+  if (path) {
+    path->max_work = max_work ? max_work : JSON_PATH_DEFAULT_MAX_WORK;
+  }
 }
 
 GTEXT_API void gtext_json_path_free(GTEXT_JSON_Path * path) {
@@ -1459,6 +1527,27 @@ GTEXT_API void gtext_json_path_free(GTEXT_JSON_Path * path) {
 /* ======================================================================
  * Evaluation
  * ====================================================================== */
+
+/* What the evaluator needs that a node does not carry: the document's root,
+ * for a filter's absolute queries, the allocator, and what it may still do. */
+typedef struct {
+  const GTEXT_JSON_Value * root;
+  const GTEXT_Allocator * alloc;
+  GTEXT_JSON_Status status;
+  size_t work;    /* nodes it may still visit */
+  bool exhausted; /* it ran out */
+} json_path_eval;
+
+static bool json_path_spend(json_path_eval * ev) {
+  if (ev->work == 0) {
+    ev->exhausted = true;
+    return false;
+  }
+  if (ev->work != SIZE_MAX) {
+    ev->work--;
+  }
+  return true;
+}
 
 /*
  * A node list, optionally carrying the normalized path of each node (2.7).
@@ -1475,12 +1564,17 @@ typedef struct {
   size_t capacity;
   bool want_paths;
   const GTEXT_Allocator * alloc;
+  json_path_eval * ev; /* whose work a push counts against, or NULL */
 } json_path_list;
 
 /* Push a node and, where the list wants paths, the path that reached it - which
  * the list takes ownership of, including when the push fails. */
 static bool json_path_list_push_path(
     json_path_list * list, const GTEXT_JSON_Value * node, char * path) {
+  if (list->ev && !json_path_spend(list->ev)) {
+    gtext_allocator_free(list->alloc, path);
+    return false;
+  }
   if (list->count == list->capacity) {
     const size_t capacity = list->capacity ? list->capacity * 2 : 8;
     const GTEXT_JSON_Value ** grown =
@@ -1735,14 +1829,6 @@ typedef struct {
   bool boolean;
 } json_path_fv;
 
-/* What the evaluator needs that a node does not carry: the document's root,
- * for a filter's absolute queries, and the allocator. */
-typedef struct {
-  const GTEXT_JSON_Value * root;
-  const GTEXT_Allocator * alloc;
-  GTEXT_JSON_Status status;
-} json_path_eval;
-
 static GTEXT_JSON_Status json_path_apply_segments(json_path_eval * ev,
     const json_path_segment * segments, size_t count,
     const GTEXT_JSON_Value * start, json_path_list * out);
@@ -1837,6 +1923,11 @@ static bool json_path_deep_equal(json_path_eval * ev,
 
   while (count > 0 && equal) {
     const json_path_pair pair = stack[--count];
+    if (!json_path_spend(ev)) {
+      ev->status = GTEXT_JSON_E_LIMIT;
+      equal = false;
+      break;
+    }
     const GTEXT_JSON_Type ta = gtext_json_typeof(pair.a);
     const GTEXT_JSON_Type tb = gtext_json_typeof(pair.b);
     if (ta != tb) {
@@ -2466,6 +2557,7 @@ static GTEXT_JSON_Status json_path_collect_descendants(json_path_eval * ev,
   json_path_list stack;
   memset(&stack, 0, sizeof(stack));
   stack.alloc = alloc;
+  stack.ev = ev;
   stack.want_paths = paths;
 
   char * first_path = paths ? json_path_path_dup(alloc, root_path) : NULL;
@@ -2529,7 +2621,6 @@ static GTEXT_JSON_Status json_path_collect_descendants(json_path_eval * ev,
   }
 
   json_path_list_free(&stack);
-  (void)ev;
   return status;
 }
 
@@ -2547,6 +2638,7 @@ static GTEXT_JSON_Status json_path_apply_segments(json_path_eval * ev,
   json_path_list current;
   memset(&current, 0, sizeof(current));
   current.alloc = ev->alloc;
+  current.ev = ev;
   current.want_paths = paths;
   {
     char * root_path = paths ? json_path_path_root(ev->alloc) : NULL;
@@ -2565,6 +2657,7 @@ static GTEXT_JSON_Status json_path_apply_segments(json_path_eval * ev,
     json_path_list next;
     memset(&next, 0, sizeof(next));
     next.alloc = ev->alloc;
+    next.ev = ev;
     next.want_paths = paths;
 
     for (size_t i = 0; i < current.count && status == GTEXT_JSON_OK; i++) {
@@ -2585,6 +2678,7 @@ static GTEXT_JSON_Status json_path_apply_segments(json_path_eval * ev,
       json_path_list visited;
       memset(&visited, 0, sizeof(visited));
       visited.alloc = ev->alloc;
+      visited.ev = ev;
       visited.want_paths = paths;
       status = json_path_collect_descendants(
           ev, current.items[i], item_path, &visited);
@@ -2640,6 +2734,7 @@ static GTEXT_JSON_Status json_path_select_internal(
   ev.root = root;
   ev.alloc = path->alloc;
   ev.status = GTEXT_JSON_OK;
+  ev.work = path->max_work;
 
   json_path_list nodes;
   memset(&nodes, 0, sizeof(nodes));
@@ -2650,6 +2745,9 @@ static GTEXT_JSON_Status json_path_select_internal(
       &ev, path->segments, path->segment_count, root, &nodes);
   if (status == GTEXT_JSON_OK && ev.status != GTEXT_JSON_OK) {
     status = ev.status;
+  }
+  if (ev.exhausted) {
+    status = GTEXT_JSON_E_LIMIT; /* a refused push reads as out of memory */
   }
   if (status != GTEXT_JSON_OK) {
     json_path_list_free(&nodes);

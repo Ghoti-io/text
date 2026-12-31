@@ -1403,11 +1403,106 @@ static GTEXT_JSON_Status json_value_copy_content(
   return GTEXT_JSON_OK;
 }
 
+/* What one call's "copy" operations may create, unless told otherwise. A copy
+ * of a value into itself doubles it, so twenty-two of them in under a kilobyte
+ * of patch made four million values. */
+#define JSON_PATCH_DEFAULT_MAX_COPIED ((size_t)64 * 1024 * 1024)
+
+/* A value costs this much before its own text. */
+#define JSON_PATCH_VALUE_COST ((size_t)64)
+
+static bool json_patch_charge(size_t * left, size_t cost) {
+  if (cost > *left) {
+    return false;
+  }
+  if (*left != SIZE_MAX) {
+    *left -= cost;
+  }
+  return true;
+}
+
+/* Take the cost of copying @p value out of @p left, before it is copied.
+ * GTEXT_JSON_E_LIMIT when there is not that much. */
+static GTEXT_JSON_Status json_patch_weigh(const GTEXT_JSON_Value * value,
+    size_t * left, const GTEXT_Allocator * alloc) {
+  const GTEXT_JSON_Value ** stack = NULL;
+  size_t count = 0;
+  size_t capacity = 0;
+  GTEXT_JSON_Status status = GTEXT_JSON_OK;
+
+  while (value && status == GTEXT_JSON_OK) {
+    size_t children = 0;
+    size_t text = 0;
+    if (value->type == GTEXT_JSON_STRING) {
+      text = value->as.string.len;
+    }
+    else if (value->type == GTEXT_JSON_NUMBER) {
+      text = value->as.number.lexeme_len;
+    }
+    else if (value->type == GTEXT_JSON_ARRAY) {
+      children = value->as.array.count;
+    }
+    else if (value->type == GTEXT_JSON_OBJECT) {
+      children = value->as.object.count;
+    }
+    if (!json_patch_charge(left, JSON_PATCH_VALUE_COST)
+        || !json_patch_charge(left, text)) {
+      status = GTEXT_JSON_E_LIMIT;
+      break;
+    }
+    /* Each child costs at least a value's worth, so a stack longer than what
+     * is left allows need not be built to know the answer. */
+    if (children > *left / JSON_PATCH_VALUE_COST
+        || count > *left / JSON_PATCH_VALUE_COST - children) {
+      status = GTEXT_JSON_E_LIMIT;
+      break;
+    }
+    if (count + children > capacity) {
+      size_t grown = capacity ? capacity : 16;
+      while (grown < count + children) {
+        grown *= 2;
+      }
+      const GTEXT_JSON_Value ** bigger =
+          (const GTEXT_JSON_Value **)gtext_allocator_realloc(
+              alloc, (void *)stack, grown * sizeof(*stack));
+      if (!bigger) {
+        status = GTEXT_JSON_E_OOM;
+        break;
+      }
+      stack = bigger;
+      capacity = grown;
+    }
+    for (size_t i = 0; i < children; i++) {
+      if (value->type == GTEXT_JSON_OBJECT) {
+        if (!json_patch_charge(left, value->as.object.pairs[i].key_len)) {
+          status = GTEXT_JSON_E_LIMIT;
+          break;
+        }
+        stack[count++] = value->as.object.pairs[i].value;
+      }
+      else {
+        stack[count++] = value->as.array.elems[i];
+      }
+    }
+    value = count ? stack[--count] : NULL;
+  }
+
+  gtext_allocator_free(alloc, (void *)stack);
+  return status;
+}
+
 // Main patch apply function
 // Implements true atomicity: applies all operations to a clone,
 // then replaces the original only if all operations succeed
 GTEXT_API GTEXT_JSON_Status gtext_json_patch_apply(GTEXT_JSON_Value * root,
     const GTEXT_JSON_Value * patch_array, GTEXT_JSON_Error * err) {
+  return gtext_json_patch_apply_with_limit(root, patch_array, 0, err);
+}
+
+GTEXT_API GTEXT_JSON_Status gtext_json_patch_apply_with_limit(
+    GTEXT_JSON_Value * root, const GTEXT_JSON_Value * patch_array,
+    size_t max_copied, GTEXT_JSON_Error * err) {
+  size_t may_copy = max_copied ? max_copied : JSON_PATCH_DEFAULT_MAX_COPIED;
   if (!root || !patch_array) {
     if (err) {
       *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_INVALID,
@@ -1571,6 +1666,21 @@ GTEXT_API GTEXT_JSON_Status gtext_json_patch_apply(GTEXT_JSON_Value * root,
           err->offset = 0;
           err->line = 0;
           err->col = 0;
+        }
+        gtext_json_free(clone);
+        return status;
+      }
+      /* A "from" that names nothing is json_patch_copy()'s to report. */
+      const GTEXT_Allocator * alloc = clone->ctx ? clone->ctx->alloc : NULL;
+      status = json_patch_weigh(gtext_json_pointer_get_with_allocator(
+                                    clone, from_str, from_len, alloc),
+          &may_copy, alloc);
+      if (status != GTEXT_JSON_OK) {
+        if (err) {
+          *err = (GTEXT_JSON_Error){.code = status,
+              .message = status == GTEXT_JSON_E_LIMIT
+                  ? "Patch copies more than its limit"
+                  : "Out of memory measuring a copy"};
         }
         gtext_json_free(clone);
         return status;

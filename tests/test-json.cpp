@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cstdio>
 #include <string>
+#include <ctime>
 #include <vector>
 #include <limits>
 #include <fstream>
@@ -13302,6 +13303,160 @@ TEST(JsonSchemaDraft, AnUnknownDialectIsStillReadAsTheStandardOne) {
 	EXPECT_FALSE(schema_accepts(schema, "[1]"));
 	EXPECT_TRUE(schema_accepts(schema, "[\"a\"]"));
 	gtext_json_schema_free(schema);
+}
+
+static GTEXT_JSON_Path * compilePath(
+    const std::string & query, GTEXT_JSON_Status expected) {
+  GTEXT_JSON_Error err = {};
+  GTEXT_JSON_Path * path = gtext_json_path_compile(
+      query.data(), query.size(), nullptr, &err);
+  if (expected == GTEXT_JSON_OK) {
+    EXPECT_NE(path, nullptr) << err.message;
+  }
+  else {
+    EXPECT_EQ(path, nullptr) << query.substr(0, 40);
+    EXPECT_EQ(err.code, expected) << query.substr(0, 40);
+  }
+  return path;
+}
+
+// A query may be data: a malformed one must release what it had parsed, and a
+// long or deeply nested one must not run the stack out.
+TEST(JsonPathLimits, MalformedFiltersReleaseEverything) {
+  for (const char * query : {"$[?@.{]", "$[?@.{>1&&!(@.c==1)]", "$[?@.a[0].{]",
+           "$[?@.a, {]", "$[?@.a, ?@.b.{]", "$[?length(@.a.{) > 1]",
+           "$[?@.a[?@.b] && @.c[?@.d].{]"}) {
+    compilePath(query, GTEXT_JSON_E_PATH);
+  }
+}
+
+TEST(JsonPathLimits, AFilterMayBeLongButNotDeep) {
+  std::string chain = "$[?@ == 0";
+  for (int i = 1; i < 300000; i++) {
+    chain += " || @ == " + std::to_string(i);
+  }
+  chain += "]";
+  GTEXT_JSON_Path * path = compilePath(chain, GTEXT_JSON_OK);
+  GTEXT_JSON_Error err = {};
+  GTEXT_JSON_Value * doc = gtext_json_parse("[5, -1, 299999]", 15, nullptr, &err);
+  ASSERT_NE(doc, nullptr);
+  GTEXT_JSON_Path_Result found = {};
+  gtext_json_path_set_max_work(path, SIZE_MAX);
+  ASSERT_EQ(gtext_json_path_select(path, doc, &found), GTEXT_JSON_OK);
+  EXPECT_EQ(found.count, 2u);
+  gtext_json_path_result_free(&found);
+  gtext_json_path_free(path);
+  gtext_json_free(doc);
+
+  compilePath("$[?" + std::string(200000, '(') + "@" + std::string(200000, ')')
+          + "]",
+      GTEXT_JSON_E_LIMIT);
+  std::string nested = "$";
+  for (int i = 0; i < 100000; i++) {
+    nested += "[?@";
+  }
+  compilePath(nested, GTEXT_JSON_E_LIMIT);
+  std::string calls = "$[?";
+  for (int i = 0; i < 100000; i++) {
+    calls += "length(";
+  }
+  compilePath(calls, GTEXT_JSON_E_LIMIT);
+}
+
+TEST(JsonPathLimits, AQueryCannotMultiplyWithoutBound) {
+  std::string text = std::string(60, '[') + std::string(60, ']');
+  GTEXT_JSON_Error err = {};
+  GTEXT_JSON_Value * doc =
+      gtext_json_parse(text.data(), text.size(), nullptr, &err);
+  ASSERT_NE(doc, nullptr);
+  GTEXT_JSON_Path_Result found = {};
+  EXPECT_EQ(gtext_json_path_query(doc, "$..*..*..*..*..*..*..*", SIZE_MAX,
+                nullptr, &found, &err),
+      GTEXT_JSON_E_LIMIT);
+  EXPECT_EQ(found.count, 0u);
+
+  GTEXT_JSON_Path * path = compilePath("$..*", GTEXT_JSON_OK);
+  gtext_json_path_set_max_work(path, 10);
+  EXPECT_EQ(gtext_json_path_select(path, doc, &found), GTEXT_JSON_E_LIMIT);
+  gtext_json_path_set_max_work(path, 0);
+  EXPECT_EQ(gtext_json_path_select(path, doc, &found), GTEXT_JSON_OK);
+  EXPECT_EQ(found.count, 59u);
+  gtext_json_path_result_free(&found);
+  gtext_json_path_free(path);
+  gtext_json_free(doc);
+}
+
+// Each copy of the document into itself doubles it.
+TEST(JsonPatchLimits, CopiesCannotGrowWithoutBound) {
+  GTEXT_JSON_Error err = {};
+  GTEXT_JSON_Value * doc =
+      gtext_json_parse("{\"a\":[1,2,3]}", 13, nullptr, &err);
+  ASSERT_NE(doc, nullptr);
+  std::string text = "[";
+  for (int i = 0; i < 40; i++) {
+    text += std::string(i ? "," : "")
+        + "{\"op\":\"copy\",\"from\":\"\",\"path\":\"/k" + std::to_string(i)
+        + "\"}";
+  }
+  text += "]";
+  GTEXT_JSON_Value * patch =
+      gtext_json_parse(text.data(), text.size(), nullptr, &err);
+  ASSERT_NE(patch, nullptr);
+  EXPECT_EQ(gtext_json_patch_apply(doc, patch, &err), GTEXT_JSON_E_LIMIT);
+  EXPECT_EQ(gtext_json_object_size(doc), 1u);
+  EXPECT_EQ(gtext_json_patch_apply_with_limit(doc, patch, 100, &err),
+      GTEXT_JSON_E_LIMIT);
+  gtext_json_free(patch);
+
+  const char one[] = "[{\"op\":\"copy\",\"from\":\"/a\",\"path\":\"/b\"}]";
+  patch = gtext_json_parse(one, sizeof(one) - 1, nullptr, &err);
+  ASSERT_NE(patch, nullptr);
+  EXPECT_EQ(gtext_json_patch_apply_with_limit(doc, patch, 255, &err),
+      GTEXT_JSON_E_LIMIT);
+  EXPECT_EQ(gtext_json_patch_apply_with_limit(doc, patch, 4 * 64 + 3, &err),
+      GTEXT_JSON_OK);
+  EXPECT_EQ(gtext_json_object_size(doc), 2u);
+  gtext_json_free(patch);
+  gtext_json_free(doc);
+}
+
+// Both branches of the "oneOf" descend into "a", so each level of the document
+// was validated twice as often as the one above it.
+TEST(JsonSchemaLimits, ARecursiveOneOfIsNotExponential) {
+  const char * schema_text =
+      "{\"type\":\"object\",\"oneOf\":["
+      "{\"properties\":{\"a\":{\"$ref\":\"#\"}}},"
+      "{\"properties\":{\"a\":{\"$ref\":\"#\"},\"z\":false}}]}";
+  // With "z" only the first branch holds, so the document is valid.
+  std::string good, bad;
+  for (int i = 0; i < 60; i++) {
+    good += "{\"z\":1,\"a\":";
+    bad += "{\"z\":1,\"a\":";
+  }
+  good += "{\"z\":1}";
+  bad += "7";
+  good += std::string(60, '}');
+  bad += std::string(60, '}');
+  GTEXT_JSON_Error err = {};
+  GTEXT_JSON_Value * doc = gtext_json_parse(
+      schema_text, strlen(schema_text), nullptr, &err);
+  ASSERT_NE(doc, nullptr);
+  GTEXT_JSON_Schema * schema = gtext_json_schema_compile(doc, &err);
+  ASSERT_NE(schema, nullptr) << err.message;
+  const std::clock_t start = std::clock();
+  for (const std::string & text : {good, bad}) {
+    GTEXT_JSON_Value * instance =
+        gtext_json_parse(text.data(), text.size(), nullptr, &err);
+    ASSERT_NE(instance, nullptr);
+    GTEXT_JSON_Error failed = {};
+    EXPECT_EQ(gtext_json_schema_validate(schema, instance, &failed),
+        text == good ? GTEXT_JSON_OK : GTEXT_JSON_E_SCHEMA);
+    gtext_json_error_free(&failed);
+    gtext_json_free(instance);
+  }
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 10.0);
+  gtext_json_schema_free(schema);
+  gtext_json_free(doc);
 }
 
 int main(int argc, char * * argv) {

@@ -78,6 +78,25 @@ GTEXT_API GTEXT_JSON_Status gtext_json_patch_apply(GTEXT_JSON_Value * root,
     const GTEXT_JSON_Value * patch_array, GTEXT_JSON_Error * err);
 
 /**
+ * @brief gtext_json_patch_apply() with its own limit on copying
+ *
+ * A "copy" operation can double the document, so what the copies of one patch
+ * create is limited: each value copied counts 64, plus the length of its
+ * strings, numbers and member names. A patch that would pass the limit is
+ * refused with GTEXT_JSON_E_LIMIT and the document is left as it was.
+ * gtext_json_patch_apply() allows 67,108,864.
+ *
+ * @param root As gtext_json_patch_apply()
+ * @param patch_array As gtext_json_patch_apply()
+ * @param max_copied The limit: 0 for the default, SIZE_MAX for none
+ * @param err As gtext_json_patch_apply()
+ * @return As gtext_json_patch_apply()
+ */
+GTEXT_API GTEXT_JSON_Status gtext_json_patch_apply_with_limit(
+    GTEXT_JSON_Value * root, const GTEXT_JSON_Value * patch_array,
+    size_t max_copied, GTEXT_JSON_Error * err);
+
+/**
  * @brief Apply a JSON Merge Patch to a JSON DOM tree
  *
  * Applies a JSON Merge Patch (RFC 7386) to a JSON value. The patch document

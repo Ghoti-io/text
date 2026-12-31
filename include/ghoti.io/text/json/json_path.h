@@ -132,6 +132,25 @@ GTEXT_API GTEXT_JSON_Path * gtext_json_path_compile(const char * query,
 GTEXT_API void gtext_json_path_free(GTEXT_JSON_Path * path);
 
 /**
+ * @brief Limit the work one evaluation of a compiled query may do
+ *
+ * The work is counted in nodes visited: selected, walked by a descendant
+ * segment, or compared by a filter. It is what stops a query such as
+ * `$..*..*..*`, whose node list grows as a power of the document. An
+ * evaluation that reaches the limit returns GTEXT_JSON_E_LIMIT and selects
+ * nothing.
+ *
+ * A compiled query starts with a limit of 16,777,216, which is also what
+ * gtext_json_path_query() and gtext_json_path_query_paths() use. Not to be
+ * called while another thread is evaluating the same query.
+ *
+ * @param path The query, or NULL
+ * @param max_work The limit: 0 for the default, SIZE_MAX for none
+ */
+GTEXT_API void gtext_json_path_set_max_work(
+    GTEXT_JSON_Path * path, size_t max_work);
+
+/**
  * @brief Evaluate a compiled query against a document
  *
  * @param path The compiled query (must not be NULL)
