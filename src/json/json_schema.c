@@ -3995,6 +3995,28 @@ static GTEXT_JSON_Status json_schema_validate_scoped(
 }
 
 /*
+ * Whether a subschema's status is an answer. OK and E_SCHEMA are: the
+ * instance matched or it did not. Anything else - a depth or engine limit, a
+ * failed allocation - is neither, and an applicator that read it as "did not
+ * match" would accept under `not` what it had not been able to check.
+ */
+static int json_schema_decided(GTEXT_JSON_Status status) {
+  return status == GTEXT_JSON_OK || status == GTEXT_JSON_E_SCHEMA;
+}
+
+/* Hand a subschema's undecided status, and its error, to the caller. */
+static GTEXT_JSON_Status json_schema_undecided(GTEXT_JSON_Status status,
+    GTEXT_JSON_Error * sub, GTEXT_JSON_Error * err) {
+  if (err) {
+    *err = *sub;
+  }
+  else {
+    gtext_json_error_free(sub);
+  }
+  return status;
+}
+
+/*
  * One in-place applicator: the same instance, a different schema.
  *
  * Its annotations join the caller's only if it passed, which is the rule that
@@ -4108,9 +4130,12 @@ static GTEXT_JSON_Status json_schema_validate_body(
     for (size_t i = 0; i < node->all_of_count; i++) {
       GTEXT_JSON_Error sub;
       memset(&sub, 0, sizeof(sub));
-      if (json_schema_validate_inplace(
-              node->all_of[i], instance, depth + 1, eval, scope, &sub)
-          != GTEXT_JSON_OK) {
+      GTEXT_JSON_Status status = json_schema_validate_inplace(
+          node->all_of[i], instance, depth + 1, eval, scope, &sub);
+      if (!json_schema_decided(status)) {
+        return json_schema_undecided(status, &sub, err);
+      }
+      if (status != GTEXT_JSON_OK) {
         gtext_json_error_free(&sub);
         if (err) {
           *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
@@ -4124,15 +4149,24 @@ static GTEXT_JSON_Status json_schema_validate_body(
 
   if (node->any_of_count > 0) {
     int matched = 0;
+    GTEXT_JSON_Status open_status = GTEXT_JSON_OK;
+    GTEXT_JSON_Error open_error;
+    memset(&open_error, 0, sizeof(open_error));
     for (size_t i = 0; i < node->any_of_count; i++) {
       GTEXT_JSON_Error sub;
       memset(&sub, 0, sizeof(sub));
-      if (json_schema_validate_inplace(
-              node->any_of[i], instance, depth + 1, eval, scope, &sub)
-          == GTEXT_JSON_OK) {
+      GTEXT_JSON_Status status = json_schema_validate_inplace(
+          node->any_of[i], instance, depth + 1, eval, scope, &sub);
+      if (status == GTEXT_JSON_OK) {
         matched = 1;
       }
-      gtext_json_error_free(&sub);
+      if (!json_schema_decided(status) && open_status == GTEXT_JSON_OK) {
+        open_status = status;
+        open_error = sub;
+      }
+      else {
+        gtext_json_error_free(&sub);
+      }
       /* Every branch that matches contributes what it evaluated, so the
        * later ones are run even once one has matched - but only when
        * somebody is collecting, since otherwise the verdict is settled and
@@ -4141,6 +4175,12 @@ static GTEXT_JSON_Status json_schema_validate_body(
         break;
       }
     }
+    /* One match settles anyOf whatever another branch could not decide,
+     * unless that branch's annotations are being collected. */
+    if (open_status != GTEXT_JSON_OK && (!matched || (eval && eval->marks))) {
+      return json_schema_undecided(open_status, &open_error, err);
+    }
+    gtext_json_error_free(&open_error);
     if (!matched) {
       if (err) {
         *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
@@ -4152,19 +4192,33 @@ static GTEXT_JSON_Status json_schema_validate_body(
 
   if (node->one_of_count > 0) {
     size_t matches = 0;
+    GTEXT_JSON_Status open_status = GTEXT_JSON_OK;
+    GTEXT_JSON_Error open_error;
+    memset(&open_error, 0, sizeof(open_error));
     for (size_t i = 0; i < node->one_of_count; i++) {
       GTEXT_JSON_Error sub;
       memset(&sub, 0, sizeof(sub));
-      if (json_schema_validate_inplace(
-              node->one_of[i], instance, depth + 1, eval, scope, &sub)
-          == GTEXT_JSON_OK) {
+      GTEXT_JSON_Status status = json_schema_validate_inplace(
+          node->one_of[i], instance, depth + 1, eval, scope, &sub);
+      if (status == GTEXT_JSON_OK) {
         matches++;
       }
-      gtext_json_error_free(&sub);
+      if (!json_schema_decided(status) && open_status == GTEXT_JSON_OK) {
+        open_status = status;
+        open_error = sub;
+      }
+      else {
+        gtext_json_error_free(&sub);
+      }
       /* No early exit on the second match: oneOf is "exactly one", and
        * stopping at two would still be the same verdict but a different
        * count if this is ever reported. */
     }
+    /* Two matches are a failure whatever the rest would have said. */
+    if (open_status != GTEXT_JSON_OK && matches < 2) {
+      return json_schema_undecided(open_status, &open_error, err);
+    }
+    gtext_json_error_free(&open_error);
     if (matches != 1) {
       if (err) {
         *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
@@ -4183,6 +4237,9 @@ static GTEXT_JSON_Status json_schema_validate_body(
      * subschema failed, and a subschema that failed evaluated nothing. */
     GTEXT_JSON_Status inner = json_schema_validate_depth(
         node->not_schema, instance, depth + 1, NULL, scope, &sub);
+    if (!json_schema_decided(inner)) {
+      return json_schema_undecided(inner, &sub, err);
+    }
     gtext_json_error_free(&sub);
     if (inner == GTEXT_JSON_OK) {
       if (err) {
@@ -4201,17 +4258,24 @@ static GTEXT_JSON_Status json_schema_validate_body(
     /* A passing `if` contributes what it evaluated; a failing one does not,
      * which is the same rule as everywhere else and is why this cannot just
      * pass `eval` in and ignore the result. */
-    int cond = json_schema_validate_inplace(
-                   node->if_schema, instance, depth + 1, eval, scope, &sub)
-        == GTEXT_JSON_OK;
+    GTEXT_JSON_Status tested = json_schema_validate_inplace(
+        node->if_schema, instance, depth + 1, eval, scope, &sub);
+    if (!json_schema_decided(tested)) {
+      return json_schema_undecided(tested, &sub, err);
+    }
+    int cond = tested == GTEXT_JSON_OK;
     gtext_json_error_free(&sub);
     const json_schema_node * branch =
         cond ? node->then_schema : node->else_schema;
     if (branch) {
       GTEXT_JSON_Error berr;
       memset(&berr, 0, sizeof(berr));
-      if (json_schema_validate_inplace(branch, instance, depth + 1, eval, scope, &berr)
-          != GTEXT_JSON_OK) {
+      GTEXT_JSON_Status status = json_schema_validate_inplace(
+          branch, instance, depth + 1, eval, scope, &berr);
+      if (!json_schema_decided(status)) {
+        return json_schema_undecided(status, &berr, err);
+      }
+      if (status != GTEXT_JSON_OK) {
         gtext_json_error_free(&berr);
         if (err) {
           *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
@@ -4224,7 +4288,7 @@ static GTEXT_JSON_Status json_schema_validate_body(
     }
   }
 
-  // Check const first (most restrictive)
+  // Check const
   if (node->const_value) {
     if (!json_value_equal(instance, node->const_value)) {
       if (err) {
@@ -4233,8 +4297,6 @@ static GTEXT_JSON_Status json_schema_validate_body(
       }
       return GTEXT_JSON_E_SCHEMA;
     }
-    // If const matches, all other checks pass
-    return GTEXT_JSON_OK;
   }
 
   // Check enum
@@ -4505,6 +4567,10 @@ static GTEXT_JSON_Status json_schema_validate_body(
     // one case where "contains" asserts nothing.
     if (node->contains_schema) {
       size_t matches = 0;
+      size_t unknown = 0;
+      GTEXT_JSON_Status open_status = GTEXT_JSON_OK;
+      GTEXT_JSON_Error open_error;
+      memset(&open_error, 0, sizeof(open_error));
       for (size_t i = 0; i < arr_size; i++) {
         const GTEXT_JSON_Value * item = gtext_json_array_get(instance, i);
         if (!item) {
@@ -4512,9 +4578,17 @@ static GTEXT_JSON_Status json_schema_validate_body(
         }
         GTEXT_JSON_Error sub;
         memset(&sub, 0, sizeof(sub));
-        if (json_schema_validate_depth(
-                node->contains_schema, item, depth + 1, NULL, scope, &sub)
-            == GTEXT_JSON_OK) {
+        GTEXT_JSON_Status status = json_schema_validate_depth(
+            node->contains_schema, item, depth + 1, NULL, scope, &sub);
+        if (!json_schema_decided(status)) {
+          unknown++;
+          if (open_status == GTEXT_JSON_OK) {
+            open_status = status;
+            open_error = sub;
+            continue;
+          }
+        }
+        if (status == GTEXT_JSON_OK) {
           matches++;
           /* `contains` evaluates the items it matched and no others, which
            * is the one applicator whose annotation depends on the instance
@@ -4524,6 +4598,19 @@ static GTEXT_JSON_Status json_schema_validate_body(
         gtext_json_error_free(&sub);
       }
       size_t need = node->has_min_contains ? node->min_contains : 1;
+      /* The undecided items matter only where they could change the verdict,
+       * or where which items matched is being recorded. */
+      int too_few = matches + unknown < need;
+      int too_many =
+          node->has_max_contains && matches > node->max_contains;
+      if (unknown && !too_few && !too_many
+          && (matches < need
+              || (node->has_max_contains
+                  && matches + unknown > node->max_contains)
+              || (eval && eval->marks))) {
+        return json_schema_undecided(open_status, &open_error, err);
+      }
+      gtext_json_error_free(&open_error);
       if (matches < need) {
         if (err) {
           *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,

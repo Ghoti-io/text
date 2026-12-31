@@ -14332,3 +14332,102 @@ TEST(JsonParseDepth, TheStreamingParserIsNotBoundByTheCStack) {
 	gtext_json_stream_free(st);
 	gtext_json_error_free(&err);
 }
+
+/* -------------------------------------------------------------------------
+ * A verdict is only given when the validator has one.
+ * ------------------------------------------------------------------------- */
+
+namespace {
+
+/* Compiles anything, and never finishes a search. */
+int spent_compile(void *, const char *, size_t, void ** out, char *, size_t,
+    size_t *) {
+	*out = reinterpret_cast<void *>(1);
+	return 0;
+}
+int spent_search(void *, void *, const char *, size_t) {
+	return -1;
+}
+void spent_free(void *, void *) {}
+
+GTEXT_JSON_Status verdict(
+    const std::string & schema_text, const std::string & instance_text) {
+	GTEXT_JSON_Error err;
+	std::memset(&err, 0, sizeof(err));
+	GTEXT_JSON_Value * doc = gtext_json_parse(
+	    schema_text.data(), schema_text.size(), nullptr, &err);
+	GTEXT_JSON_Value * instance = gtext_json_parse(
+	    instance_text.data(), instance_text.size(), nullptr, &err);
+	GTEXT_JSON_Regex_Provider provider;
+	std::memset(&provider, 0, sizeof(provider));
+	provider.compile_fn = spent_compile;
+	provider.search_fn = spent_search;
+	provider.free_fn = spent_free;
+	GTEXT_JSON_Schema_Options opts = gtext_json_schema_options_default();
+	opts.regex = &provider;
+	GTEXT_JSON_Schema * schema =
+	    gtext_json_schema_compile_with_options(doc, &opts, &err);
+	GTEXT_JSON_Status status = GTEXT_JSON_E_INVALID;
+	if (schema && instance) {
+		GTEXT_JSON_Error verr;
+		std::memset(&verr, 0, sizeof(verr));
+		status = gtext_json_schema_validate(schema, instance, &verr);
+		gtext_json_error_free(&verr);
+	}
+	gtext_json_schema_free(schema);
+	gtext_json_free(instance);
+	gtext_json_free(doc);
+	gtext_json_error_free(&err);
+	return status;
+}
+
+} // namespace
+
+TEST(JsonSchema, ConstDoesNotExcuseTheOtherKeywords) {
+	EXPECT_EQ(verdict(R"({"const":5,"type":"string"})", "5"),
+	    GTEXT_JSON_E_SCHEMA);
+	EXPECT_EQ(verdict(R"({"const":"abc","maxLength":1})", R"("abc")"),
+	    GTEXT_JSON_E_SCHEMA);
+	EXPECT_EQ(verdict(R"({"const":{"a":1},"required":["b"]})", R"({"a":1})"),
+	    GTEXT_JSON_E_SCHEMA);
+	EXPECT_EQ(verdict(R"({"const":5,"type":"integer"})", "5"), GTEXT_JSON_OK);
+}
+
+TEST(JsonSchema, AnUnfinishedSubschemaIsNotAFailedMatch) {
+	const char * s = R"("abc")";
+	EXPECT_EQ(verdict(R"({"not":{"pattern":"x"}})", s), GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"anyOf":[{"pattern":"x"}]})", s),
+	    GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"oneOf":[{"pattern":"x"},{"type":"string"}]})", s),
+	    GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"if":{"pattern":"x"},"then":false})", s),
+	    GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"if":true,"then":{"pattern":"x"}})", s),
+	    GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"allOf":[{"pattern":"x"}]})", s),
+	    GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"contains":{"pattern":"x"},"maxContains":0,
+	    "minContains":0})", R"(["abc"])"), GTEXT_JSON_E_LIMIT);
+	EXPECT_EQ(verdict(R"({"contains":{"pattern":"x"}})", R"(["abc"])"),
+	    GTEXT_JSON_E_LIMIT);
+}
+
+TEST(JsonSchema, ASettledApplicatorIgnoresWhatDidNotFinish) {
+	const char * s = R"("abc")";
+	EXPECT_EQ(verdict(R"({"anyOf":[{"pattern":"x"},{"type":"string"}]})", s),
+	    GTEXT_JSON_OK);
+	EXPECT_EQ(verdict(R"({"oneOf":[{"pattern":"x"},true,true]})", s),
+	    GTEXT_JSON_E_SCHEMA);
+	EXPECT_EQ(verdict(R"({"contains":{"anyOf":[{"const":1},{"pattern":"x"}]}})",
+	    R"(["abc",1])"), GTEXT_JSON_OK);
+}
+
+TEST(JsonSchema, NotOverARecursionLimitIsNotAPass) {
+	std::string deep = "1";
+	for (int i = 0; i < 250; i++) {
+		deep = "[" + deep + "]";
+	}
+	EXPECT_EQ(verdict(R"({"not":{"$ref":"#/$defs/l"},
+	    "$defs":{"l":{"allOf":[{"items":{"$ref":"#/$defs/l"}}]}}})", deep),
+	    GTEXT_JSON_E_DEPTH);
+}
