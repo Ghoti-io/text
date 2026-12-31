@@ -558,6 +558,7 @@ struct GTEXT_YAML_Document {
 	bool explicit_start;
 	bool explicit_end;
 	bool has_merge_keys;        /* True if merge keys (<<) were used */
+	size_t merged_pair_count;   /* Pairs copied by merge keys */
 	int yaml_version_major;     /* YAML version from %YAML directive (0 if none) */
 	int yaml_version_minor;
 	const char *input_newline;  /* Detected line ending for input (if any) */

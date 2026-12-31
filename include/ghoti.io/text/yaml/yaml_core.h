@@ -349,7 +349,9 @@ typedef struct {
    * this limit is a policy rather than a guard rail. */
   size_t max_depth;
   size_t max_total_bytes;        ///< Maximum input size in bytes; 0 selects the default, SIZE_MAX removes the limit
-  size_t max_alias_expansion;    ///< Maximum nodes produced by alias expansion; 0 selects the default
+  /** Maximum nodes produced by alias expansion; 0 selects the default. The
+   * pairs merge keys copy are limited to a hundred times this. */
+  size_t max_alias_expansion;
 
   /* Toggles */
   bool validate_utf8;            ///< Reject input that is not valid UTF-8

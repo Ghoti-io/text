@@ -1077,6 +1077,7 @@ ALLOCATOR_CLEAN_SOURCES := \
 	src/json/json_pull_reader.c \
 	src/allocator.c \
 	src/text_file_io.c \
+	src/text_index.c \
 	src/text_number.c \
 	src/nfc/nfc_utf8.c \
 	src/yaml/json_to_yaml.c \
