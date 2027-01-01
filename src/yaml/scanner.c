@@ -265,6 +265,24 @@ static int scanner_consume(GTEXT_YAML_Scanner *s)
   return c;
 }
 
+/* The length of the run of spaces and tabs at @p look, where one begins.
+ * @p end remembers where the run ends: the scalar takes it one character at a
+ * time, and measuring the rest of it at each one is quadratic in its length. */
+static size_t plain_blank_run(
+    const GTEXT_YAML_Scanner *s, size_t look, size_t *end)
+{
+  if (look >= *end) {
+    size_t at = look + 1;
+    while (s->cursor + at < s->input.len
+           && (s->input.data[s->cursor + at] == ' '
+            || s->input.data[s->cursor + at] == '\t')) {
+      at++;
+    }
+    *end = at;
+  }
+  return *end - look;
+}
+
 /**
  * @brief Decide whether a plain scalar continues past the break at @p look.
  *
@@ -2775,6 +2793,7 @@ scan_plain_scalar:
           return GTEXT_YAML_E_INCOMPLETE;                  \
         }                                                  \
       } while (0)
+  size_t blank_end = 0;
   while (1) {
     if (s->cursor + look >= s->input.len) {
       c = -1;
@@ -2824,12 +2843,7 @@ scan_plain_scalar:
       /* Handle spaces: look ahead to determine if this is a separator or part of value */
       if (c == ' ' || c == '\t') {
         /* Skip whitespace to see what's after */
-        size_t ws_len = 1;
-        while (s->cursor + look + ws_len < s->input.len) {
-          int peek_c = (unsigned char)s->input.data[s->cursor + look + ws_len];
-          if (peek_c != ' ' && peek_c != '\t') break;
-          ws_len++;
-        }
+        size_t ws_len = plain_blank_run(s, look, &blank_end);
         
         /* Check what follows the whitespace */
         int next_c = -1;
@@ -2983,12 +2997,7 @@ scan_plain_scalar:
         /* Look past the run of white space to see whether the scalar goes on.
            Trailing white space is not part of it, so it is only appended once
            something after it turns out to be content. */
-        size_t ws_len = 1;
-        while (s->cursor + look + ws_len < s->input.len) {
-          int peek_c = (unsigned char)s->input.data[s->cursor + look + ws_len];
-          if (peek_c != ' ' && peek_c != '\t') break;
-          ws_len++;
-        }
+        size_t ws_len = plain_blank_run(s, look, &blank_end);
         int next_c = -1;
         if (s->cursor + look + ws_len < s->input.len) {
           next_c = (unsigned char)s->input.data[s->cursor + look + ws_len];

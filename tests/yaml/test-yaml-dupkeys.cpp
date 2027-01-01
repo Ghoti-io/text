@@ -266,6 +266,43 @@ TEST(YamlDupkeys, MergeKeysAreLinearAndBounded) {
 	parseQuickly(many, GTEXT_YAML_E_LIMIT);
 }
 
+// Each of these was searched or measured from the start every time it was asked,
+// so a document chose how long it took: between four and fourteen seconds for
+// well under a megabyte.
+TEST(YamlScaling, AnchorsTagsBlanksAndCompactEntriesAreLinear) {
+	std::string anchors, tags, uses;
+	for (int i = 0; i < 100000; i++) {
+		const std::string n = std::to_string(i);
+		anchors += "- &a" + n + " x\n- *a" + n + "\n";
+		tags += "%TAG !t" + n + "! tag:example.com," + n + ":\n";
+		uses += "- !t" + n + "!x y\n";
+	}
+	GTEXT_YAML_Parse_Options opts = gtext_yaml_parse_options_default();
+	opts.max_alias_expansion = 1000000;
+	GTEXT_YAML_Document *doc = parseQuickly(anchors, GTEXT_YAML_OK, &opts);
+	gtext_yaml_free(doc);
+
+	doc = parseQuickly(tags + "---\n" + uses, GTEXT_YAML_OK, &opts);
+	ASSERT_NE(doc, nullptr);
+	const GTEXT_YAML_Node *last =
+		gtext_yaml_sequence_get(gtext_yaml_document_root(doc), 99999);
+	ASSERT_NE(last, nullptr);
+	EXPECT_STREQ(gtext_yaml_node_tag(last), "tag:example.com,99999:x");
+	gtext_yaml_free(doc);
+
+	doc = parseQuickly("a" + std::string(1000000, ' ') + "b", GTEXT_YAML_OK);
+	gtext_yaml_free(doc);
+	doc = parseQuickly(
+		"[a" + std::string(1000000, ' ') + "b]", GTEXT_YAML_OK);
+	gtext_yaml_free(doc);
+
+	std::string nested;
+	for (int i = 0; i < 100000; i++) nested += "- ";
+	opts.max_depth = SIZE_MAX;
+	doc = parseQuickly(nested + "a", GTEXT_YAML_OK, &opts);
+	gtext_yaml_free(doc);
+}
+
 int main(int argc, char **argv) {
 	::testing::InitGoogleTest(&argc, argv);
 	return RUN_ALL_TESTS();

@@ -29,6 +29,7 @@
 #define _POSIX_C_SOURCE 200809L  /* for strdup */
 
 #include <ghoti.io/text/macros.h>
+#include "../text_index_internal.h"
 #include "yaml_internal.h"
 #include <ghoti.io/text/yaml/yaml_stream.h>
 #include <ghoti.io/text/json/json_dom.h>
@@ -101,6 +102,7 @@ typedef struct {
 		anchor_entry *entries;          /* Array of anchor entries */
 		size_t count;
 		size_t capacity;
+		gtext_index names;              /* name -> position in entries */
 	} anchors;
 	
 	/* List of alias nodes to resolve after parsing */
@@ -133,8 +135,14 @@ typedef struct {
 		tag_handle_entry *entries;
 		size_t count;
 		size_t capacity;
+		gtext_index names;              /* handle -> position in entries */
 	} tag_handles;
 	
+	/* The last line measured by line_prefix_end(). */
+	size_t prefix_line;
+	size_t prefix_end;
+	bool prefix_known;
+
 	GTEXT_YAML_Node *root;              /* Root node once complete */
 	bool failed;                        /* True if error occurred */
 	size_t document_count;              /* Number of documents seen (0-based) */
@@ -262,6 +270,8 @@ static bool parser_init(parser_state *p, yaml_context *ctx, GTEXT_YAML_Error *er
 	}
 	
 	/* Allocate anchor map */
+	gtext_index_init(&p->anchors.names, p->ctx->alloc);
+	gtext_index_init(&p->tag_handles.names, p->ctx->alloc);
 	p->anchors.capacity = 16;
 	p->anchors.entries = (anchor_entry *)gtext_allocator_calloc(p->ctx->alloc, p->anchors.capacity, sizeof(anchor_entry));
 	if (!p->anchors.entries) {
@@ -364,6 +374,8 @@ static void parser_free(parser_state *p) {
 		gtext_allocator_free(alloc, p->anchors.entries[i].name);
 	}
 	gtext_allocator_free(alloc, p->anchors.entries);
+	gtext_index_clear(&p->anchors.names);
+	gtext_index_clear(&p->tag_handles.names);
 	
 	/* Free alias list */
 	gtext_allocator_free(alloc, p->aliases.nodes);
@@ -879,6 +891,12 @@ static GTEXT_YAML_Document *yaml_parse_json_document_internal(
 	return doc;
 }
 
+static anchor_entry *find_anchor_entry(const parser_state *p, const char *name) {
+	const size_t *at =
+		gtext_index_find(&p->anchors.names, NULL, name, strlen(name));
+	return at ? &p->anchors.entries[*at] : NULL;
+}
+
 /**
  * @brief Register an anchor name with its node.
  */
@@ -891,12 +909,10 @@ static GTEXT_YAML_Status register_anchor(parser_state *p, const char *name, GTEX
 	 * second definition outright, which made spec example 7.1 unparseable.
 	 * Overwrite the entry so later aliases see the new node and earlier ones,
 	 * already resolved, keep the old. */
-	for (size_t i = 0; i < p->anchors.count; i++) {
-		if (p->anchors.entries[i].name
-				&& strcmp(p->anchors.entries[i].name, name) == 0) {
-			p->anchors.entries[i].node = node;
-			return GTEXT_YAML_OK;
-		}
+	anchor_entry *existing = find_anchor_entry(p, name);
+	if (existing) {
+		existing->node = node;
+		return GTEXT_YAML_OK;
 	}
 
 	/* Check if we need to grow the anchor map */
@@ -921,7 +937,11 @@ static GTEXT_YAML_Status register_anchor(parser_state *p, const char *name, GTEX
 	/* Add the anchor */
 	p->anchors.entries[p->anchors.count].name = gtext_yaml_strdup(name, p->ctx->alloc);
 	p->anchors.entries[p->anchors.count].node = node;
-	if (!p->anchors.entries[p->anchors.count].name) {
+	if (!p->anchors.entries[p->anchors.count].name
+			|| !gtext_index_put(&p->anchors.names, NULL, name, strlen(name),
+				p->anchors.count, NULL)) {
+		gtext_allocator_free(p->ctx->alloc,
+			p->anchors.entries[p->anchors.count].name);
 		p->failed = true;
 		if (p->error) {
 			p->error->code = GTEXT_YAML_E_OOM;
@@ -973,14 +993,9 @@ static GTEXT_YAML_Status register_anchor(parser_state *p, const char *name, GTEX
 static void unregister_anchor(
 		parser_state *p, const char *name, const GTEXT_YAML_Node *node) {
 	if (!p || !name || !node) return;
-	for (size_t i = 0; i < p->anchors.count; i++) {
-		if (p->anchors.entries[i].name
-				&& strcmp(p->anchors.entries[i].name, name) == 0) {
-			if (p->anchors.entries[i].node == node) {
-				p->anchors.entries[i].node = NULL;
-			}
-			return;
-		}
+	anchor_entry *entry = find_anchor_entry(p, name);
+	if (entry && entry->node == node) {
+		entry->node = NULL;
 	}
 }
 
@@ -1046,13 +1061,8 @@ static bool anchor_open_on_stack(const parser_state *p, const char *name) {
 static GTEXT_YAML_Node *lookup_anchor(parser_state *p, const char *name) {
 	if (!name) return NULL;
 	
-	for (size_t i = 0; i < p->anchors.count; i++) {
-		if (strcmp(p->anchors.entries[i].name, name) == 0) {
-			return p->anchors.entries[i].node;
-		}
-	}
-	
-	return NULL;
+	const anchor_entry *entry = find_anchor_entry(p, name);
+	return entry ? entry->node : NULL;
 }
 
 static const char *context_strdup(yaml_context *ctx, const char *value) {
@@ -1067,25 +1077,23 @@ static const char *context_strdup(yaml_context *ctx, const char *value) {
 
 static const char *tag_handle_lookup(const parser_state *p, const char *handle) {
 	if (!p || !handle) return NULL;
-	for (size_t i = 0; i < p->tag_handles.count; i++) {
-		if (strcmp(p->tag_handles.entries[i].handle, handle) == 0) {
-			return p->tag_handles.entries[i].prefix;
-		}
-	}
-	return NULL;
+	const size_t *at = gtext_index_find(
+		&p->tag_handles.names, NULL, handle, strlen(handle));
+	return at ? p->tag_handles.entries[*at].prefix : NULL;
 }
 
 static bool tag_handle_add(parser_state *p, const char *handle, const char *prefix) {
 	if (!p || !handle || !prefix) return false;
 
-	for (size_t i = 0; i < p->tag_handles.count; i++) {
-		if (strcmp(p->tag_handles.entries[i].handle, handle) == 0) {
+	const size_t *at = gtext_index_find(
+		&p->tag_handles.names, NULL, handle, strlen(handle));
+	if (at) {
+			const size_t i = *at;
 			char *new_prefix = gtext_yaml_strdup(prefix, p->ctx->alloc);
 			if (!new_prefix) return false;
 			gtext_allocator_free(p->ctx->alloc, p->tag_handles.entries[i].prefix);
 			p->tag_handles.entries[i].prefix = new_prefix;
 			return true;
-		}
 	}
 
 	if (p->tag_handles.count >= p->tag_handles.capacity) {
@@ -1101,7 +1109,9 @@ static bool tag_handle_add(parser_state *p, const char *handle, const char *pref
 	p->tag_handles.entries[p->tag_handles.count].handle = gtext_yaml_strdup(handle, p->ctx->alloc);
 	p->tag_handles.entries[p->tag_handles.count].prefix = gtext_yaml_strdup(prefix, p->ctx->alloc);
 	if (!p->tag_handles.entries[p->tag_handles.count].handle ||
-		!p->tag_handles.entries[p->tag_handles.count].prefix) {
+		!p->tag_handles.entries[p->tag_handles.count].prefix ||
+		!gtext_index_put(&p->tag_handles.names, NULL, handle, strlen(handle),
+			p->tag_handles.count, NULL)) {
 		gtext_allocator_free(p->ctx->alloc, p->tag_handles.entries[p->tag_handles.count].handle);
 		gtext_allocator_free(p->ctx->alloc, p->tag_handles.entries[p->tag_handles.count].prefix);
 		return false;
@@ -1160,6 +1170,11 @@ static GTEXT_YAML_Status resolve_aliases(parser_state *p) {
 	return GTEXT_YAML_OK;
 }
 
+static int compare_tag_handles(const void *a, const void *b) {
+	return strcmp(((const yaml_tag_handle *)a)->handle,
+		((const yaml_tag_handle *)b)->handle);
+}
+
 static bool finalize_tag_handles(parser_state *p, GTEXT_YAML_Document *doc) {
 	if (!p || !doc) return false;
 	if (p->tag_handles.count == 0) return true;
@@ -1175,6 +1190,8 @@ static bool finalize_tag_handles(parser_state *p, GTEXT_YAML_Document *doc) {
 		if (!handles[i].handle || !handles[i].prefix) return false;
 	}
 
+	/* Sorted, so that a tag finds its handle without a pass over them all. */
+	qsort(handles, p->tag_handles.count, sizeof(*handles), compare_tag_handles);
 	doc->tag_handles = handles;
 	doc->tag_handle_count = p->tag_handles.count;
 	return true;
@@ -1671,7 +1688,40 @@ static bool block_value_is_missing(parser_state *p, int col) {
  * collection has no such spelling - indented it is the value, at the key's
  * column it is the next key - and both references agree.
  */
-static int line_key_col_from_offset(const parser_state *p, size_t offset);
+static int line_key_col_from_offset(parser_state *p, size_t offset);
+
+static bool is_blank_char(char c) { return c == ' ' || c == '\t'; }
+
+/* Whether @p c is an indicator of a compact entry. */
+static bool is_entry_indicator(char c) {
+	return c == '-' || c == '?' || c == ':';
+}
+
+/* Where the line's indentation and the "-", "?" and ":" of its compact entries
+ * end. Every node of "- - - a" asks, so the answer is kept: walking the prefix
+ * afresh for each is quadratic in the length of the line. */
+static size_t line_prefix_end(parser_state *p, size_t line_start) {
+	const char *buffer = p->ctx->decoded_input;
+	const size_t length = p->ctx->decoded_input_len;
+	size_t i = line_start;
+
+	if (p->prefix_known && p->prefix_line == line_start) return p->prefix_end;
+	while (i < length && is_blank_char(buffer[i])) i++;
+	while (i + 1 < length
+			&& (buffer[i] == '-' || buffer[i] == '?' || buffer[i] == ':')
+			&& is_blank_char(buffer[i + 1])) {
+		i++;
+		while (i < length && is_blank_char(buffer[i])) i++;
+	}
+	/* An answer that reached the end of the input may change when more
+	 * arrives. */
+	p->prefix_known = i + 1 < length || (i < length && !is_blank_char(buffer[i])
+			&& !is_entry_indicator(buffer[i]));
+	p->prefix_line = line_start;
+	p->prefix_end = i;
+	return i;
+}
+
 
 /* Whether the node at @p offset is the first thing on its line.
  *
@@ -1685,7 +1735,7 @@ static int line_key_col_from_offset(const parser_state *p, size_t offset);
  * standing at the start of its line, so the collection was taken for the next
  * entry's key and the value it really was went missing.
  */
-static bool block_node_begins_line(const parser_state *p, size_t offset) {
+static bool block_node_begins_line(parser_state *p, size_t offset) {
 	const char *buffer = NULL;
 	size_t line_start = 0;
 	size_t i = 0;
@@ -1696,13 +1746,10 @@ static bool block_node_begins_line(const parser_state *p, size_t offset) {
 
 	line_start = yaml_context_line_start(p->ctx, offset);
 
-	i = line_start;
-	while (i < offset && (buffer[i] == ' ' || buffer[i] == '\t')) i++;
-	while (i + 1 < offset
-			&& (buffer[i] == '-' || buffer[i] == '?' || buffer[i] == ':')
-			&& (buffer[i + 1] == ' ' || buffer[i + 1] == '\t')) {
-		i++;
-		while (i < offset && (buffer[i] == ' ' || buffer[i] == '\t')) i++;
+	i = line_prefix_end(p, line_start);
+	if (offset <= i) {
+		/* Inside the prefix: only an indicator just before it is in the way. */
+		return offset == line_start || !is_entry_indicator(buffer[offset - 1]);
 	}
 	/* An anchor and a tag, in either order, each running to white space. */
 	for (int prop = 0; prop < 2 && i < offset; ++prop) {
@@ -1722,7 +1769,7 @@ static bool block_node_begins_line(const parser_state *p, size_t offset) {
    line_key_col_from_offset() unconditionally instead answers about the line's
    *first* node, which for "a: [b, c]" is the "a" - and that made the flow
    sequence look like the next key rather than a's value. */
-static int block_entry_col(const parser_state *p, size_t offset, int node_col) {
+static int block_entry_col(parser_state *p, size_t offset, int node_col) {
 	int col;
 	if (!block_node_begins_line(p, offset)) return node_col;
 	col = line_key_col_from_offset(p, offset);
@@ -1765,13 +1812,11 @@ static GTEXT_YAML_Status block_value_supply_if_missing(
 }
 
 
-static int line_key_col_from_offset(const parser_state *p, size_t offset) {
+static int line_key_col_from_offset(parser_state *p, size_t offset) {
 	const char *buffer = NULL;
 	size_t length = 0;
 	size_t line_start = 0;
 	size_t end = 0;
-	size_t i = 0;
-	int col = 1;
 
 	if (!p || !p->ctx || !p->ctx->decoded_input) return -1;
 
@@ -1781,36 +1826,21 @@ static int line_key_col_from_offset(const parser_state *p, size_t offset) {
 
 	line_start = yaml_context_line_start(p->ctx, offset);
 
-	end = offset;
-	for (i = line_start; i < end; i++) {
-		char ch = buffer[i];
-		if (ch == ' ' || ch == '\t') {
-			col++;
-			continue;
-		}
-		break;
-	}
-
 	/* A compact entry puts its node after one or more "-", "?" or ":"
 	 * indicators on the same line, and the node begins where they end:
 	 * "- b: c" has b at column 2, and "? a" over ": b: c" has b at column 3.
 	 * Only the "-" was being stepped over, so an explicit key's value colon
 	 * left the following key measured at the colon's own column - it then
 	 * matched the mapping's indentation and "? a" over ": b: c" was refused
-	 * for having no key before the second colon. */
-	while (i < end && (buffer[i] == '-' || buffer[i] == '?' || buffer[i] == ':')) {
-		size_t j = i + 1;
-		int col_after = col + 1;
-		if (j >= end || (buffer[j] != ' ' && buffer[j] != '\t')) break;
-		while (j < end && (buffer[j] == ' ' || buffer[j] == '\t')) {
-			j++;
-			col_after++;
-		}
-		i = j;
-		col = col_after;
+	 * for having no key before the second colon. An indicator the node's
+	 * offset immediately follows is not stepped over. */
+	end = line_prefix_end(p, line_start);
+	if (offset <= end) {
+		end = offset;
+		if (end > line_start && is_entry_indicator(buffer[end - 1])) end--;
 	}
 
-	return col;
+	return (int)(end - line_start) + 1;
 }
 
 /**
@@ -1831,7 +1861,7 @@ static int line_key_col_from_offset(const parser_state *p, size_t offset) {
  * "x: { y: z }in: valid" started a second node beside a finished flow
  * collection.
  */
-static bool block_entry_may_start_at(const parser_state *p, size_t offset) {
+static bool block_entry_may_start_at(parser_state *p, size_t offset) {
 	const char *buffer = NULL;
 	size_t length = 0;
 	size_t line_start = 0;
@@ -1843,7 +1873,8 @@ static bool block_entry_may_start_at(const parser_state *p, size_t offset) {
 
 	line_start = yaml_context_line_start(p->ctx, offset);
 
-	for (size_t i = line_start; i < offset; i++) {
+	/* The compact prefix needs no second look: all of it qualifies. */
+	for (size_t i = line_prefix_end(p, line_start); i < offset; i++) {
 		const char ch = buffer[i];
 		/* A ":" is allowed only where everything before it was itself
 		   indentation or an entry indicator, which is exactly an explicit

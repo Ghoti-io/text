@@ -106,6 +106,27 @@ static bool is_standard_tag(const char *tag) {
 	return gtext_yaml_tag_is_defined_standard(suffix);
 }
 
+/* The declared handle that is the first @p len bytes of @p tag. The handles
+ * are sorted. */
+static const yaml_tag_handle *find_tag_handle(
+	const GTEXT_YAML_Document *doc,
+	const char *tag,
+	size_t len
+) {
+	size_t lo = 0;
+	size_t hi = doc->tag_handles ? doc->tag_handle_count : 0;
+	while (lo < hi) {
+		const size_t mid = lo + (hi - lo) / 2;
+		const char *handle = doc->tag_handles[mid].handle;
+		int order = strncmp(handle, tag, len);
+		if (order == 0 && handle[len] != '\0') order = 1;
+		if (order == 0) return &doc->tag_handles[mid];
+		if (order < 0) lo = mid + 1;
+		else hi = mid;
+	}
+	return NULL;
+}
+
 /**
  * @brief Is this a named tag shorthand whose handle was never declared?
  *
@@ -131,19 +152,7 @@ static bool tag_handle_undeclared(
 	if (!second || second == tag + 1) return false;
 	hlen = (size_t)(second - tag) + 1;
 
-	if (!doc) return true;
-	for (size_t i = 0; i < doc->tag_handle_count; i++) {
-		const char *handle = doc->tag_handles[i].handle;
-		if (!handle) continue;
-		/* Comparing hlen characters is enough: a handle is "!" name "!"
-		   with no further "!" in it, so one whose first hlen characters
-		   match - hlen reaching to and including the shorthand's second
-		   "!" - has no more characters to differ in. */
-		if (strncmp(handle, tag, hlen) == 0) {
-			return false;
-		}
-	}
-	return true;
+	return !doc || !find_tag_handle(doc, tag, hlen);
 }
 
 static GTEXT_YAML_Status enforce_tag_policy(
@@ -2243,17 +2252,15 @@ static const char *resolve_tag_handle(
 	const char *best_prefix = NULL;
 	size_t best_len = 0;
 
-	for (size_t i = 0; doc->tag_handles && i < doc->tag_handle_count; i++) {
-		const char *handle = doc->tag_handles[i].handle;
-		const char *prefix = doc->tag_handles[i].prefix;
-		if (!handle || !prefix) continue;
-		size_t hlen = strlen(handle);
-		if (hlen == 0 || hlen > tag_len) continue;
-		if (strncmp(tag, handle, hlen) != 0) continue;
-		if (hlen > best_len) {
-			best_len = hlen;
-			best_prefix = prefix;
-		}
+	/* A handle is "!", "!!" or "!name!", so a shorthand can match only two:
+	   the longer one, which ends at its second "!", and the primary. */
+	const char *second = strchr(tag + 1, '!');
+	const yaml_tag_handle *found = NULL;
+	if (second) found = find_tag_handle(doc, tag, (size_t)(second - tag) + 1);
+	if (!found) found = find_tag_handle(doc, tag, 1);
+	if (found) {
+		best_prefix = found->prefix;
+		best_len = strlen(found->handle);
 	}
 
 	/* With no %TAG for this handle the tag keeps the spelling it was written
