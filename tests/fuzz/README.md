@@ -16,6 +16,7 @@ The libFuzzer harnesses:
 | CSV writer | `fuzz_csv_writer.cpp` | `make fuzz-csv-writer` | `make fuzz-run-csv-writer` |
 | JSON records | `fuzz_json_records.cpp` | `make fuzz-json-records` | `make fuzz-run-json-records` |
 | JSON duplicate keys | `fuzz_json_dupkeys.cpp` | `make fuzz-json-dupkeys` | `make fuzz-run-json-dupkeys` |
+| Schema, Path, Patch, Pointer, YAML to JSON | `fuzz_query.cpp` | `make fuzz-query` | `make fuzz-run-query` |
 
 `make fuzz` builds and runs every one of them. Each runs for `FUZZ_TIME` seconds
 (default 60); override it for a real campaign:

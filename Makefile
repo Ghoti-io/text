@@ -2019,6 +2019,7 @@ $(eval $(call fuzz-rule,fuzz_csv_writer,csv-writer))
 $(eval $(call fuzz-rule,fuzz_ini_writer,ini-writer))
 $(eval $(call fuzz-rule,fuzz_json_records,json-records))
 $(eval $(call fuzz-rule,fuzz_json_dupkeys,json-dupkeys))
+$(eval $(call fuzz-rule,fuzz_query,query))
 
 
 # Every format with a writer now has a harness for it. YAML and TOML had one
@@ -2031,7 +2032,7 @@ fuzz: ## Build and run every fuzzer for $(FUZZ_TIME) seconds each
 fuzz: fuzz-run-json fuzz-run-yaml fuzz-run-yaml-writer fuzz-run-csv
 fuzz: fuzz-run-toml fuzz-run-toml-writer fuzz-run-ini
 fuzz: fuzz-run-json-writer fuzz-run-csv-writer fuzz-run-ini-writer
-fuzz: fuzz-run-json-records fuzz-run-json-dupkeys
+fuzz: fuzz-run-json-records fuzz-run-json-dupkeys fuzz-run-query
 
 check-plant-anchors: ## Fail if an edit of any plant list does not apply exactly once to its source, and show it
 # tools/check-plant-anchors.py: every tab separated plant list of tools/ini and tools/tsan. A plant whose
