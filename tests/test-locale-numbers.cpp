@@ -256,8 +256,14 @@ std::string LongFraction(size_t digits) {
    runtime to the child, LeakSanitizer then trips on localedef's own
    allocations and it exits non-zero - and the failure reads as "no locale
    could be generated", for a reason with nothing to do with locales. */
-/* Builds <name>.UTF-8 into a directory LOCPATH points at, once per process.
-   Returns true if the locale can then be selected. */
+/* Builds <name>.UTF-8 into a new directory and points LOCPATH at it.  Returns
+   true if the locale can then be selected.
+
+   The directory is new on every call because glibc remembers, by full path,
+   that a locale was not there. In a directory used twice, a locale asked for
+   before it was generated stays missing: that happened when LOCPATH was already
+   set to a directory holding only the comma locale, so that generating a second
+   locale moved LOCPATH off it. */
 static bool GenerateLocale(const std::string &name) {
 #ifdef _WIN32
 	/* Nothing to generate with: Windows has no localedef and no LOCPATH, and
@@ -265,14 +271,11 @@ static bool GenerateLocale(const std::string &name) {
 	(void)name;
 	return false;
 #else
-	static std::string dir;
-	if (dir.empty()) {
-		char tmpl[] = "/tmp/gtext-locale-XXXXXX";
-		const char *made = mkdtemp(tmpl);
-		if (!made) return false;
-		dir = made;
-		setenv("LOCPATH", dir.c_str(), 1);
-	}
+	char tmpl[] = "/tmp/gtext-locale-XXXXXX";
+	const char *made = mkdtemp(tmpl);
+	if (!made) return false;
+	const std::string dir = made;
+	setenv("LOCPATH", dir.c_str(), 1);
 	const std::string cmd =
 		"env -u LD_PRELOAD -u LD_LIBRARY_PATH localedef -i " + name
 		+ " -f UTF-8 " + dir + "/" + name + ".UTF-8 >/dev/null 2>&1";
