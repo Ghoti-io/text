@@ -1,4 +1,5 @@
 #include "../src/csv/csv_internal.h"
+#include <ctime>
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -14092,6 +14093,32 @@ TEST(CsvRowInsertGrowth, AppendViaInsertAtTheEndStillGrows) {
 	}
 
 	gtext_csv_free_table(t);
+}
+
+// The header map had sixteen buckets however many columns there were.
+TEST(CsvScaling, AWideHeaderIsNotSearchedPerColumn) {
+  std::string text;
+  const int n = 100000;
+  for (int i = 0; i < n; i++) text += (i ? ",h" : "h") + std::to_string(i);
+  text += "\n";
+  for (int i = 0; i < n; i++) text += i ? ",a" : "a";
+  text += "\n";
+  GTEXT_CSV_Parse_Options opts = gtext_csv_parse_options_default();
+  opts.dialect.treat_first_row_as_header = true;
+  opts.max_cols = 0;
+  opts.max_record_bytes = 0;
+  const std::clock_t start = std::clock();
+  GTEXT_CSV_Table * table =
+      gtext_csv_parse_table(text.data(), text.size(), &opts, nullptr);
+  ASSERT_NE(table, nullptr);
+  size_t index = 0;
+  for (int i = 0; i < n; i++) {
+    const std::string name = "h" + std::to_string(i);
+    ASSERT_EQ(gtext_csv_header_index(table, name.c_str(), &index), GTEXT_CSV_OK);
+    ASSERT_EQ(index, static_cast<size_t>(i));
+  }
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20.0);
+  gtext_csv_free_table(table);
 }
 
 int main(int argc, char ** argv) {

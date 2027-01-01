@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include <ghoti.io/text/macros.h>
+#include "../text_index_internal.h"
 #include "csv_internal.h"
 #include <ghoti.io/text/csv/csv_core.h>
 #include <ghoti.io/text/csv/csv_stream.h>
@@ -362,6 +363,16 @@ static GTEXT_CSV_Status csv_allocate_and_copy_field(csv_context * ctx,
 
 // Table structure implementation
 
+
+/* Buckets for the header map: one a column, so that a chain stays short
+ * however wide the header is. */
+static size_t csv_header_buckets(size_t columns) {
+  size_t size = 16;
+  while (size < columns && size <= SIZE_MAX / 2) {
+    size *= 2;
+  }
+  return size;
+}
 
 // Simple hash function for header names
 static size_t csv_header_hash(
@@ -951,7 +962,8 @@ GTEXT_API GTEXT_CSV_Table * gtext_csv_parse_table(const void * data, size_t len,
   }
 
   // Build header map from first row
-  table->header_map_size = 16;
+  table->header_map_size =
+      csv_header_buckets(table->rows[0].field_count);
   table->header_map = (csv_header_entry **)gtext_allocator_calloc(alloc, 
       table->header_map_size, sizeof(csv_header_entry *));
   if (!table->header_map) {
@@ -4893,20 +4905,24 @@ GTEXT_API GTEXT_CSV_Status gtext_csv_set_header_row(
     // If require_unique_headers is true, validate uniqueness
     if (table->require_unique_headers) {
       csv_table_row * header_row = &table->rows[0];
-      for (size_t i = 0; i < header_row->field_count; i++) {
-        csv_table_field * field = &header_row->fields[i];
-        const char * name = field->data;
-        size_t name_len = field->length;
-
-        // Check for duplicates in the header row
-        for (size_t j = i + 1; j < header_row->field_count; j++) {
-          csv_table_field * check_field = &header_row->fields[j];
-          if (check_field->length == name_len &&
-              memcmp(check_field->data, name, name_len) == 0) {
-            // Duplicate found and uniqueness is required
-            return GTEXT_CSV_E_INVALID;
-          }
+      gtext_index seen;
+      gtext_index_init(&seen, table->ctx->alloc);
+      GTEXT_CSV_Status unique = GTEXT_CSV_OK;
+      for (size_t i = 0;
+          unique == GTEXT_CSV_OK && i < header_row->field_count; i++) {
+        const csv_table_field * field = &header_row->fields[i];
+        bool fresh = false;
+        if (!gtext_index_put(
+                &seen, NULL, field->data, field->length, i, &fresh)) {
+          unique = GTEXT_CSV_E_OOM;
         }
+        else if (!fresh) {
+          unique = GTEXT_CSV_E_INVALID;
+        }
+      }
+      gtext_index_clear(&seen);
+      if (unique != GTEXT_CSV_OK) {
+        return unique;
       }
     }
 
@@ -4919,7 +4935,8 @@ GTEXT_API GTEXT_CSV_Status gtext_csv_set_header_row(
 
     // Build new header map from first row
     // All allocations must succeed before state changes
-    table->header_map_size = 16;
+    table->header_map_size =
+        csv_header_buckets(table->rows[0].field_count);
     table->header_map = (csv_header_entry **)gtext_allocator_calloc(table->ctx->alloc, 
         table->header_map_size, sizeof(csv_header_entry *));
     if (!table->header_map) {
@@ -5126,7 +5143,7 @@ GTEXT_API GTEXT_CSV_Table * gtext_csv_new_table_with_headers_and_allocator(
   table->row_count = 1; // Header row is at index 0
 
   // Build header map (hash table) for lookup
-  table->header_map_size = 16;
+  table->header_map_size = csv_header_buckets(header_count);
   table->header_map = (csv_header_entry **)gtext_allocator_calloc(alloc, 
       table->header_map_size, sizeof(csv_header_entry *));
   if (!table->header_map) {
