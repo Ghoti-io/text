@@ -1699,7 +1699,7 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
   }
 
   gtext_index names;
-  gtext_index_init(&names, NULL);
+  gtext_index_init(&names, target->ctx ? target->ctx->alloc : NULL);
   size_t known = 0;
   GTEXT_JSON_Status status = GTEXT_JSON_OK;
 

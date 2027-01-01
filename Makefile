@@ -1053,6 +1053,7 @@ endif
 # src/allocator.c is deliberately absent: it is the default allocator, so the
 # C library calls in it are the implementation rather than a bypass.
 ALLOCATOR_CLEAN_SOURCES := \
+	src/text_index.c \
 	src/json/json_dom.c \
 	src/json/json_writer.c \
 	src/json/json_pointer.c \

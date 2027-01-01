@@ -2004,12 +2004,13 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
 
   GTEXT_JSON_Status status = GTEXT_JSON_OK;
   gtext_index names;
-  gtext_index_init(&names, NULL);
+  const GTEXT_Allocator * alloc = target->ctx ? target->ctx->alloc : NULL;
+  gtext_index_init(&names, alloc);
   bool * removed = NULL;
   const size_t original = target->as.object.count;
   if (target->type == GTEXT_JSON_OBJECT && original > 16
       && patch->as.object.count > 16) {
-    removed = (bool *)gtext_allocator_calloc(NULL, original, sizeof(bool));
+    removed = (bool *)gtext_allocator_calloc(alloc, original, sizeof(bool));
     bool built = removed != NULL;
     for (size_t k = 0; built && k < original; k++) {
       const char * name = target->as.object.pairs[k].key;
@@ -2174,7 +2175,7 @@ done:
     }
     target->as.object.count = kept;
   }
-  gtext_allocator_free(NULL, removed);
+  gtext_allocator_free(alloc, removed);
   gtext_index_clear(&names);
   return status;
 }
