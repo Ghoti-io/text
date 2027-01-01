@@ -16,9 +16,9 @@ static GTEXT_YAML_Status cb_stats(GTEXT_YAML_Stream *s, const void *evp, void *u
 // Test 1: Default limit values
 TEST(YamlLimits, DefaultValues) {
     GTEXT_YAML_Parse_Options opts = gtext_yaml_parse_options_default();
-    EXPECT_EQ(opts.max_depth, 256);
-    EXPECT_EQ(opts.max_total_bytes, 64 * 1024 * 1024);
-    EXPECT_EQ(opts.max_alias_expansion, 10000);
+    EXPECT_EQ(opts.max_depth, 256u);
+    EXPECT_EQ(opts.max_total_bytes, 64u * 1024u * 1024u);
+    EXPECT_EQ(opts.max_alias_expansion, 10000u);
 }
 
 // Test 2: Total bytes limit - within limit

@@ -79,7 +79,7 @@ TEST(YamlDomManipulation, CreateEmptySequence) {
 	GTEXT_YAML_Node *seq = gtext_yaml_node_new_sequence(doc, NULL, NULL);
 	ASSERT_NE(seq, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(seq), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 0);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 0u);
 	
 	gtext_yaml_free(doc);
 }
@@ -94,7 +94,7 @@ TEST(YamlDomManipulation, CreateEmptyMapping) {
 	GTEXT_YAML_Node *map = gtext_yaml_node_new_mapping(doc, NULL, NULL);
 	ASSERT_NE(map, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(map), GTEXT_YAML_MAPPING);
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 0);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 0u);
 	
 	gtext_yaml_free(doc);
 }
@@ -114,14 +114,14 @@ TEST(YamlDomManipulation, SequenceAppend) {
 	ASSERT_NE(item1, nullptr);
 	seq = gtext_yaml_sequence_append(doc, seq, item1);
 	ASSERT_NE(seq, nullptr);
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 1);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 1u);
 	
 	// Append second item
 	GTEXT_YAML_Node *item2 = gtext_yaml_node_new_scalar(doc, "second", NULL, NULL);
 	ASSERT_NE(item2, nullptr);
 	seq = gtext_yaml_sequence_append(doc, seq, item2);
 	ASSERT_NE(seq, nullptr);
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2u);
 	
 	// Verify contents
 	const GTEXT_YAML_Node *child0 = gtext_yaml_sequence_get(seq, 0);
@@ -153,7 +153,7 @@ TEST(YamlDomManipulation, SequenceInsert) {
 	GTEXT_YAML_Node *item_mid = gtext_yaml_node_new_scalar(doc, "second", NULL, NULL);
 	seq = gtext_yaml_sequence_insert(doc, seq, 1, item_mid);
 	ASSERT_NE(seq, nullptr);
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 3);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 3u);
 	
 	// Verify order
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 0)), "first");
@@ -178,7 +178,7 @@ TEST(YamlDomManipulation, SequenceInsertAtBeginning) {
 	seq = gtext_yaml_sequence_insert(doc, seq, 0, item0);
 	ASSERT_NE(seq, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 0)), "first");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 1)), "second");
 	
@@ -200,7 +200,7 @@ TEST(YamlDomManipulation, SequenceInsertAtEnd) {
 	seq = gtext_yaml_sequence_insert(doc, seq, 1, item2);
 	ASSERT_NE(seq, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 1)), "second");
 	
 	gtext_yaml_free(doc);
@@ -218,11 +218,11 @@ TEST(YamlDomManipulation, SequenceRemove) {
 	seq = gtext_yaml_sequence_append(doc, seq, gtext_yaml_node_new_scalar(doc, "first", NULL, NULL));
 	seq = gtext_yaml_sequence_append(doc, seq, gtext_yaml_node_new_scalar(doc, "second", NULL, NULL));
 	seq = gtext_yaml_sequence_append(doc, seq, gtext_yaml_node_new_scalar(doc, "third", NULL, NULL));
-	ASSERT_EQ(gtext_yaml_sequence_length(seq), 3);
+	ASSERT_EQ(gtext_yaml_sequence_length(seq), 3u);
 	
 	// Remove middle element
 	EXPECT_TRUE(gtext_yaml_sequence_remove(seq, 1));
-	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(seq), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 0)), "first");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq, 1)), "third");
 	
@@ -244,14 +244,14 @@ TEST(YamlDomManipulation, MappingSet) {
 	GTEXT_YAML_Node *val1 = gtext_yaml_node_new_scalar(doc, "Alice", NULL, NULL);
 	map = gtext_yaml_mapping_set(doc, map, key1, val1);
 	ASSERT_NE(map, nullptr);
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 1);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 1u);
 	
 	// Set second pair
 	GTEXT_YAML_Node *key2 = gtext_yaml_node_new_scalar(doc, "age", NULL, NULL);
 	GTEXT_YAML_Node *val2 = gtext_yaml_node_new_scalar(doc, "30", NULL, NULL);
 	map = gtext_yaml_mapping_set(doc, map, key2, val2);
 	ASSERT_NE(map, nullptr);
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 2);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 2u);
 	
 	// Verify contents
 	const GTEXT_YAML_Node *retrieved = gtext_yaml_mapping_get(map, "name");
@@ -285,7 +285,7 @@ TEST(YamlDomManipulation, MappingReplace) {
 	map = gtext_yaml_mapping_set(doc, map, key2, val2);
 	
 	// Should still have 1 pair (replaced, not added)
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 1);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 1u);
 	
 	// Verify new value
 	const GTEXT_YAML_Node *retrieved = gtext_yaml_mapping_get(map, "key");
@@ -328,17 +328,17 @@ TEST(YamlDomManipulation, MappingDelete) {
 		gtext_yaml_node_new_scalar(doc, "remove", NULL, NULL),
 		gtext_yaml_node_new_scalar(doc, "that", NULL, NULL));
 	
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 2);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 2u);
 	
 	// Delete one key
 	EXPECT_TRUE(gtext_yaml_mapping_delete(map, "remove"));
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 1);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 1u);
 	EXPECT_TRUE(gtext_yaml_mapping_has_key(map, "keep"));
 	EXPECT_FALSE(gtext_yaml_mapping_has_key(map, "remove"));
 	
 	// Try deleting non-existent key
 	EXPECT_FALSE(gtext_yaml_mapping_delete(map, "missing"));
-	EXPECT_EQ(gtext_yaml_mapping_size(map), 1);
+	EXPECT_EQ(gtext_yaml_mapping_size(map), 1u);
 	
 	gtext_yaml_free(doc);
 }
@@ -384,7 +384,7 @@ TEST(YamlDomManipulation, BuildNestedStructure) {
 	const GTEXT_YAML_Node *hobbies_node = gtext_yaml_mapping_get(doc_root, "hobbies");
 	ASSERT_NE(hobbies_node, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(hobbies_node), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(hobbies_node), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(hobbies_node), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(hobbies_node, 0)), "reading");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(hobbies_node, 1)), "coding");
 	

@@ -313,7 +313,7 @@ TEST(YamlDomParser, BlockNestedMapping) {
 	const GTEXT_YAML_Node *person = gtext_yaml_mapping_get(root, "person");
 	ASSERT_NE(person, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(person), GTEXT_YAML_MAPPING);
-	EXPECT_EQ(gtext_yaml_mapping_size(person), 2);
+	EXPECT_EQ(gtext_yaml_mapping_size(person), 2u);
 	
 	gtext_yaml_free(doc);
 }
@@ -333,7 +333,7 @@ TEST(YamlDomParser, BlockNestedSequenceInMapping) {
 	const GTEXT_YAML_Node *items = gtext_yaml_mapping_get(root, "items");
 	ASSERT_NE(items, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(items), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(items), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(items), 2u);
 	
 	gtext_yaml_free(doc);
 }
@@ -349,7 +349,7 @@ TEST(YamlDomParser, BlockNestedMappingInSequence) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 2u);
 	
 	const GTEXT_YAML_Node *first = gtext_yaml_sequence_get(root, 0);
 	ASSERT_NE(first, nullptr);
@@ -369,12 +369,12 @@ TEST(YamlDomParser, BlockNestedSequenceInSequence) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 2u);
 	
 	const GTEXT_YAML_Node *first = gtext_yaml_sequence_get(root, 0);
 	ASSERT_NE(first, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(first), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(first), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(first), 2u);
 	
 	const GTEXT_YAML_Node *first_item = gtext_yaml_sequence_get(first, 0);
 	ASSERT_NE(first_item, nullptr);
@@ -416,7 +416,7 @@ TEST(YamlDomParser, BlockNestedMappingAndSequence) {
 	const GTEXT_YAML_Node *list = gtext_yaml_mapping_get(root_map, "list");
 	ASSERT_NE(list, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(list), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(list), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(list), 2u);
 	
 	gtext_yaml_free(doc);
 }
@@ -439,7 +439,7 @@ TEST(YamlDomParser, BlockSequenceMappingWithNestedSequence) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 2u);
 	
 	const GTEXT_YAML_Node *first = gtext_yaml_sequence_get(root, 0);
 	ASSERT_NE(first, nullptr);
@@ -448,7 +448,7 @@ TEST(YamlDomParser, BlockSequenceMappingWithNestedSequence) {
 	const GTEXT_YAML_Node *tags = gtext_yaml_mapping_get(first, "tags");
 	ASSERT_NE(tags, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(tags), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(tags), 2);
+	EXPECT_EQ(gtext_yaml_sequence_length(tags), 2u);
 	
 	gtext_yaml_free(doc);
 }

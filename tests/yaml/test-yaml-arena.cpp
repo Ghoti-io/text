@@ -25,7 +25,7 @@ TEST(YamlArena, CreateDestroy) {
 	// Should have initial block
 	EXPECT_NE(arena->first, nullptr);
 	EXPECT_EQ(arena->first, arena->current);
-	EXPECT_EQ(arena->block_size, 4096);  // 4KB initial
+	EXPECT_EQ(arena->block_size, 4096u);  // 4KB initial
 	
 	yaml_arena_free(arena);
 	// Valgrind will catch leaks
@@ -68,19 +68,19 @@ TEST(YamlArena, Alignment) {
 	
 	// Test various alignments
 	void *p1 = yaml_arena_alloc(arena, 1, 1);
-	EXPECT_EQ((uintptr_t)p1 % 1, 0);
+	EXPECT_EQ((uintptr_t)p1 % 1, 0u);
 	
 	void *p2 = yaml_arena_alloc(arena, 1, 2);
-	EXPECT_EQ((uintptr_t)p2 % 2, 0);
+	EXPECT_EQ((uintptr_t)p2 % 2, 0u);
 	
 	void *p4 = yaml_arena_alloc(arena, 1, 4);
-	EXPECT_EQ((uintptr_t)p4 % 4, 0);
+	EXPECT_EQ((uintptr_t)p4 % 4, 0u);
 	
 	void *p8 = yaml_arena_alloc(arena, 1, 8);
-	EXPECT_EQ((uintptr_t)p8 % 8, 0);
+	EXPECT_EQ((uintptr_t)p8 % 8, 0u);
 	
 	void *p16 = yaml_arena_alloc(arena, 1, 16);
-	EXPECT_EQ((uintptr_t)p16 % 16, 0);
+	EXPECT_EQ((uintptr_t)p16 % 16, 0u);
 	
 	yaml_arena_free(arena);
 }
@@ -104,7 +104,7 @@ TEST(YamlArena, MultipleBlocks) {
 	EXPECT_EQ(first_block->next, arena->current);
 	
 	// New block should be larger (8KB next)
-	EXPECT_EQ(arena->block_size, 8192);
+	EXPECT_EQ(arena->block_size, 8192u);
 	
 	yaml_arena_free(arena);
 }
@@ -117,27 +117,27 @@ TEST(YamlArena, ExponentialGrowth) {
 	ASSERT_NE(arena, nullptr);
 	
 	// Start at 4KB
-	EXPECT_EQ(arena->block_size, 4096);
+	EXPECT_EQ(arena->block_size, 4096u);
 	
 	// Trigger growth to 8KB
 	yaml_arena_alloc(arena, 5000, 8);
-	EXPECT_EQ(arena->block_size, 8192);
+	EXPECT_EQ(arena->block_size, 8192u);
 	
 	// Trigger growth to 16KB
 	yaml_arena_alloc(arena, 9000, 8);
-	EXPECT_EQ(arena->block_size, 16384);
+	EXPECT_EQ(arena->block_size, 16384u);
 	
 	// Trigger growth to 32KB
 	yaml_arena_alloc(arena, 17000, 8);
-	EXPECT_EQ(arena->block_size, 32768);
+	EXPECT_EQ(arena->block_size, 32768u);
 	
 	// Trigger growth to 64KB
 	yaml_arena_alloc(arena, 33000, 8);
-	EXPECT_EQ(arena->block_size, 65536);
+	EXPECT_EQ(arena->block_size, 65536u);
 	
 	// Should cap at 64KB
 	yaml_arena_alloc(arena, 65000, 8);
-	EXPECT_EQ(arena->block_size, 65536);
+	EXPECT_EQ(arena->block_size, 65536u);
 	
 	yaml_arena_free(arena);
 }
@@ -236,8 +236,8 @@ TEST(YamlContext, CreateDestroy) {
 	
 	EXPECT_NE(ctx->arena, nullptr);
 	EXPECT_EQ(ctx->decoded_input, nullptr);
-	EXPECT_EQ(ctx->decoded_input_len, 0);
-	EXPECT_EQ(ctx->node_count, 0);
+	EXPECT_EQ(ctx->decoded_input_len, 0u);
+	EXPECT_EQ(ctx->node_count, 0u);
 	
 	yaml_context_free(ctx);
 }

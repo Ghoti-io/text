@@ -58,7 +58,7 @@ struct Header {
 	size_t guard;
 };
 
-const size_t kGuard = 0x5AFE5AFE5AFE5AFEull;
+const size_t kGuard = static_cast<size_t>(0x5AFE5AFE5AFE5AFEull);
 
 void * count_malloc(void * ctx, size_t size) {
 	auto * c = static_cast<Counters *>(ctx);
@@ -1687,7 +1687,9 @@ TEST(Allocator, JsonSchemaCompilesThroughTheAllocator) {
 	// 7,640 bytes in 22 allocations with schema->ctx made from this allocator,
 	// 4,522 in 9 with it made by json_context_new(NULL) (a run that then
 	// crashes, freeing a block through the wrong allocator).
-	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 6000u)
+	// With 32-bit pointers the same two measurements are 3,412 and 2,034.
+	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc,
+	    sizeof(void *) == 8 ? 6000u : 2700u)
 	    << "the compiled schema bypassed the allocator";
 
 	EXPECT_EQ(c.live_blocks, 0u) << "the schema did not free through this";
@@ -1722,8 +1724,10 @@ TEST(Allocator, JsonSchemaEmbeddedMetaschemaUsesTheAllocator) {
 	 * both figures, so it could not tell the two apart; the control is what said
 	 * so. (The floor was 400 KB, between 762,350 and 237,294, while a JSON
 	 * arena's first block was 64 KiB; the documents' share shrank with it.)
+	 * With 32-bit pointers the two measurements are 114,782 and 62,878.
 	 */
-	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc, 150000u)
+	EXPECT_GE(r.bytes_after_compile - r.bytes_after_doc,
+	    sizeof(void *) == 8 ? 150000u : 85000u)
 	    << "the embedded meta-schema documents bypassed the allocator";
 	EXPECT_GE(r.allocations_during_compile, 1000u)
 	    << "too few allocations for nine parsed meta-schema documents";

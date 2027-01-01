@@ -104,7 +104,7 @@ TEST(YamlDomAnchors, MultipleAliases) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	ASSERT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 4);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 4u);
 	
 	/* Get anchored node */
 	const GTEXT_YAML_Node *original = gtext_yaml_sequence_get(root, 0);

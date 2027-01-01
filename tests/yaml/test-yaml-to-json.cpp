@@ -190,7 +190,7 @@ TEST(YamlToJson, Sequence) {
 	ASSERT_NE(json_val, nullptr);
 	EXPECT_EQ(gtext_json_typeof(json_val), GTEXT_JSON_ARRAY);
 	
-	EXPECT_EQ(gtext_json_array_size(json_val), 3);
+	EXPECT_EQ(gtext_json_array_size(json_val), 3u);
 	
 	int64_t val = 0;
 	const GTEXT_JSON_Value * elem0 = gtext_json_array_get(json_val, 0);
@@ -222,7 +222,7 @@ TEST(YamlToJson, Mapping) {
 	ASSERT_NE(json_val, nullptr);
 	EXPECT_EQ(gtext_json_typeof(json_val), GTEXT_JSON_OBJECT);
 	
-	EXPECT_EQ(gtext_json_object_size(json_val), 3);
+	EXPECT_EQ(gtext_json_object_size(json_val), 3u);
 	
 	/* Check "name" key */
 	const GTEXT_JSON_Value * name_val = gtext_json_object_get(json_val, "name", 4);
@@ -282,7 +282,7 @@ TEST(YamlToJson, Nested) {
 	const GTEXT_JSON_Value * items = gtext_json_object_get(json_val, "items", 5);
 	ASSERT_NE(items, nullptr);
 	EXPECT_EQ(gtext_json_typeof(items), GTEXT_JSON_ARRAY);
-	EXPECT_EQ(gtext_json_array_size(items), 2);
+	EXPECT_EQ(gtext_json_array_size(items), 2u);
 	
 	gtext_json_free(json_val);
 	gtext_yaml_free(yaml_doc);
@@ -627,13 +627,13 @@ TEST(YamlToJson, ComplexDocument) {
 	ASSERT_NE(json_val, nullptr);
 	
 	EXPECT_EQ(gtext_json_typeof(json_val), GTEXT_JSON_OBJECT);
-	EXPECT_EQ(gtext_json_object_size(json_val), 2);
+	EXPECT_EQ(gtext_json_object_size(json_val), 2u);
 	
 	/* Check users array */
 	const GTEXT_JSON_Value * users = gtext_json_object_get(json_val, "users", 5);
 	ASSERT_NE(users, nullptr);
 	EXPECT_EQ(gtext_json_typeof(users), GTEXT_JSON_ARRAY);
-	EXPECT_EQ(gtext_json_array_size(users), 2);
+	EXPECT_EQ(gtext_json_array_size(users), 2u);
 	
 	/* Check first user */
 	const GTEXT_JSON_Value * alice = gtext_json_array_get(users, 0);

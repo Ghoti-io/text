@@ -131,7 +131,7 @@ memset(&error, 0, sizeof(error));
 	ASSERT_NE(root, nullptr);
 	ASSERT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SEQUENCE);
 	
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 3);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 3u);
 	
 	gtext_yaml_free(doc);
 }
@@ -190,7 +190,7 @@ memset(&error, 0, sizeof(error));
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 0);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 0u);
 	EXPECT_EQ(gtext_yaml_sequence_get(root, 0), nullptr);
 	
 	gtext_yaml_free(doc);
@@ -204,7 +204,7 @@ struct SequenceIteratorData {
 static bool sequence_iterator_callback(const GTEXT_YAML_Node *node, size_t index, void *user) {
 	SequenceIteratorData *data = (SequenceIteratorData *)user;
 	
-	EXPECT_LT(index, 3);
+	EXPECT_LT(index, 3u);
 	const char *value = gtext_yaml_node_as_string(node);
 	EXPECT_NE(value, nullptr);
 	EXPECT_STREQ(value, data->expected[index]);
@@ -227,7 +227,7 @@ memset(&error, 0, sizeof(error));
 	SequenceIteratorData data = {0, {"alpha", "beta", "gamma"}};
 	size_t visited = gtext_yaml_sequence_iterate(root, sequence_iterator_callback, &data);
 	
-	EXPECT_EQ(visited, 3);
+	EXPECT_EQ(visited, 3u);
 	EXPECT_EQ(data.count, 3);
 	
 	gtext_yaml_free(doc);
@@ -254,7 +254,7 @@ memset(&error, 0, sizeof(error));
 	int count = 0;
 	size_t visited = gtext_yaml_sequence_iterate(root, sequence_early_stop_callback, &count);
 	
-	EXPECT_EQ(visited, 2);  /* Stopped at index 2 */
+	EXPECT_EQ(visited, 2u);  /* Stopped at index 2 */
 	EXPECT_EQ(count, 2);
 	
 	gtext_yaml_free(doc);
@@ -271,12 +271,12 @@ memset(&error, 0, sizeof(error));
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_sequence_length(root), 0);
+	EXPECT_EQ(gtext_yaml_sequence_length(root), 0u);
 	EXPECT_EQ(gtext_yaml_sequence_get(root, 0), nullptr);
 	
 	int count = 0;
 	size_t visited = gtext_yaml_sequence_iterate(root, sequence_early_stop_callback, &count);
-	EXPECT_EQ(visited, 0);
+	EXPECT_EQ(visited, 0u);
 	EXPECT_EQ(count, 0);
 	
 	gtext_yaml_free(doc);
@@ -298,7 +298,7 @@ memset(&error, 0, sizeof(error));
 	ASSERT_NE(root, nullptr);
 	ASSERT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_MAPPING);
 	
-	EXPECT_EQ(gtext_yaml_mapping_size(root), 3);
+	EXPECT_EQ(gtext_yaml_mapping_size(root), 3u);
 	
 	gtext_yaml_free(doc);
 }
@@ -426,7 +426,7 @@ static bool mapping_iterator_callback(
 ) {
 	MappingIteratorData *data = (MappingIteratorData *)user;
 	
-	EXPECT_LT(index, 3);
+	EXPECT_LT(index, 3u);
 	const char *k = gtext_yaml_node_as_string(key);
 	const char *v = gtext_yaml_node_as_string(value);
 	EXPECT_NE(k, nullptr);
@@ -452,7 +452,7 @@ memset(&error, 0, sizeof(error));
 	MappingIteratorData data = {0, {"a", "b", "c"}, {"1", "2", "3"}};
 	size_t visited = gtext_yaml_mapping_iterate(root, mapping_iterator_callback, &data);
 	
-	EXPECT_EQ(visited, 3);
+	EXPECT_EQ(visited, 3u);
 	EXPECT_EQ(data.count, 3);
 	
 	gtext_yaml_free(doc);
@@ -485,7 +485,7 @@ memset(&error, 0, sizeof(error));
 	int count = 0;
 	size_t visited = gtext_yaml_mapping_iterate(root, mapping_early_stop_callback, &count);
 	
-	EXPECT_EQ(visited, 2);
+	EXPECT_EQ(visited, 2u);
 	EXPECT_EQ(count, 2);
 	
 	gtext_yaml_free(doc);
@@ -502,7 +502,7 @@ memset(&error, 0, sizeof(error));
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_mapping_size(root), 0);
+	EXPECT_EQ(gtext_yaml_mapping_size(root), 0u);
 	EXPECT_EQ(gtext_yaml_mapping_get(root, "key"), nullptr);
 	
 	const GTEXT_YAML_Node *key = nullptr;
@@ -511,7 +511,7 @@ memset(&error, 0, sizeof(error));
 	
 	int count = 0;
 	size_t visited = gtext_yaml_mapping_iterate(root, mapping_early_stop_callback, &count);
-	EXPECT_EQ(visited, 0);
+	EXPECT_EQ(visited, 0u);
 	EXPECT_EQ(count, 0);
 	
 	gtext_yaml_free(doc);
@@ -528,7 +528,7 @@ memset(&error, 0, sizeof(error));
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	
-	EXPECT_EQ(gtext_yaml_mapping_size(root), 0);
+	EXPECT_EQ(gtext_yaml_mapping_size(root), 0u);
 	EXPECT_EQ(gtext_yaml_mapping_get(root, "key"), nullptr);
 	
 	const GTEXT_YAML_Node *key = nullptr;
@@ -552,17 +552,17 @@ memset(&error, 0, sizeof(error));
 	
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
-	ASSERT_EQ(gtext_yaml_sequence_length(root), 3);
+	ASSERT_EQ(gtext_yaml_sequence_length(root), 3u);
 	
 	const GTEXT_YAML_Node *seq0 = gtext_yaml_sequence_get(root, 0);
 	ASSERT_NE(seq0, nullptr);
-	ASSERT_EQ(gtext_yaml_sequence_length(seq0), 2);
+	ASSERT_EQ(gtext_yaml_sequence_length(seq0), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq0, 0)), "1");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq0, 1)), "2");
 	
 	const GTEXT_YAML_Node *seq1 = gtext_yaml_sequence_get(root, 1);
 	ASSERT_NE(seq1, nullptr);
-	ASSERT_EQ(gtext_yaml_sequence_length(seq1), 2);
+	ASSERT_EQ(gtext_yaml_sequence_length(seq1), 2u);
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq1, 0)), "3");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(seq1, 1)), "4");
 	
@@ -613,7 +613,7 @@ memset(&error, 0, sizeof(error));
 	const GTEXT_YAML_Node *items = gtext_yaml_mapping_get(root, "items");
 	ASSERT_NE(items, nullptr);
 	ASSERT_EQ(gtext_yaml_node_type(items), GTEXT_YAML_SEQUENCE);
-	EXPECT_EQ(gtext_yaml_sequence_length(items), 3);
+	EXPECT_EQ(gtext_yaml_sequence_length(items), 3u);
 	
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(items, 0)), "a");
 	EXPECT_STREQ(gtext_yaml_node_as_string(gtext_yaml_sequence_get(items, 1)), "b");
@@ -639,7 +639,7 @@ TEST(YamlDomAccessors, SetAccessors) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_SET);
-	EXPECT_EQ(gtext_yaml_set_size(root), 2);
+	EXPECT_EQ(gtext_yaml_set_size(root), 2u);
 
 	const GTEXT_YAML_Node *first = gtext_yaml_set_get_at(root, 0);
 	ASSERT_NE(first, nullptr);
@@ -670,7 +670,7 @@ TEST(YamlDomAccessors, OmapAccessors) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_OMAP);
-	EXPECT_EQ(gtext_yaml_omap_size(root), 2);
+	EXPECT_EQ(gtext_yaml_omap_size(root), 2u);
 
 	const GTEXT_YAML_Node *key = NULL;
 	const GTEXT_YAML_Node *value = NULL;
@@ -701,7 +701,7 @@ TEST(YamlDomAccessors, PairsAccessors) {
 	const GTEXT_YAML_Node *root = gtext_yaml_document_root(doc);
 	ASSERT_NE(root, nullptr);
 	EXPECT_EQ(gtext_yaml_node_type(root), GTEXT_YAML_PAIRS);
-	EXPECT_EQ(gtext_yaml_pairs_size(root), 2);
+	EXPECT_EQ(gtext_yaml_pairs_size(root), 2u);
 
 	const GTEXT_YAML_Node *key = NULL;
 	const GTEXT_YAML_Node *value = NULL;
@@ -769,17 +769,17 @@ memset(&error, 0, sizeof(error));
 
 TEST(YamlDomAccessors, NullNodeHandling) {
 	/* All accessor functions should gracefully handle NULL nodes */
-	EXPECT_EQ(gtext_yaml_sequence_length(nullptr), 0);
+	EXPECT_EQ(gtext_yaml_sequence_length(nullptr), 0u);
 	EXPECT_EQ(gtext_yaml_sequence_get(nullptr, 0), nullptr);
-	EXPECT_EQ(gtext_yaml_sequence_iterate(nullptr, sequence_early_stop_callback, nullptr), 0);
+	EXPECT_EQ(gtext_yaml_sequence_iterate(nullptr, sequence_early_stop_callback, nullptr), 0u);
 	
-	EXPECT_EQ(gtext_yaml_mapping_size(nullptr), 0);
+	EXPECT_EQ(gtext_yaml_mapping_size(nullptr), 0u);
 	EXPECT_EQ(gtext_yaml_mapping_get(nullptr, "key"), nullptr);
 	
 	const GTEXT_YAML_Node *key = nullptr;
 	const GTEXT_YAML_Node *val = nullptr;
 	EXPECT_FALSE(gtext_yaml_mapping_get_at(nullptr, 0, &key, &val));
-	EXPECT_EQ(gtext_yaml_mapping_iterate(nullptr, mapping_early_stop_callback, nullptr), 0);
+	EXPECT_EQ(gtext_yaml_mapping_iterate(nullptr, mapping_early_stop_callback, nullptr), 0u);
 	
 	EXPECT_EQ(gtext_yaml_node_tag(nullptr), nullptr);
 	EXPECT_EQ(gtext_yaml_node_anchor(nullptr), nullptr);
@@ -797,7 +797,7 @@ memset(&error, 0, sizeof(error));
 	ASSERT_NE(root, nullptr);
 	
 	/* Iterator should handle NULL callback gracefully */
-	EXPECT_EQ(gtext_yaml_sequence_iterate(root, nullptr, nullptr), 0);
+	EXPECT_EQ(gtext_yaml_sequence_iterate(root, nullptr, nullptr), 0u);
 	
 	gtext_yaml_free(doc);
 }

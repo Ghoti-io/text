@@ -58,7 +58,7 @@ TEST(YamlScalarStyles, PlainScalar) {
   
   ASSERT_NE(last_scalar, nullptr);
   EXPECT_STREQ(last_scalar, "hello");
-  EXPECT_EQ(last_len, 5);
+  EXPECT_EQ(last_len, 5u);
   
   reset_scalar();
 }
@@ -232,7 +232,7 @@ TEST(YamlScalarStyles, EmptyScalar) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 0);
+  EXPECT_EQ(last_len, 0u);
   EXPECT_STREQ(last_scalar, "");
   
   reset_scalar();
@@ -341,7 +341,7 @@ TEST(YamlScalarStyles, LiteralScalarKeep) {
   EXPECT_TRUE(strstr(last_scalar, "line1") != NULL);
   EXPECT_TRUE(strstr(last_scalar, "line2") != NULL);
   // Should have multiple trailing newlines preserved
-  EXPECT_GT(last_len, 12); // At least "line1\nline2\n" + extra newlines
+  EXPECT_GT(last_len, 12u); // At least "line1\nline2\n" + extra newlines
   
   reset_scalar();
 }
@@ -398,7 +398,7 @@ TEST(YamlScalarStyles, FoldedScalarKeep) {
   EXPECT_TRUE(strstr(last_scalar, "line1") != NULL);
   EXPECT_TRUE(strstr(last_scalar, "line2") != NULL);
   // Should have some content
-  EXPECT_GT(last_len, 10);
+  EXPECT_GT(last_len, 10u);
   
   reset_scalar();
 }

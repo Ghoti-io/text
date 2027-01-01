@@ -82,7 +82,7 @@ TEST(YamlUtf8Comprehensive, Valid2Byte) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 2);  // é is 2 bytes in UTF-8
+  EXPECT_EQ(last_len, 2u);  // é is 2 bytes in UTF-8
   
   reset_scalar();
 }
@@ -107,7 +107,7 @@ TEST(YamlUtf8Comprehensive, Valid3Byte) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 3);  // ☺ is 3 bytes in UTF-8
+  EXPECT_EQ(last_len, 3u);  // ☺ is 3 bytes in UTF-8
   
   reset_scalar();
 }
@@ -132,7 +132,7 @@ TEST(YamlUtf8Comprehensive, Valid4Byte) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 4);  // 😀 is 4 bytes in UTF-8
+  EXPECT_EQ(last_len, 4u);  // 😀 is 4 bytes in UTF-8
   
   reset_scalar();
 }
@@ -158,7 +158,7 @@ TEST(YamlUtf8Comprehensive, MixedAsciiAndUtf8) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 12);  // "Hello " (6) + é (2) + " " (1) + ☺ (3)
+  EXPECT_EQ(last_len, 12u);  // "Hello " (6) + é (2) + " " (1) + ☺ (3)
   
   reset_scalar();
 }
@@ -280,7 +280,7 @@ TEST(YamlUtf8Comprehensive, ChineseCharacters) {
   gtext_yaml_stream_free(s);
   
   ASSERT_NE(last_scalar, nullptr);
-  EXPECT_EQ(last_len, 6);  // 中 (3 bytes) + 文 (3 bytes)
+  EXPECT_EQ(last_len, 6u);  // 中 (3 bytes) + 文 (3 bytes)
   
   reset_scalar();
 }
