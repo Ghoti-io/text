@@ -53,6 +53,7 @@
  * while both kept working.
  */
 
+#include "../text_index_internal.h"
 #include "ini_internal.h"
 
 /**
@@ -262,6 +263,10 @@ typedef struct {
   GTEXT_INI_Error * err;
   ini_buf pending; /* Comment and blank lines not yet attached to anything. */
   size_t group_index; /* Into doc->groups; SIZE_MAX before the first header. */
+  /* Where duplicates are refused: the group names seen, and the keys of each
+   * group, under the spelling they are compared by. */
+  gtext_index groups_seen;
+  gtext_index keys_seen;
 } ini_parse;
 
 #define INI_NO_GROUP ((size_t) -1)
@@ -426,12 +431,14 @@ static bool ini_add_group(ini_parse * p, size_t name_start, size_t name_end,
         name_start);
   }
   if (!p->doc->dialect.allow_duplicate_groups) {
-    for (size_t g = 0; g < p->doc->count; g++) {
-      if (p->doc->groups[g].name.len == name_len &&
-          memcmp(p->doc->groups[g].name.data, name, name_len) == 0) {
-        return ini_fail(p, GTEXT_INI_E_DUPGROUP,
-            "two groups have the same name", line_start);
-      }
+    bool fresh = false;
+    if (!gtext_index_put(
+            &p->groups_seen, NULL, name, name_len, 0, &fresh)) {
+      return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
+    }
+    if (!fresh) {
+      return ini_fail(p, GTEXT_INI_E_DUPGROUP,
+          "two groups have the same name", line_start);
     }
   }
   if (p->opts->max_groups && p->doc->count >= p->opts->max_groups) {
@@ -470,6 +477,10 @@ static GTEXT_INI_Group * ini_preamble_group(ini_parse * p, size_t line_start) {
   }
   group->preamble = true;
   group->verbatim = true;
+  if (!gtext_index_put(&p->groups_seen, NULL, "", 0, 0, NULL)) {
+    ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
+    return NULL;
+  }
   if (!gtext_ini_str_set(p->alloc, &group->name, "", 0)) {
     ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
     return NULL;
@@ -506,37 +517,6 @@ static bool ini_add_entry(ini_parse * p, size_t line_start, size_t key_start,
         "a key name is empty or uses a character the dialect does not allow",
         key_start);
   }
-  if (p->doc->dialect.dupkey == GTEXT_INI_DUPKEY_ERROR) {
-    /*
-     * gtext_ini_group_count_key(), which compares the **canonical** name, not a
-     * memcmp of the raw bytes. The raw comparison that was here was correct while
-     * Desktop Entry was the only dialect refusing a duplicate - it does not fold -
-     * and wrong the moment one both folded and refused: configparser raises
-     * `DuplicateOptionError` for `k1` then `K1`, so the fold happens before the
-     * check. A raw comparison would have stored two entries and let the document
-     * through.
-     *
-     * The entry is not in the group yet, so this counts the earlier ones only. The
-     * canonical form of *this* key is built below by ini_set_canon(); the lookup
-     * builds its own from the bytes, which is the same function.
-     */
-    char stack[256];
-    char * buf = stack;
-    char * heap = NULL;
-    if (key_len >= sizeof(stack)) {
-      heap = gtext_allocator_malloc(p->alloc, key_len + 1);
-      if (!heap) return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
-      buf = heap;
-    }
-    memcpy(buf, p->bytes + key_start, key_len);
-    buf[key_len] = '\0';
-    bool dup = gtext_ini_group_count_key(group, buf) != 0;
-    if (heap) gtext_allocator_free(p->alloc, heap);
-    if (dup) {
-      return ini_fail(p, GTEXT_INI_E_DUPKEY,
-          "two keys in one group have the same name", line_start);
-    }
-  }
   if (p->opts->max_entries_per_group &&
       group->count >= p->opts->max_entries_per_group) {
     return ini_fail(p, GTEXT_INI_E_LIMIT, "too many entries in one group",
@@ -567,6 +547,22 @@ static bool ini_add_entry(ini_parse * p, size_t line_start, size_t key_start,
         line_end - key_end);
   }
   if (!ok) return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
+  if (p->doc->dialect.dupkey == GTEXT_INI_DUPKEY_ERROR) {
+    /* The **canonical** spelling is what is compared, as
+     * gtext_ini_group_count_key() compares it: configparser folds before it
+     * refuses, so `k1` then `K1` is a duplicate. */
+    const ini_str * spelling = entry->canon.data ? &entry->canon : &entry->key;
+    bool fresh = false;
+    if (!gtext_index_put(&p->keys_seen,
+            (const void *)(uintptr_t)(p->group_index + 1), spelling->data,
+            spelling->len, 0, &fresh)) {
+      return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
+    }
+    if (!fresh) {
+      return ini_fail(p, GTEXT_INI_E_DUPKEY,
+          "two keys in one group have the same name", line_start);
+    }
+  }
   if (!ini_buf_take(p->alloc, &p->pending, &entry->comment)) {
     return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", line_start);
   }
@@ -582,7 +578,12 @@ static bool ini_add_entry(ini_parse * p, size_t line_start, size_t key_start,
  */
 static bool ini_check_locale_keys(ini_parse * p) {
   for (size_t g = 0; g < p->doc->count; g++) {
-    if (gtext_ini_group_unlocalized_key_missing(&p->doc->groups[g]) != SIZE_MAX) {
+    size_t missing = SIZE_MAX;
+    if (!gtext_ini_group_unlocalized_key_missing(
+            &p->doc->groups[g], &missing)) {
+      return ini_fail(p, GTEXT_INI_E_OOM, "out of memory", 0);
+    }
+    if (missing != SIZE_MAX) {
       return ini_fail(p, GTEXT_INI_E_BAD_KEY,
           "a localized key has no unlocalized key of the same name", 0);
     }
@@ -922,6 +923,8 @@ GTEXT_INI_Document * gtext_ini_parse(const char * bytes, size_t len,
   p.doc = doc;
   p.err = err;
   p.group_index = INI_NO_GROUP;
+  gtext_index_init(&p.groups_seen, alloc);
+  gtext_index_init(&p.keys_seen, alloc);
 
   size_t offset = 0;
   if (effective.dialect.skip_bom && source == GTEXT_INI_SOURCE_UTF8) {
@@ -1136,6 +1139,8 @@ GTEXT_INI_Document * gtext_ini_parse(const char * bytes, size_t len,
   }
 
   if (p.pending.data) gtext_allocator_free(alloc, p.pending.data);
+  gtext_index_clear(&p.groups_seen);
+  gtext_index_clear(&p.keys_seen);
   if (!ok) {
     gtext_ini_free(doc);
     return NULL;

@@ -30,6 +30,7 @@
 #ifndef GHOTI_IO_GTEXT_SRC_JSON_JSON_STREAM_INTERNAL_H
 #define GHOTI_IO_GTEXT_SRC_JSON_JSON_STREAM_INTERNAL_H
 
+#include "../text_index_internal.h"
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/macros.h>
 
@@ -64,15 +65,6 @@ typedef enum {
 /**
  * @brief Stack entry for tracking nesting
  */
-/**
- * One object name the streaming parser has already accepted at this level.
- * Owned by the stack entry. Arrays do not use it.
- */
-typedef struct {
-  char * bytes;
-  size_t len;
-} json_stream_name;
-
 typedef struct {
   json_stream_state state; ///< State when entering this level
   int is_array;            ///< 1 if array, 0 if object
@@ -82,9 +74,7 @@ typedef struct {
    * NULL for an array, and for an object when the policy does not consult
    * them (last-wins and collect deliver every member; see json_stream.c).
    */
-  json_stream_name * names;
-  size_t name_count;
-  size_t name_cap;
+  gtext_index names;
 } json_stream_stack_entry;
 
 /**

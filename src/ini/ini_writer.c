@@ -237,7 +237,11 @@ GTEXT_INI_Status gtext_ini_write(const GTEXT_INI_Document * doc,
    */
   if (doc->dialect.require_unlocalized_key && doc->dialect.locale_postfix) {
     for (size_t g = 0; g < doc->count; g++) {
-      if (gtext_ini_group_unlocalized_key_missing(&doc->groups[g]) != SIZE_MAX) {
+      size_t missing = SIZE_MAX;
+      if (!gtext_ini_group_unlocalized_key_missing(&doc->groups[g], &missing)) {
+        return GTEXT_INI_E_OOM;
+      }
+      if (missing != SIZE_MAX) {
         return GTEXT_INI_E_UNREPRESENTABLE;
       }
     }

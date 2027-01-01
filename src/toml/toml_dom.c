@@ -52,11 +52,20 @@ bool toml_array_push(const GTEXT_Allocator * alloc, GTEXT_TOML_Value * array,
   return true;
 }
 
+#define TOML_TABLE_INDEX_AT 16
+
 GTEXT_TOML_Value * toml_table_find(
     const GTEXT_TOML_Value * table, const char * key, size_t key_len) {
-  /* Linear, as the JSON module's objects are. Keys are compared by bytes and
-   * not by string functions: a TOML key may contain a NUL, because U+0000 has
-   * a valid escape and a quoted key may use it. */
+  /* Keys are compared by bytes and not by string functions: a TOML key may
+   * contain a NUL, because U+0000 has a valid escape and a quoted key may use
+   * it. A large table is looked up in its index, which holds every key the
+   * table had when it was last added to. */
+  if (table->as.table.indexed == table->as.table.count
+      && table->as.table.indexed != 0) {
+    const size_t * at = gtext_index_find(&table->as.table.names, NULL,
+        key, key_len);
+    return at ? table->as.table.pairs[*at].value : NULL;
+  }
   for (size_t i = 0; i < table->as.table.count; ++i) {
     if (table->as.table.pairs[i].len == key_len
         && (key_len == 0
@@ -69,6 +78,9 @@ GTEXT_TOML_Value * toml_table_find(
 
 bool toml_table_insert(const GTEXT_Allocator * alloc, GTEXT_TOML_Value * table,
     const char * key, size_t key_len, GTEXT_TOML_Value * value) {
+  if (table->as.table.count == 0) {
+    gtext_index_init(&table->as.table.names, alloc);
+  }
   if (table->as.table.count == table->as.table.capacity) {
     size_t want = table->as.table.capacity ? table->as.table.capacity * 2 : 4;
     if (want > SIZE_MAX / sizeof(toml_pair)) return false;
@@ -86,6 +98,19 @@ bool toml_table_insert(const GTEXT_Allocator * alloc, GTEXT_TOML_Value * table,
   table->as.table.pairs[table->as.table.count].len = key_len;
   table->as.table.pairs[table->as.table.count].value = value;
   table->as.table.count++;
+  if (table->as.table.count >= TOML_TABLE_INDEX_AT) {
+    /* An index that could not be completed is left behind the count, which
+     * sends lookups back to the scan. */
+    while (table->as.table.indexed < table->as.table.count) {
+      const size_t i = table->as.table.indexed;
+      if (!gtext_index_put(&table->as.table.names, NULL,
+              table->as.table.pairs[i].key, table->as.table.pairs[i].len, i,
+              NULL)) {
+        break;
+      }
+      table->as.table.indexed++;
+    }
+  }
   value->parent = table;
   return true;
 }
@@ -158,6 +183,7 @@ void gtext_toml_free(GTEXT_TOML_Value * root) {
           }
         }
         gtext_allocator_free(alloc, current->as.table.pairs);
+        gtext_index_clear(&current->as.table.names);
         break;
       default:
         break;

@@ -271,13 +271,14 @@ GTEXT_INTERNAL_API bool gtext_ini_key_ok(const GTEXT_INI_Dialect * dialect,
 GTEXT_INTERNAL_API size_t gtext_ini_key_base_len(const char * key, size_t len);
 
 /**
- * The index of the first entry of @p group whose key has a locale postfix (`Name[de]`) and whose bare key (`Name`) the group does not hold, or `SIZE_MAX`.
+ * Sets @p missing to the index of the first entry of @p group whose key has a locale postfix (`Name[de]`) and whose bare key (`Name`) the group does not
+ * hold, or to `SIZE_MAX`. False when memory ran out and there is no answer.
  *
  * Desktop Entry §5: "a postfixed key requires its bare form in the same group". The parser asks it of every group when the dialect has
  * ::GTEXT_INI_Dialect::require_unlocalized_key, and the writer asks it of the same groups before it writes anything, so a document the parser
  * would refuse is not one the writer produces: they share this function because two copies of the rule is how they would come to differ.
  */
-GTEXT_INTERNAL_API size_t gtext_ini_group_unlocalized_key_missing(const GTEXT_INI_Group * group);
+GTEXT_INTERNAL_API bool gtext_ini_group_unlocalized_key_missing(const GTEXT_INI_Group * group, size_t * missing);
 
 /**
  * Whether a value would read back as itself once written, which is what the writer asks of every value it emits and what gtext_ini_escape() asks of an encoding.

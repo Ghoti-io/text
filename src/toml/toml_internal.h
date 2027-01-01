@@ -26,6 +26,7 @@
 #ifndef GHOTI_IO_GTEXT_TOML_INTERNAL_H
 #define GHOTI_IO_GTEXT_TOML_INTERNAL_H
 
+#include "../text_index_internal.h"
 #include <ghoti.io/text/macros.h>
 #include <ghoti.io/text/toml/toml_core.h>
 #include <ghoti.io/text/toml/toml_dom.h>
@@ -150,6 +151,8 @@ struct GTEXT_TOML_Value {
       toml_pair * pairs;
       size_t count;
       size_t capacity;
+      gtext_index names; /* key -> position, for a large table */
+      size_t indexed;    /* how many pairs are in it */
     } table;
   } as;
 };

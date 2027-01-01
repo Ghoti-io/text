@@ -13459,6 +13459,40 @@ TEST(JsonSchemaLimits, ARecursiveOneOfIsNotExponential) {
   gtext_json_free(doc);
 }
 
+// Looking for each new name among all the earlier ones took eighteen seconds for
+// 676 kilobytes of them.
+TEST(JsonDupkeyScaling, ALargeObjectIsNotSearchedPerMember) {
+  std::string text = "{";
+  for (int i = 0; i < 200000; i++) {
+    text += (i ? ",\"k" : "\"k") + std::to_string(i) + "\":1";
+  }
+  const std::string repeated = text + ",\"k7\":2}";
+  text += "}";
+  GTEXT_JSON_Error err = {};
+  const std::clock_t start = std::clock();
+  GTEXT_JSON_Value * doc =
+      gtext_json_parse(text.data(), text.size(), nullptr, &err);
+  ASSERT_NE(doc, nullptr) << err.message;
+  EXPECT_EQ(gtext_json_object_size(doc), 200000u);
+  gtext_json_free(doc);
+  EXPECT_EQ(gtext_json_parse(repeated.data(), repeated.size(), nullptr, &err),
+      nullptr);
+  EXPECT_EQ(err.code, GTEXT_JSON_E_DUPKEY);
+  gtext_json_error_free(&err);
+
+  GTEXT_JSON_Parse_Options opts = gtext_json_parse_options_default();
+  opts.dupkeys = GTEXT_JSON_DUPKEY_LAST_WINS;
+  doc = gtext_json_parse(repeated.data(), repeated.size(), &opts, &err);
+  ASSERT_NE(doc, nullptr) << err.message;
+  EXPECT_EQ(gtext_json_object_size(doc), 200000u);
+  int64_t value = 0;
+  EXPECT_EQ(gtext_json_get_i64(gtext_json_object_get(doc, "k7", 2), &value),
+      GTEXT_JSON_OK);
+  EXPECT_EQ(value, 2);
+  gtext_json_free(doc);
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20.0);
+}
+
 int main(int argc, char * * argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();

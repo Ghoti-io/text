@@ -15,6 +15,7 @@
  */
 
 #include <cstdio>
+#include <ctime>
 #include <clocale>
 #include <vector>
 #include <cstring>
@@ -5698,3 +5699,31 @@ TEST(IniGit, AQuoteFlushesTheBlankBeforeItSoABlankBeforeAnEmptyPairOfQuotesIsNot
     gtext_ini_free(doc);
   }
 }
+// Keys, groups and localized keys were each looked for one at a time.
+TEST(IniDupkeyScaling, ManyKeysAndGroupsAreNotSearchedPerLine) {
+  std::string keys = "[a]\n";
+  std::string groups;
+  for (int i = 0; i < 100000; i++) {
+    keys += "k" + std::to_string(i) + "=1\nk" + std::to_string(i) + "[de]=1\n";
+    groups += "[g" + std::to_string(i) + "]\n";
+  }
+  GTEXT_INI_Parse_Options opts = gtext_ini_parse_options_default();
+  opts.dialect = gtext_ini_dialect_desktop_entry();
+  opts.max_entries_per_group = 0;
+  opts.max_groups = 0;
+  opts.max_total_bytes = 0;
+  GTEXT_INI_Error err = {};
+  const std::clock_t start = std::clock();
+  for (const std::string & text : {keys, groups}) {
+    GTEXT_INI_Document * doc =
+        gtext_ini_parse(text.data(), text.size(), &opts, &err);
+    ASSERT_NE(doc, nullptr) << err.message;
+    gtext_ini_free(doc);
+  }
+  for (const std::string & text : {keys + "k7=2\n", groups + "[g7]\n"}) {
+    EXPECT_EQ(gtext_ini_parse(text.data(), text.size(), &opts, &err), nullptr);
+    gtext_ini_error_free(&err);
+  }
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20.0);
+}
+

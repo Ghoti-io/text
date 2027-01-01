@@ -24,6 +24,7 @@
 #include <clocale>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <cstring>
 #include <string>
 #include <unistd.h>
@@ -542,3 +543,22 @@ TEST(Toml, ParsesAFile) {
   gtext_toml_error_free(&err);
   EXPECT_EQ(gtext_toml_parse_file(nullptr, nullptr, nullptr), nullptr);
 }
+// A table was searched from the start for every key added to it.
+TEST(TomlDupkeyScaling, ALargeTableIsNotSearchedPerKey) {
+  std::string text;
+  for (int i = 0; i < 200000; i++) {
+    text += "k" + std::to_string(i) + " = 1\n";
+  }
+  GTEXT_TOML_Error err = {};
+  const std::clock_t start = std::clock();
+  GTEXT_TOML_Value * root =
+      gtext_toml_parse(text.data(), text.size(), nullptr, &err);
+  ASSERT_NE(root, nullptr) << err.message;
+  gtext_toml_free(root);
+  text += "k7 = 2\n";
+  EXPECT_EQ(gtext_toml_parse(text.data(), text.size(), nullptr, &err), nullptr);
+  EXPECT_EQ(err.code, GTEXT_TOML_E_DUPKEY);
+  gtext_toml_error_free(&err);
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20.0);
+}
+

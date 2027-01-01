@@ -35,6 +35,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/macros.h>
+#include "../text_index_internal.h"
 #include "json_internal.h"
 
 #include <ghoti.io/text/json/json_core.h>
@@ -500,6 +501,23 @@ static size_t json_object_find_key(
   return SIZE_MAX;
 }
 
+/* An object of this many members is looked up in an index: a scan for each
+ * new name is quadratic in an object the document chooses the size of. */
+#define JSON_OBJECT_INDEX_AT 16
+
+/* Add the members @p names has not seen. Positions never move here: a repeat
+ * replaces a value, and nothing is removed. */
+static bool json_object_index_update(gtext_index * names,
+    const GTEXT_JSON_Value * object, size_t * indexed) {
+  for (; *indexed < object->as.object.count; ++*indexed) {
+    if (!gtext_index_put(names, NULL, object->as.object.pairs[*indexed].key,
+            object->as.object.pairs[*indexed].key_len, *indexed, NULL)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Parse a JSON array
 static GTEXT_JSON_Status json_parse_array(
     json_parser * parser, GTEXT_JSON_Value ** out, json_context * ctx) {
@@ -735,6 +753,9 @@ static GTEXT_JSON_Status json_parse_object(
 
   // Get opening brace token (already consumed by caller)
   json_token token;
+  gtext_index names;
+  gtext_index_init(&names, parser->opts ? parser->opts->allocator : NULL);
+  size_t indexed = 0;
   int first = 1;
 
   while (1) {
@@ -893,8 +914,27 @@ static GTEXT_JSON_Status json_parse_object(
     // Handle duplicate key policies
     GTEXT_JSON_Dupkey_Mode dupkey_mode =
         parser->opts ? parser->opts->dupkeys : GTEXT_JSON_DUPKEY_ERROR;
-    size_t existing_idx =
-        json_object_find_key(object, key_copy ? key_copy : "", key_len);
+    size_t existing_idx = SIZE_MAX;
+    if (object->as.object.count < JSON_OBJECT_INDEX_AT) {
+      existing_idx =
+          json_object_find_key(object, key_copy ? key_copy : "", key_len);
+    }
+    else if (json_object_index_update(&names, object, &indexed)) {
+      const size_t * at = gtext_index_find(
+          &names, NULL, key_copy ? key_copy : "", key_len);
+      if (at) {
+        existing_idx = *at;
+      }
+    }
+    else {
+      result = json_parser_set_error(parser, GTEXT_JSON_E_OOM,
+          "Failed to index object names", parser->lexer.pos);
+      if (key_copy) {
+        gtext_allocator_free(
+            parser->opts ? parser->opts->allocator : NULL, key_copy);
+      }
+      break;
+    }
 
     if (existing_idx != SIZE_MAX) {
       int handled_duplicate = 0; // Flag to track if we handled a duplicate
@@ -945,6 +985,7 @@ static GTEXT_JSON_Status json_parse_object(
             gtext_allocator_free(
             parser->opts ? parser->opts->allocator : NULL, key_copy);
           }
+          gtext_index_clear(&names);
           return json_parser_set_error(parser, GTEXT_JSON_E_INVALID,
               "Internal error: array index out of bounds", parser->lexer.pos);
         }
@@ -967,6 +1008,7 @@ static GTEXT_JSON_Status json_parse_object(
             gtext_allocator_free(
             parser->opts ? parser->opts->allocator : NULL, key_copy);
           }
+          gtext_index_clear(&names);
           return json_parser_set_error(parser, GTEXT_JSON_E_INVALID,
               "Internal error: array index out of bounds", parser->lexer.pos);
         }
@@ -1051,6 +1093,7 @@ static GTEXT_JSON_Status json_parse_object(
               gtext_allocator_free(
             parser->opts ? parser->opts->allocator : NULL, key_copy);
             }
+            gtext_index_clear(&names);
             return json_parser_set_error(parser, GTEXT_JSON_E_INVALID,
                 "Internal error: array index out of bounds", parser->lexer.pos);
           }
@@ -1119,6 +1162,7 @@ static GTEXT_JSON_Status json_parse_object(
   }
 
   parser->depth--;
+  gtext_index_clear(&names);
 
   if (result != GTEXT_JSON_OK) {
     // Only free the object if it has its own context (root case). A nested

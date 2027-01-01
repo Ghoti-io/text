@@ -124,9 +124,7 @@ static GTEXT_JSON_Status json_stream_push(
   st->stack[st->stack_size].state = state;
   st->stack[st->stack_size].is_array = is_array;
   st->stack[st->stack_size].has_elements = 0;
-  st->stack[st->stack_size].names = NULL;
-  st->stack[st->stack_size].name_count = 0;
-  st->stack[st->stack_size].name_cap = 0;
+  gtext_index_init(&st->stack[st->stack_size].names, st->opts.allocator);
   st->stack_size++;
   st->depth++;
 
@@ -134,24 +132,13 @@ static GTEXT_JSON_Status json_stream_push(
 }
 
 // Pop state from stack
-static void json_stream_free_names(
-    json_stream_stack_entry * entry, const GTEXT_Allocator * alloc) {
-  if (!entry->names) {
-    return;
-  }
-  for (size_t i = 0; i < entry->name_count; i++) {
-    gtext_allocator_free(alloc, entry->names[i].bytes);
-  }
-  gtext_allocator_free(alloc, entry->names);
-  entry->names = NULL;
-  entry->name_count = 0;
-  entry->name_cap = 0;
+static void json_stream_free_names(json_stream_stack_entry * entry) {
+  gtext_index_clear(&entry->names);
 }
 
 static void json_stream_pop(GTEXT_JSON_Stream * st) {
   if (st->stack_size > 0) {
-    json_stream_free_names(
-        &st->stack[st->stack_size - 1], st->opts.allocator);
+    json_stream_free_names(&st->stack[st->stack_size - 1]);
     st->stack_size--;
     st->depth--;
   }
@@ -190,42 +177,14 @@ static int json_stream_tracks_names(const GTEXT_JSON_Stream * st) {
 
 static int json_stream_name_seen(
     const json_stream_stack_entry * entry, const char * bytes, size_t len) {
-  for (size_t i = 0; i < entry->name_count; i++) {
-    if (entry->names[i].len == len
-        && (len == 0 || memcmp(entry->names[i].bytes, bytes, len) == 0)) {
-      return 1;
-    }
-  }
-  return 0;
+  return gtext_index_find(&entry->names, NULL, bytes, len) != NULL;
 }
 
 static GTEXT_JSON_Status json_stream_name_add(json_stream_stack_entry * entry,
-    const char * bytes, size_t len, const GTEXT_Allocator * alloc) {
-  if (entry->name_count == entry->name_cap) {
-    size_t cap = entry->name_cap == 0 ? 4 : entry->name_cap * 2;
-    if (cap < entry->name_cap) {
-      return GTEXT_JSON_E_OOM;
-    }
-    json_stream_name * grown = (json_stream_name *)gtext_allocator_realloc(
-        alloc, entry->names, cap * sizeof(*grown));
-    if (!grown) {
-      return GTEXT_JSON_E_OOM;
-    }
-    entry->names = grown;
-    entry->name_cap = cap;
-  }
-  char * copy = NULL;
-  if (len > 0) {
-    copy = (char *)gtext_allocator_malloc(alloc, len);
-    if (!copy) {
-      return GTEXT_JSON_E_OOM;
-    }
-    memcpy(copy, bytes, len);
-  }
-  entry->names[entry->name_count].bytes = copy;
-  entry->names[entry->name_count].len = len;
-  entry->name_count++;
-  return GTEXT_JSON_OK;
+    const char * bytes, size_t len) {
+  return gtext_index_put(&entry->names, NULL, bytes, len, 0, NULL)
+      ? GTEXT_JSON_OK
+      : GTEXT_JSON_E_OOM;
 }
 
 /* The value of a repeated FIRST_WINS name has finished. */
@@ -1146,7 +1105,7 @@ static GTEXT_JSON_Status json_stream_handle_token(
       }
       if (!repeated_name) {
         status =
-            json_stream_name_add(object, name, name_len, st->opts.allocator);
+            json_stream_name_add(object, name, name_len);
         if (status != GTEXT_JSON_OK) {
           json_position pos = {
               .offset = st->buffer_start_offset + token->pos.offset,
@@ -1468,7 +1427,7 @@ GTEXT_API void gtext_json_stream_free(GTEXT_JSON_Stream * st) {
   // Free all buffers
   const GTEXT_Allocator * alloc = st->opts.allocator;
   for (size_t i = 0; i < st->stack_size; i++) {
-    json_stream_free_names(&st->stack[i], alloc);
+    json_stream_free_names(&st->stack[i]);
   }
   gtext_allocator_free(alloc, st->input_buffer);
   // Free token buffer if it was allocated.  Through st->token_buffer.alloc
