@@ -31,6 +31,7 @@
 #include <string.h>
 
 #include <ghoti.io/text/macros.h>
+#include "../text_index_internal.h"
 #include "json_internal.h"
 
 #include <ghoti.io/text/json/json_core.h>
@@ -2001,6 +2002,31 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
     return GTEXT_JSON_E_INVALID;
   }
 
+  GTEXT_JSON_Status status = GTEXT_JSON_OK;
+  gtext_index names;
+  gtext_index_init(&names, NULL);
+  bool * removed = NULL;
+  const size_t original = target->as.object.count;
+  if (target->type == GTEXT_JSON_OBJECT && original > 16
+      && patch->as.object.count > 16) {
+    removed = (bool *)gtext_allocator_calloc(NULL, original, sizeof(bool));
+    bool built = removed != NULL;
+    for (size_t k = 0; built && k < original; k++) {
+      const char * name = target->as.object.pairs[k].key;
+      built = gtext_index_put(&names, NULL, name ? name : "",
+                  target->as.object.pairs[k].key_len, k, NULL)
+          != NULL;
+    }
+    if (!built) {
+      status = GTEXT_JSON_E_OOM;
+      if (err) {
+        *err = (GTEXT_JSON_Error){
+            .code = GTEXT_JSON_E_OOM, .message = "Out of memory merging patch"};
+      }
+      goto done;
+    }
+  }
+
   for (size_t i = 0; i < patch->as.object.count; i++) {
     const char * key = patch->as.object.pairs[i].key;
     size_t key_len = patch->as.object.pairs[i].key_len;
@@ -2019,7 +2045,14 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
       // error We don't check the return value because removal is idempotent per
       // RFC 7386 Only attempt removal if target is actually an object
       // (defensive check)
-      if (target->type == GTEXT_JSON_OBJECT) {
+      if (removed) {
+        const size_t * at =
+            gtext_index_find(&names, NULL, key ? key : "", key_len);
+        if (at) {
+          removed[*at] = true;
+        }
+      }
+      else if (target->type == GTEXT_JSON_OBJECT) {
         (void)gtext_json_object_remove(target, key, key_len);
       }
       // Continue to next key (removal is idempotent)
@@ -2035,7 +2068,14 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
     // Search for the key - we need to do this each time because the pairs array
     // might have been reallocated in a previous iteration
     // Defensive check: pairs should not be NULL when count > 0
-    if (target->as.object.count > 0 && target->as.object.pairs) {
+    if (removed) {
+      const size_t * at =
+          gtext_index_find(&names, NULL, key ? key : "", key_len);
+      if (at) {
+        target_value_mut = target->as.object.pairs[*at].value;
+      }
+    }
+    else if (target->as.object.count > 0 && target->as.object.pairs) {
       for (size_t j = 0; j < target->as.object.count; j++) {
         // Defensive check: key should not be NULL when key_len > 0
         if (target->as.object.pairs[j].key_len == key_len) {
@@ -2059,7 +2099,8 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
           *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_OOM,
               .message = "Out of memory merging patch"};
         }
-        return GTEXT_JSON_E_OOM;
+        status = GTEXT_JSON_E_OOM;
+        goto done;
       }
     }
     else {
@@ -2087,7 +2128,8 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
             *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_OOM,
                 .message = "Out of memory merging patch"};
           }
-          return GTEXT_JSON_E_OOM;
+          status = GTEXT_JSON_E_OOM;
+        goto done;
         }
       }
       else {
@@ -2099,12 +2141,14 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
           *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_OOM,
               .message = "Out of memory cloning patch value"};
         }
-        return GTEXT_JSON_E_OOM;
+        status = GTEXT_JSON_E_OOM;
+        goto done;
       }
 
-      // Add to target
-      GTEXT_JSON_Status status =
-          gtext_json_object_put(target, key, key_len, cloned_value);
+      // Add to target. The key is known to be absent.
+      status = removed
+          ? json_object_add_pair(target, key, key_len, cloned_value)
+          : gtext_json_object_put(target, key, key_len, cloned_value);
       if (status != GTEXT_JSON_OK) {
         gtext_json_free(cloned_value);
         if (err) {
@@ -2114,12 +2158,25 @@ static GTEXT_JSON_Status json_merge_patch_one(GTEXT_JSON_Value * target,
           err->line = 0;
           err->col = 0;
         }
-        return status;
+        goto done;
       }
     }
   }
 
-  return GTEXT_JSON_OK;
+done:
+  if (removed && status == GTEXT_JSON_OK) {
+    size_t kept = 0;
+    for (size_t k = 0; k < target->as.object.count; k++) {
+      if (k < original && removed[k]) {
+        continue;
+      }
+      target->as.object.pairs[kept++] = target->as.object.pairs[k];
+    }
+    target->as.object.count = kept;
+  }
+  gtext_allocator_free(NULL, removed);
+  gtext_index_clear(&names);
+  return status;
 }
 
 /* The driver: one level at a time, with the pairs still to do on the heap. */

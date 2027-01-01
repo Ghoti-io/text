@@ -33,6 +33,7 @@
 
 #include <ghoti.io/text/allocator.h>
 #include <ghoti.io/text/macros.h>
+#include "../text_index_internal.h"
 #include "json_internal.h"
 #include "../text_number_internal.h"
 
@@ -1436,8 +1437,7 @@ static bool json_scalar_equal(const GTEXT_JSON_Value * a,
       return a->as.number.u64 == b->as.number.u64;
     }
     if (a->as.number.has_dbl && b->as.number.has_dbl) {
-      double diff = fabs(a->as.number.dbl - b->as.number.dbl);
-      return diff < 1e-15 || (a->as.number.dbl == b->as.number.dbl);
+      return a->as.number.dbl == b->as.number.dbl;
     }
     // Fall back to lexeme comparison if no numeric representation available
     if (a->as.number.lexeme_len != b->as.number.lexeme_len) {
@@ -1488,7 +1488,13 @@ typedef struct {
   const GTEXT_JSON_Value * a;
   const GTEXT_JSON_Value * b;
   size_t i;
+  gtext_index names; /* b's keys, when a is a large object */
+  bool indexed;
 } json_eq_frame;
+
+/* Objects of more than this many members are matched through an index: a
+ * search of one for each key of the other is quadratic in their size. */
+#define JSON_EQ_INDEX_AT 16
 
 /* Deep equality, with the walk's stack on the heap.
  *
@@ -1572,6 +1578,7 @@ static bool json_value_equal_internal(const GTEXT_JSON_Value * a,
       frames[count].a = (na);                                                  \
       frames[count].b = (nb);                                                  \
       frames[count].i = 0;                                                     \
+      frames[count].indexed = false;                                           \
       count++;                                                                 \
     } while (0)
 
@@ -1589,8 +1596,35 @@ static bool json_value_equal_internal(const GTEXT_JSON_Value * a,
       continue;
     }
 
-    if (f->i >= f->a->as.object.count) { count--; continue; }
-    const long j = json_object_match(f->a, f->b, f->i);
+    if (f->i >= f->a->as.object.count) {
+      if (f->indexed) gtext_index_clear(&f->names);
+      count--;
+      continue;
+    }
+    if (f->i == 0 && f->b->as.object.count > JSON_EQ_INDEX_AT) {
+      /* An index that cannot be built leaves the search to answer. */
+      gtext_index_init(&f->names, NULL);
+      f->indexed = true;
+      for (size_t k = 0; k < f->b->as.object.count; k++) {
+        const char * name = f->b->as.object.pairs[k].key;
+        if (!gtext_index_put(&f->names, NULL, name ? name : "",
+                f->b->as.object.pairs[k].key_len, k, NULL)) {
+          gtext_index_clear(&f->names);
+          f->indexed = false;
+          break;
+        }
+      }
+    }
+    long j;
+    if (f->indexed) {
+      const char * name = f->a->as.object.pairs[f->i].key;
+      const size_t * at = gtext_index_find(&f->names, NULL, name ? name : "",
+          f->a->as.object.pairs[f->i].key_len);
+      j = at ? (long)*at : -1;
+    }
+    else {
+      j = json_object_match(f->a, f->b, f->i);
+    }
     if (j < 0) { answer = false; goto done; }
     const GTEXT_JSON_Value * va = f->a->as.object.pairs[f->i].value;
     const GTEXT_JSON_Value * vb = f->b->as.object.pairs[(size_t)j].value;
@@ -1601,6 +1635,9 @@ static bool json_value_equal_internal(const GTEXT_JSON_Value * a,
 done:
   #undef JSON_EQ_VISIT
   #undef JSON_EQ_PUSH
+  for (size_t k = 0; k < count; k++) {
+    if (frames[k].indexed) gtext_index_clear(&frames[k].names);
+  }
   if (frames != inline_frames) {
     gtext_allocator_free(NULL, frames);
   }
@@ -1661,6 +1698,11 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
     return GTEXT_JSON_E_INVALID;
   }
 
+  gtext_index names;
+  gtext_index_init(&names, NULL);
+  size_t known = 0;
+  GTEXT_JSON_Status status = GTEXT_JSON_OK;
+
   // Iterate through all pairs in source
   for (size_t i = 0; i < source->as.object.count; i++) {
     const char * key = source->as.object.pairs[i].key;
@@ -1668,26 +1710,44 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
     const GTEXT_JSON_Value * source_val = source->as.object.pairs[i].value;
 
     // Check if key exists in target
-    int key_exists = 0;
-    for (size_t j = 0; j < target->as.object.count; j++) {
-      if (target->as.object.pairs[j].key_len == key_len) {
-        if (key_len == 0 ||
-            memcmp(target->as.object.pairs[j].key, key, key_len) == 0) {
-          key_exists = 1;
-
+    const size_t * at = NULL;
+    bool indexed = target->as.object.count + source->as.object.count > 32;
+    for (; indexed && known < target->as.object.count; known++) {
+      const char * name = target->as.object.pairs[known].key;
+      indexed = gtext_index_put(&names, NULL, name ? name : "",
+                    target->as.object.pairs[known].key_len, known, NULL)
+          != NULL;
+    }
+    size_t j = 0;
+    if (indexed) {
+      at = gtext_index_find(&names, NULL, key ? key : "", key_len);
+      j = at ? *at : target->as.object.count;
+    }
+    else {
+      while (j < target->as.object.count
+          && !(target->as.object.pairs[j].key_len == key_len
+              && (key_len == 0
+                  || memcmp(target->as.object.pairs[j].key, key, key_len)
+                      == 0))) {
+        j++;
+      }
+    }
+    const int key_exists = j < target->as.object.count;
+    if (key_exists) {
           // Handle conflict based on policy
           if (policy == GTEXT_JSON_MERGE_ERROR) {
-            return GTEXT_JSON_E_DUPKEY; // Conflict detected
+            status = GTEXT_JSON_E_DUPKEY; // Conflict detected
+            break;
           }
 
           // If both values are objects, merge recursively
           if (target->as.object.pairs[j].value != NULL &&
               target->as.object.pairs[j].value->type == GTEXT_JSON_OBJECT &&
               source_val != NULL && source_val->type == GTEXT_JSON_OBJECT) {
-            GTEXT_JSON_Status status = gtext_json_object_merge(
+            status = gtext_json_object_merge(
                 target->as.object.pairs[j].value, source_val, policy);
             if (status != GTEXT_JSON_OK) {
-              return status;
+              break;
             }
           }
           else {
@@ -1697,7 +1757,8 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
               GTEXT_JSON_Value * cloned_val =
                   json_value_clone(source_val, target->ctx);
               if (!cloned_val) {
-                return GTEXT_JSON_E_OOM;
+                status = GTEXT_JSON_E_OOM;
+                break;
               }
               // Free old value if it has different context
               GTEXT_JSON_Value * old_val = target->as.object.pairs[j].value;
@@ -1710,9 +1771,6 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
             }
             // For FIRST_WINS, do nothing (keep existing value)
           }
-          break;
-        }
-      }
     }
 
     // Key doesn't exist in target - add it
@@ -1720,9 +1778,10 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
       // Clone the source value into target's context
       GTEXT_JSON_Value * cloned_val = json_value_clone(source_val, target->ctx);
       if (!cloned_val) {
-        return GTEXT_JSON_E_OOM;
+        status = GTEXT_JSON_E_OOM;
+        break;
       }
-      GTEXT_JSON_Status status =
+      status =
           json_object_add_pair(target, key, key_len, cloned_val);
       if (status != GTEXT_JSON_OK) {
         // Note: If json_object_add_pair fails after cloning, the cloned value
@@ -1733,10 +1792,11 @@ GTEXT_API GTEXT_JSON_Status gtext_json_object_merge(GTEXT_JSON_Value * target,
         // 2. The memory will be freed when the target object is freed
         // 3. The alternative (cloning only after successful allocation) would
         //    require significant refactoring and is not worth the complexity
-        return status;
+        break;
       }
     }
   }
 
-  return GTEXT_JSON_OK;
+  gtext_index_clear(&names);
+  return status;
 }

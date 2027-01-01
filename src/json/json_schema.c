@@ -3813,6 +3813,223 @@ static void json_schema_eval_merge(
   }
 }
 
+/* Short arrays are compared pair by pair. A longer one is given classes: each
+ * value, from the leaves up, is numbered by its type and its contents, so that
+ * equal values get one number and the items are unique when their numbers are.
+ * Comparing pairs is quadratic in an array the instance chooses the length of. */
+#define JSON_SCHEMA_PAIRWISE_MAX 16
+
+typedef struct {
+  const GTEXT_JSON_Value * value;
+  size_t next;    /* the child to visit next */
+  size_t base;    /* where its children's classes begin */
+} json_class_frame;
+
+typedef struct {
+  gtext_index classes; /* a value's description -> its number */
+  size_t count;        /* numbers given out */
+  json_class_frame * frames;
+  size_t depth, frame_capacity;
+  size_t * ids; /* classes of the finished children of open containers */
+  size_t id_count, id_capacity;
+  char * bytes; /* the description being written */
+  size_t length, capacity;
+} json_classes;
+
+static bool json_class_grow(
+    void ** items, size_t * capacity, size_t needed, size_t size) {
+  if (needed <= *capacity) return true;
+  size_t next = *capacity ? *capacity : 64;
+  while (next < needed) {
+    if (next > SIZE_MAX / 2) return false;
+    next *= 2;
+  }
+  if (next > SIZE_MAX / size) return false;
+  void * grown = gtext_allocator_realloc(NULL, *items, next * size);
+  if (!grown) return false;
+  *items = grown;
+  *capacity = next;
+  return true;
+}
+
+static bool json_class_write(json_classes * c, const void * data, size_t size) {
+  if (size > SIZE_MAX - c->length
+      || !json_class_grow((void **)&c->bytes, &c->capacity, c->length + size,
+          1)) {
+    return false;
+  }
+  if (size) memcpy(c->bytes + c->length, data, size);
+  c->length += size;
+  return true;
+}
+
+/* The number of the description written: a new one if it is new. */
+static bool json_class_intern(json_classes * c, size_t * id) {
+  bool fresh = false;
+  size_t * at = gtext_index_put(
+      &c->classes, NULL, c->bytes, c->length, c->count, &fresh);
+  if (!at) return false;
+  *id = *at;
+  c->count += fresh;
+  c->length = 0;
+  return true;
+}
+
+/* Two numbers are described alike when gtext_json_equal() would hold them
+ * equal: by their integer value when they have one, by the double otherwise. */
+static bool json_class_number(json_classes * c, const GTEXT_JSON_Value * v) {
+  if (v->as.number.has_i64) {
+    return json_class_write(c, "i", 1)
+        && json_class_write(c, &v->as.number.i64, sizeof(v->as.number.i64));
+  }
+  if (v->as.number.has_u64) {
+    return json_class_write(c, "u", 1)
+        && json_class_write(c, &v->as.number.u64, sizeof(v->as.number.u64));
+  }
+  if (v->as.number.has_dbl) {
+    const double d = v->as.number.dbl;
+    if (d >= -9223372036854775808.0 && d < 9223372036854775808.0
+        && d == (double)(int64_t)d) {
+      const int64_t i = (int64_t)d;
+      return json_class_write(c, "i", 1) && json_class_write(c, &i, sizeof(i));
+    }
+    return json_class_write(c, "d", 1) && json_class_write(c, &d, sizeof(d));
+  }
+  return json_class_write(c, "l", 1)
+      && json_class_write(c, v->as.number.lexeme, v->as.number.lexeme_len);
+}
+
+static int json_class_pair_order(const void * a, const void * b) {
+  const size_t x = *(const size_t *)a;
+  const size_t y = *(const size_t *)b;
+  return (x > y) - (x < y);
+}
+
+static bool json_class_of(
+    json_classes * c, const GTEXT_JSON_Value * root, size_t * id) {
+  if (!json_class_grow((void **)&c->frames, &c->frame_capacity, 1,
+          sizeof(*c->frames))) {
+    return false;
+  }
+  c->frames[0] = (json_class_frame){root, 0, c->id_count};
+  c->depth = 1;
+  while (c->depth) {
+    json_class_frame * f = &c->frames[c->depth - 1];
+    const GTEXT_JSON_Value * v = f->value;
+    const GTEXT_JSON_Value * child = NULL;
+    if (v->type == GTEXT_JSON_ARRAY && f->next < v->as.array.count) {
+      child = v->as.array.elems[f->next++];
+    }
+    else if (v->type == GTEXT_JSON_OBJECT && f->next < v->as.object.count) {
+      /* The name's class goes ahead of the value's. */
+      const size_t at = f->next++;
+      size_t name = 0;
+      if (!json_class_write(c, "k", 1)
+          || !json_class_write(c, v->as.object.pairs[at].key,
+              v->as.object.pairs[at].key_len)
+          || !json_class_intern(c, &name)
+          || !json_class_grow((void **)&c->ids, &c->id_capacity,
+              c->id_count + 1, sizeof(*c->ids))) {
+        return false;
+      }
+      c->ids[c->id_count++] = name;
+      child = v->as.object.pairs[at].value;
+    }
+    if (child) {
+      if (!json_class_grow((void **)&c->frames, &c->frame_capacity,
+              c->depth + 1, sizeof(*c->frames))) {
+        return false;
+      }
+      c->frames[c->depth++] = (json_class_frame){child, 0, c->id_count};
+      continue;
+    }
+    bool ok = true;
+    const size_t children = c->id_count - f->base;
+    size_t * ids = c->ids ? c->ids + f->base : NULL;
+    switch (v->type) {
+    case GTEXT_JSON_NULL:
+      ok = json_class_write(c, "n", 1);
+      break;
+    case GTEXT_JSON_BOOL:
+      ok = json_class_write(c, v->as.boolean ? "t" : "f", 1);
+      break;
+    case GTEXT_JSON_STRING:
+      ok = json_class_write(c, "s", 1)
+          && json_class_write(c, v->as.string.data, v->as.string.len);
+      break;
+    case GTEXT_JSON_NUMBER:
+      ok = json_class_number(c, v);
+      break;
+    case GTEXT_JSON_ARRAY:
+      ok = json_class_write(c, "a", 1)
+          && json_class_write(c, ids, children * sizeof(*ids));
+      break;
+    case GTEXT_JSON_OBJECT:
+      /* (name, value) pairs, in the names' order whatever order they came. */
+      if (children) {
+        qsort(ids, children / 2, 2 * sizeof(*ids), json_class_pair_order);
+      }
+      ok = json_class_write(c, "o", 1)
+          && json_class_write(c, ids, children * sizeof(*ids));
+      break;
+    default:
+      ok = false;
+    }
+    size_t mine = 0;
+    if (!ok || !json_class_intern(c, &mine)) return false;
+    c->id_count = f->base;
+    if (--c->depth == 0) {
+      *id = mine;
+      return true;
+    }
+    if (!json_class_grow((void **)&c->ids, &c->id_capacity, c->id_count + 1,
+            sizeof(*c->ids))) {
+      return false;
+    }
+    c->ids[c->id_count++] = mine;
+  }
+  return false;
+}
+
+/* 1 when no two of the items are equal, 0 when two are, -1 out of memory. */
+static int json_schema_items_unique(
+    const GTEXT_JSON_Value * array, size_t count) {
+  if (count <= JSON_SCHEMA_PAIRWISE_MAX) {
+    for (size_t i = 0; i < count; i++) {
+      for (size_t j = i + 1; j < count; j++) {
+        if (json_value_equal(gtext_json_array_get(array, i),
+                gtext_json_array_get(array, j))) {
+          return 0;
+        }
+      }
+    }
+    return 1;
+  }
+  json_classes c = {0};
+  gtext_index_init(&c.classes, NULL);
+  gtext_index seen;
+  gtext_index_init(&seen, NULL);
+  int unique = 1;
+  for (size_t i = 0; unique == 1 && i < count; i++) {
+    size_t id = 0;
+    bool fresh = false;
+    if (!json_class_of(&c, gtext_json_array_get(array, i), &id)
+        || !gtext_index_put(&seen, NULL, (const char *)&id, sizeof(id), 0,
+            &fresh)) {
+      unique = -1;
+    }
+    else if (!fresh) {
+      unique = 0;
+    }
+  }
+  gtext_index_clear(&seen);
+  gtext_index_clear(&c.classes);
+  gtext_allocator_free(NULL, c.frames);
+  gtext_allocator_free(NULL, c.ids);
+  gtext_allocator_free(NULL, c.bytes);
+  return unique;
+}
+
 static GTEXT_JSON_Status json_schema_validate_body(
     const json_schema_node * node, const GTEXT_JSON_Value * instance,
     int depth, json_schema_eval * eval,
@@ -4727,22 +4944,20 @@ static GTEXT_JSON_Status json_schema_validate_body(
     }
 
     if (node->has_unique_items && node->unique_items && arr_size > 1) {
-      /* Pairwise, using the same equality the enum and const keywords use.
-       * Quadratic, which is fine for the array sizes a schema plausibly
-       * constrains and avoids inventing a hash over arbitrary JSON values
-       * whose equality is structural. */
-      for (size_t i = 0; i < arr_size; i++) {
-        const GTEXT_JSON_Value * a = gtext_json_array_get(instance, i);
-        for (size_t j = i + 1; j < arr_size; j++) {
-          const GTEXT_JSON_Value * b = gtext_json_array_get(instance, j);
-          if (json_value_equal(a, b)) {
-            if (err) {
-              *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
-                  .message = "Array has duplicate items but uniqueItems is set"};
-            }
-            return GTEXT_JSON_E_SCHEMA;
-          }
+      const int unique = json_schema_items_unique(instance, arr_size);
+      if (unique < 0) {
+        if (err) {
+          *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_OOM,
+              .message = "Out of memory checking uniqueItems"};
         }
+        return GTEXT_JSON_E_OOM;
+      }
+      if (!unique) {
+        if (err) {
+          *err = (GTEXT_JSON_Error){.code = GTEXT_JSON_E_SCHEMA,
+              .message = "Array has duplicate items but uniqueItems is set"};
+        }
+        return GTEXT_JSON_E_SCHEMA;
       }
     }
 

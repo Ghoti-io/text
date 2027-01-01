@@ -574,7 +574,8 @@ typedef enum {
  * - GTEXT_JSON_EQUAL_LEXEME: Numbers must have identical lexemes (exact string
  * match)
  * - GTEXT_JSON_EQUAL_NUMERIC: Numbers are compared using numeric equivalence
- *   (int64, uint64, or double representations with epsilon for doubles)
+ *   (int64, uint64, or double representations; two numbers are equal only when
+ *   their values are, with no tolerance)
  *
  * For objects, keys are compared regardless of insertion order.
  *

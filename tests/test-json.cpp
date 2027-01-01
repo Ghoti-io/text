@@ -13493,6 +13493,73 @@ TEST(JsonDupkeyScaling, ALargeObjectIsNotSearchedPerMember) {
   EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 20.0);
 }
 
+// Each key was searched for among all of the other object's, and each item
+// compared with every other: thirty seconds for 64 thousand members.
+TEST(JsonScaling, MergeEqualityAndUniqueItemsAreNotQuadratic) {
+  std::string forward = "{", backward = "{", patch = "{", items = "[";
+  const int n = 100000;
+  for (int i = 0; i < n; i++) {
+    const std::string k = std::to_string(i), r = std::to_string(n - 1 - i);
+    const char * comma = i ? "," : "";
+    forward += comma + ("\"k" + k + "\":1");
+    backward += comma + ("\"k" + r + "\":1");
+    patch += comma + ("\"k" + k + "\":") + (i % 2 ? "null" : "2");
+    items += comma + ("{\"a\":" + k + ",\"b\":[" + k + "]}");
+  }
+  forward += "}";
+  backward += "}";
+  patch += ",\"new\":3}";
+  auto parse = [](const std::string & text) {
+    GTEXT_JSON_Value * v =
+        gtext_json_parse(text.data(), text.size(), nullptr, nullptr);
+    EXPECT_NE(v, nullptr);
+    return v;
+  };
+  GTEXT_JSON_Value * a = parse(forward);
+  GTEXT_JSON_Value * b = parse(backward);
+  GTEXT_JSON_Value * p = parse(patch);
+  const std::clock_t start = std::clock();
+  EXPECT_TRUE(gtext_json_equal(a, b, GTEXT_JSON_EQUAL_NUMERIC));
+  EXPECT_EQ(gtext_json_object_merge(a, b, GTEXT_JSON_MERGE_LAST_WINS),
+      GTEXT_JSON_OK);
+  EXPECT_EQ(gtext_json_object_size(a), static_cast<size_t>(n));
+  EXPECT_EQ(gtext_json_merge_patch(a, p, nullptr), GTEXT_JSON_OK);
+  EXPECT_EQ(gtext_json_object_size(a), static_cast<size_t>(n / 2 + 1));
+  EXPECT_EQ(gtext_json_object_get(a, "k1", 2), nullptr);
+  int64_t value = 0;
+  EXPECT_EQ(gtext_json_get_i64(gtext_json_object_get(a, "k2", 2), &value),
+      GTEXT_JSON_OK);
+  EXPECT_EQ(value, 2);
+  EXPECT_NE(gtext_json_object_get(a, "new", 3), nullptr);
+
+  GTEXT_JSON_Value * schema_doc = parse("{\"uniqueItems\":true}");
+  GTEXT_JSON_Schema * schema = gtext_json_schema_compile(schema_doc, nullptr);
+  ASSERT_NE(schema, nullptr);
+  const std::string same = ",{\"b\":[7],\"a\":7.0}]";
+  GTEXT_JSON_Value * unique = parse(items + "]");
+  GTEXT_JSON_Value * twice = parse(items + same);
+  EXPECT_EQ(gtext_json_schema_validate(schema, unique, nullptr), GTEXT_JSON_OK);
+  EXPECT_EQ(
+      gtext_json_schema_validate(schema, twice, nullptr), GTEXT_JSON_E_SCHEMA);
+  EXPECT_LT(static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC, 30.0);
+
+  gtext_json_schema_free(schema);
+  for (GTEXT_JSON_Value * v : {a, b, p, schema_doc, unique, twice}) {
+    gtext_json_free(v);
+  }
+}
+
+// Numbers are equal when their values are.
+TEST(JsonScaling, NumbersAreEqualOnlyWhenTheirValuesAre) {
+  const std::string text = "[0, 1e-16]";
+  GTEXT_JSON_Value * v =
+      gtext_json_parse(text.data(), text.size(), nullptr, nullptr);
+  ASSERT_NE(v, nullptr);
+  EXPECT_FALSE(gtext_json_equal(gtext_json_array_get(v, 0),
+      gtext_json_array_get(v, 1), GTEXT_JSON_EQUAL_NUMERIC));
+  gtext_json_free(v);
+}
+
 int main(int argc, char * * argv) {
     ::testing::InitGoogleTest(&argc, argv);
     return RUN_ALL_TESTS();
